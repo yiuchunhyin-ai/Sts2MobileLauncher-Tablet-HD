@@ -19,13 +19,14 @@ import java.util.regex.Pattern;
  * <p>优先使用 GitHub REST API；当匿名 API 触发 403 rate limit、429 或网络异常时，
  * 自动回退到 github.com 的 releases.atom 订阅源，最后再回退到 /releases/latest
  * 的重定向地址。这样即使共享出口 IP 被 GitHub 限流，启动器仍能正常检查更新。</p>
+ *
+ * <p>同时支持传入任意 repoSlug，供「原版启动器更新」与「HD 版更新」两条检查链路复用。</p>
  */
 public final class TabletUpdateCheckerHelper {
-    private static final String REPO_SLUG = "yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD";
-    private static final String RELEASES_API_URL = "https://api.github.com/repos/" + REPO_SLUG + "/releases?per_page=20";
-    private static final String RELEASES_ATOM_URL = "https://github.com/" + REPO_SLUG + "/releases.atom";
-    private static final String RELEASES_LATEST_URL = "https://github.com/" + REPO_SLUG + "/releases/latest";
-    private static final String RELEASES_PAGE_URL = "https://github.com/" + REPO_SLUG + "/releases";
+    public static final String HD_REPO_SLUG = "yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD";
+    public static final String UPSTREAM_REPO_SLUG = "ModinMobileSTS/Sts2MobileLauncher";
+    public static final String UPSTREAM_CURRENT_VERSION = "v0.1.15";
+
     private static final String USER_AGENT = "Sts2MobileLauncher-Tablet-HD/1.0 Android";
     private static final int TIMEOUT_MS = 8000;
 
@@ -34,6 +35,7 @@ public final class TabletUpdateCheckerHelper {
     private static final Pattern ATOM_TITLE_PATTERN = Pattern.compile("<title\\b[^>]*>(.*?)</title>", Pattern.DOTALL);
     private static final Pattern ATOM_CONTENT_PATTERN = Pattern.compile("<content\\b[^>]*>(.*?)</content>", Pattern.DOTALL);
     private static final Pattern ATOM_ID_PATTERN = Pattern.compile("<id\\b[^>]*>(.*?)</id>", Pattern.DOTALL);
+    private static final Pattern VERSION_PATTERN = Pattern.compile("(\\d+(?:\\.\\d+)*)");
 
     private TabletUpdateCheckerHelper() {
     }
@@ -42,21 +44,25 @@ public final class TabletUpdateCheckerHelper {
      * 返回与 GitHub Releases API 兼容的 JSONObject（tag_name/name/body/html_url/prerelease/draft）。
      */
     public static JSONObject requestLatestRelease() throws Exception {
+        return requestLatestRelease(HD_REPO_SLUG);
+    }
+
+    public static JSONObject requestLatestRelease(String repoSlug) throws Exception {
         Exception apiError = null;
         try {
-            return requestFromApi();
+            return requestFromApi(repoSlug);
         } catch (Exception e) {
             apiError = e;
         }
 
         try {
-            return requestFromAtom();
+            return requestFromAtom(repoSlug);
         } catch (Exception ignored) {
             // 继续尝试最后一个回退通道
         }
 
         try {
-            return requestFromLatestRedirect();
+            return requestFromLatestRedirect(repoSlug);
         } catch (Exception ignored) {
             // 三个通道都失败，抛出原始 API 错误便于界面展示
         }
@@ -69,8 +75,51 @@ public final class TabletUpdateCheckerHelper {
         );
     }
 
-    private static JSONObject requestFromApi() throws Exception {
-        String body = httpGet(RELEASES_API_URL, true);
+    /**
+     * 简单版本比较：仅比较前导数字段（例如 v1.0 / v0.1.15 / 1.0.1）。
+     * 返回负数表示 left 更旧，0 表示相同，正数表示 left 更新。
+     */
+    public static int compareVersions(String left, String right) {
+        int[] a = parseVersion(left);
+        int[] b = parseVersion(right);
+        int len = Math.max(a.length, b.length);
+        for (int i = 0; i < len; i++) {
+            int x = i < a.length ? a[i] : 0;
+            int y = i < b.length ? b[i] : 0;
+            if (x != y) {
+                return x < y ? -1 : 1;
+            }
+        }
+        return 0;
+    }
+
+    public static String releasesPageUrl(String repoSlug) {
+        return "https://github.com/" + repoSlug + "/releases";
+    }
+
+    private static int[] parseVersion(String raw) {
+        if (raw == null) {
+            return new int[0];
+        }
+        Matcher matcher = VERSION_PATTERN.matcher(raw);
+        if (!matcher.find()) {
+            return new int[0];
+        }
+        String[] parts = matcher.group(1).split("\\.");
+        int[] out = new int[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            try {
+                out[i] = Integer.parseInt(parts[i]);
+            } catch (NumberFormatException ignored) {
+                out[i] = 0;
+            }
+        }
+        return out;
+    }
+
+    private static JSONObject requestFromApi(String repoSlug) throws Exception {
+        String apiUrl = "https://api.github.com/repos/" + repoSlug + "/releases?per_page=20";
+        String body = httpGet(apiUrl, true);
         JSONArray releases = new JSONArray(body);
         for (int i = 0; i < releases.length(); i++) {
             JSONObject release = releases.optJSONObject(i);
@@ -78,14 +127,15 @@ public final class TabletUpdateCheckerHelper {
                 return release;
             }
         }
-        throw new IOException("No published GitHub release entry found.");
+        throw new IOException("No published GitHub release entry found for " + repoSlug + ".");
     }
 
-    private static JSONObject requestFromAtom() throws Exception {
-        String xml = httpGet(RELEASES_ATOM_URL, true);
+    private static JSONObject requestFromAtom(String repoSlug) throws Exception {
+        String atomUrl = "https://github.com/" + repoSlug + "/releases.atom";
+        String xml = httpGet(atomUrl, true);
         Matcher entryMatcher = ATOM_ENTRY_PATTERN.matcher(xml);
         if (!entryMatcher.find()) {
-            throw new IOException("GitHub releases.atom has no entry.");
+            throw new IOException("GitHub releases.atom has no entry for " + repoSlug + ".");
         }
         String entry = entryMatcher.group(1);
 
@@ -102,21 +152,22 @@ public final class TabletUpdateCheckerHelper {
             tag = title;
         }
         if (tag.isEmpty()) {
-            throw new IOException("GitHub releases.atom entry has no usable tag.");
+            throw new IOException("GitHub releases.atom entry has no usable tag for " + repoSlug + ".");
         }
 
         JSONObject release = new JSONObject();
         release.put("tag_name", tag);
         release.put("name", title.isEmpty() ? tag : title);
         release.put("body", content);
-        release.put("html_url", link.isEmpty() ? RELEASES_PAGE_URL : link);
+        release.put("html_url", link.isEmpty() ? releasesPageUrl(repoSlug) : link);
         release.put("prerelease", false);
         release.put("draft", false);
         return release;
     }
 
-    private static JSONObject requestFromLatestRedirect() throws Exception {
-        HttpURLConnection conn = open(RELEASES_LATEST_URL, false);
+    private static JSONObject requestFromLatestRedirect(String repoSlug) throws Exception {
+        String latestUrl = "https://github.com/" + repoSlug + "/releases/latest";
+        HttpURLConnection conn = open(latestUrl, false);
         int code;
         String location;
         try {
@@ -131,7 +182,7 @@ public final class TabletUpdateCheckerHelper {
 
         String tag = lastPathSegment(location);
         if (tag.isEmpty() || "latest".equalsIgnoreCase(tag)) {
-            throw new IOException("GitHub releases/latest returned HTTP " + code + " without a tag.");
+            throw new IOException("GitHub releases/latest for " + repoSlug + " returned HTTP " + code + " without a tag.");
         }
 
         JSONObject release = new JSONObject();

@@ -326,6 +326,10 @@ def prepare_clean_target_dir():
         'smali_classes11/com/godot/game/InGameOverlayController.smali',
         'smali_classes11/com/godot/game/WorkshopImageViewerActivity.smali',
         'smali_classes11/com/godot/game/LocalSaveSnapshotManager.smali',
+        'smali_classes11/com/godot/game/GameSettingsActivity.smali',
+        'res/values/strings.xml',
+        'res/values-zh/strings.xml',
+        'res/values-b+zh+Hant/strings.xml',
         'apktool.yml',
         'smali_classes11/com/godot/game/BuildConfig.smali',
         'smali_classes11/com/godot/game/ExtraSettingsUpdateChecker.smali',
@@ -3316,6 +3320,10 @@ def patch_version_and_repo(classes11, version_name, version_code, repo_slug='yiu
         ab = f.read()
     display_ver = f'v{version_name}' if not str(version_name).startswith('v') else str(version_name)
     ab = ab.replace('const-string v8, "v0.1.15"', f'const-string v8, "{display_ver}"')
+    ab = ab.replace(
+        'https://github.com/ModinMobileSTS/Sts2MobileLauncher/issues/new',
+        f'https://github.com/{repo_slug}/issues/new',
+    )
     with open(ab_path, 'w', encoding='utf-8') as f:
         f.write(ab)
 
@@ -3326,6 +3334,76 @@ def patch_version_and_repo(classes11, version_name, version_code, repo_slug='yiu
     uc = uc.replace('ModinMobileSTS/Sts2MobileLauncher', repo_slug)
     with open(uc_path, 'w', encoding='utf-8') as f:
         f.write(uc)
+
+    # 更新弹窗里「当前版本」与「已是最新版」仍硬编码了原版基线 v0.1.15，
+    # 这里统一替换为本次构建的版本号，避免与 About 页显示的 v1.0 不一致。
+    gsa_path = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gsa_path, 'r', encoding='utf-8') as f:
+        gsa = f.read()
+    gsa = gsa.replace('const-string v1, "v0.1.15"', f'const-string v1, "{display_ver}"')
+    gsa = gsa.replace('const-string v3, "v0.1.15"', f'const-string v3, "{display_ver}"')
+    assert f'const-string v1, "{display_ver}"' in gsa, "GameSettingsActivity already-latest version not patched"
+    assert f'const-string v3, "{display_ver}"' in gsa, "GameSettingsActivity update-dialog version not patched"
+    with open(gsa_path, 'w', encoding='utf-8') as f:
+        f.write(gsa)
+
+
+def patch_about_strings():
+    print("\n=== 11d. Updating About page author & update-check strings ===")
+    updates = {
+        'res/values-zh/strings.xml': [
+            (
+                '<string name="author_wsdx233_desc">此启动器作者，可以到B站我的动态查看更新，或者到Github查看此启动器源码</string>',
+                '<string name="author_wsdx233_desc">本平板版基于 Wsdx233 原版启动器改造更新，专为平板横屏重构；可点击下方查看原作者 B 站动态或原版源码</string>',
+            ),
+            (
+                '<string name="update_check_title">检查启动器更新</string>',
+                '<string name="update_check_title">HD 版更新</string>',
+            ),
+            (
+                '<string name="update_check_desc">启动时检查更新</string>',
+                '<string name="update_check_desc">本改造版（Tablet HD）更新</string>',
+            ),
+        ],
+        'res/values-b+zh+Hant/strings.xml': [
+            (
+                '<string name="author_wsdx233_desc">此啟動器作者，可以到B站我的動態檢視更新，或者到Github檢視此啟動器原始碼</string>',
+                '<string name="author_wsdx233_desc">本平板版基於 Wsdx233 原版啟動器改造更新，專為平板橫屏重構；可點擊下方查看原作者 B 站動態或原版原始碼</string>',
+            ),
+            (
+                '<string name="update_check_title">檢查啟動器更新</string>',
+                '<string name="update_check_title">HD 版更新</string>',
+            ),
+            (
+                '<string name="update_check_desc">啟動時檢查更新</string>',
+                '<string name="update_check_desc">本改造版（Tablet HD）更新</string>',
+            ),
+        ],
+        'res/values/strings.xml': [
+            (
+                '<string name="author_wsdx233_desc">Main author of this mobile port.</string>',
+                '<string name="author_wsdx233_desc">Original author of the mobile launcher. This tablet build is a modified fork based on the original project.</string>',
+            ),
+            (
+                '<string name="update_check_title">Check for launcher updates</string>',
+                '<string name="update_check_title">HD build updates</string>',
+            ),
+            (
+                '<string name="update_check_desc">Automatically checks the GitHub releases of ModinMobileSTS/Sts2MobileLauncher when Extra Settings opens.</string>',
+                '<string name="update_check_desc">Tablet HD build updates</string>',
+            ),
+        ],
+    }
+    for rel, pairs in updates.items():
+        p = os.path.join(TARGET_BASE, rel)
+        with open(p, 'r', encoding='utf-8') as f:
+            c = f.read()
+        for old, new in pairs:
+            assert old in c, f"Expected string not found in {rel}: {old[:70]}"
+            c = c.replace(old, new)
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(c)
+    print("About page author description and HD/upstream update-check strings updated.")
 
 
 def patch_update_checker(classes11):
@@ -3756,6 +3834,7 @@ def main():
     patch_batch2_features(classes11)
     patch_update_checker(classes11)
     patch_package_and_strings(new_pkg, app_zh, app_en, app_hant)
+    patch_about_strings()
     patch_version_and_repo(classes11, args.version_name, args.version_code)
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 

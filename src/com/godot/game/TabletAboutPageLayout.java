@@ -1,13 +1,25 @@
 package com.godot.game;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import org.json.JSONObject;
 
 public final class TabletAboutPageLayout {
+    private static final String UPSTREAM_REPO = "ModinMobileSTS/Sts2MobileLauncher";
+    private static final String UPSTREAM_CURRENT = "v0.1.15";
+    private static final String UPSTREAM_RELEASES = "https://github.com/ModinMobileSTS/Sts2MobileLauncher/releases";
+
     private TabletAboutPageLayout() {
     }
 
@@ -52,8 +64,16 @@ public final class TabletAboutPageLayout {
         TabletUiHelper.centerSingleRowCardContent(updateCheckCard);
         normalizeLinkCards(context, steamCard, downloadCard, issueCard, amethystCard, quickRestartCard, ritsuCard, modMgrCard, workshopCard);
 
-        // Row 1: Author Card + Update Check Card (2 equal-height columns)
-        TabletUiHelper.addEqualGridRow(context, root, 16, 14, authorCard, updateCheckCard);
+        View upstreamCard = buildUpstreamUpdateCard(context);
+        TabletUiHelper.centerSingleRowCardContent(upstreamCard);
+
+        // Row 1: Author Card + HD Update Check + Upstream Launcher Update (3 equal-height columns)
+        if (TabletUiHelper.isLargeTabletLandscape(context)) {
+            TabletUiHelper.addEqualGridRow(context, root, 16, 14, authorCard, updateCheckCard, upstreamCard);
+        } else {
+            TabletUiHelper.addEqualGridRow(context, root, 16, 14, authorCard, updateCheckCard);
+            TabletUiHelper.addEqualGridRow(context, root, 16, 14, upstreamCard, null);
+        }
 
         // Row 2: Steam + Download + Issue Feedback (3 equal-height columns on tablet)
         if (TabletUiHelper.isLargeTabletLandscape(context)) {
@@ -74,6 +94,127 @@ public final class TabletAboutPageLayout {
             TabletUiHelper.addEqualGridRow(context, root, 14, 14, amethystCard, quickRestartCard);
             TabletUiHelper.addEqualGridRow(context, root, 14, 14, ritsuCard, modMgrCard);
             TabletUiHelper.addEqualGridRow(context, root, 14, 14, workshopCard, null);
+        }
+    }
+
+    private static View buildUpstreamUpdateCard(final Context context) {
+        MaterialButton check = ExtraSettingsUi.iconButton(context, R.drawable.ic_sync_24);
+        check.setContentDescription(
+            TabletUiHelper.tr(context, "检查原版更新", "檢查原版更新", "Check upstream updates")
+        );
+        check.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkUpstream(context);
+            }
+        });
+
+        MaterialCardView card = TabletUiHelper.buildSectionCard(
+            context,
+            R.drawable.ic_sync_24,
+            TabletUiHelper.tr(context, "原版启动器更新", "原版啟動器更新", "Upstream launcher update"),
+            TabletUiHelper.tr(
+                context,
+                "手机原版 ModinMobileSTS · 当前基线 v0.1.15",
+                "手機原版 ModinMobileSTS · 目前基線 v0.1.15",
+                "Original ModinMobileSTS build · based on v0.1.15"
+            ),
+            check
+        );
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                checkUpstream(context);
+            }
+        });
+        return card;
+    }
+
+    private static void checkUpstream(final Context context) {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject release = TabletUpdateCheckerHelper.requestLatestRelease(UPSTREAM_REPO);
+                    String tag = release.optString("tag_name", release.optString("name", ""));
+                    String url = release.optString("html_url", UPSTREAM_RELEASES);
+                    int compare = TabletUpdateCheckerHelper.compareVersions(tag, UPSTREAM_CURRENT);
+                    showUpstreamResult(context, handler, tag, url, compare, null);
+                } catch (Exception e) {
+                    showUpstreamResult(context, handler, null, UPSTREAM_RELEASES, 0, e);
+                }
+            }
+        }, "TabletUpstreamUpdateCheck").start();
+    }
+
+    private static void showUpstreamResult(
+        final Context context,
+        Handler handler,
+        final String tag,
+        final String url,
+        final int compare,
+        final Exception error
+    ) {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (context instanceof Activity) {
+                    Activity activity = (Activity) context;
+                    if (activity.isFinishing() || activity.isDestroyed()) {
+                        return;
+                    }
+                }
+
+                MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(context);
+                if (error != null) {
+                    String detail = error.getMessage() != null ? error.getMessage() : error.toString();
+                    builder.setTitle(TabletUiHelper.tr(context, "原版启动器更新", "原版啟動器更新", "Upstream launcher update"));
+                    builder.setMessage(TabletUiHelper.tr(
+                        context,
+                        "检查原版更新失败：\n" + detail,
+                        "檢查原版更新失敗：\n" + detail,
+                        "Failed to check upstream updates:\n" + detail
+                    ));
+                    builder.setPositiveButton(android.R.string.ok, null);
+                } else if (compare > 0) {
+                    builder.setTitle(TabletUiHelper.tr(context, "发现原版新版本", "發現原版新版本", "Upstream update available"));
+                    builder.setMessage(TabletUiHelper.tr(
+                        context,
+                        "手机原版最新版本：" + tag + "\n当前基线：v0.1.15\n\n可前往原版 Release 页面查看更新内容。",
+                        "手機原版最新版本：" + tag + "\n目前基線：v0.1.15\n\n可前往原版 Release 頁面查看更新內容。",
+                        "Latest upstream version: " + tag + "\nCurrent base: v0.1.15\n\nOpen the upstream release page for details."
+                    ));
+                    builder.setNegativeButton(android.R.string.cancel, null);
+                    builder.setPositiveButton(
+                        TabletUiHelper.tr(context, "打开 Release", "開啟 Release", "Open release"),
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface dialog, int which) {
+                                openUrl(context, url);
+                            }
+                        }
+                    );
+                } else {
+                    builder.setTitle(TabletUiHelper.tr(context, "原版启动器更新", "原版啟動器更新", "Upstream launcher update"));
+                    builder.setMessage(TabletUiHelper.tr(
+                        context,
+                        "手机原版已是最新版：" + tag + "\n当前基线：v0.1.15",
+                        "手機原版已是最新版：" + tag + "\n目前基線：v0.1.15",
+                        "Upstream is already up to date: " + tag + "\nCurrent base: v0.1.15"
+                    ));
+                    builder.setPositiveButton(android.R.string.ok, null);
+                }
+                builder.show();
+            }
+        });
+    }
+
+    private static void openUrl(Context context, String url) {
+        try {
+            context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) {
+            // 忽略无法打开链接的设备
         }
     }
 

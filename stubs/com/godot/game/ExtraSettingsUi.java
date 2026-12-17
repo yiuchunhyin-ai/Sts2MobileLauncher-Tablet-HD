@@ -7,6 +7,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 
 public final class ExtraSettingsUi {
@@ -47,6 +48,7 @@ public final class ExtraSettingsUi {
     public static TextView caption(Context context, String value) { return null; }
     public static TextView text(Context context, String value, float sp, int color, int style) { return null; }
     public static ImageView icon(Context context, int iconRes, int tint, int sizeDp) { return null; }
+    public static MaterialButton iconButton(Context context, int iconRes) { return null; }
     public static View iconCircle(Context context, int iconRes, int circleColor, int iconTint) { return null; }
     public static LinearLayout iconTitleRow(Context context, int iconRes, int titleRes, int subtitleRes, View trailing) { return null; }
 }
