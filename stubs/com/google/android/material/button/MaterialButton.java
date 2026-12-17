@@ -19,6 +19,7 @@ public class MaterialButton extends AppCompatButton {
     public void setInsetBottom(int insetBottom) {}
     public void setIconGravity(int iconGravity) {}
     public void setIconPadding(int iconPadding) {}
+    public void setIconSize(int iconSize) {}
     public void setCornerRadius(int cornerRadius) {}
     public void setCheckable(boolean checkable) {}
     public void setChecked(boolean checked) {}

@@ -83,60 +83,36 @@ public final class TabletUiHelper {
         }
     }
 
-    /** 给 view 的顶部外边距至少补足状态栏高度，用于把侧边导航栏整体下移到状态栏下方。 */
-    public static void applyTopMarginInset(Context context, View view) {
-        if (view == null || context == null) {
+    /**
+     * 沉浸式状态栏：导航栏背景保持通顶连续延伸，仅用顶部内边距避让状态栏（状态栏高度 + 原有 12dp），
+     * 不做外边距下移、不画横向分隔线。
+     */
+    public static void ensureNavRailInset(View view) {
+        if (view == null) {
             return;
         }
-        ViewGroup.LayoutParams lp = view.getLayoutParams();
-        if (!(lp instanceof ViewGroup.MarginLayoutParams)) {
-            return;
-        }
-        ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-        int inset = statusBarInsetPx(context);
-        if (mlp.topMargin < inset) {
-            mlp.topMargin = inset;
-            view.setLayoutParams(mlp);
-        }
+        ensureTopInset(view.getContext(), view, 12);
     }
 
-    /**
-     * 在状态栏下沿叠加一条低对比度细分隔线（横贯全宽），
-     * 让导航栏/内容与状态栏区域之间成为有意的分割线而不是生硬色块边缘。
-     */
-    public static void attachStatusBarDivider(android.app.Activity activity) {
-        if (activity == null) {
+    /** 版本管理页操作按钮紧凑单行样式，避免「Steam」在窄三等分按钮中换行。 */
+    public static void compactActionButton(View view) {
+        if (!(view instanceof com.google.android.material.button.MaterialButton)) {
             return;
         }
-        int inset = statusBarInsetPx(activity);
-        if (inset <= 0) {
-            return;
-        }
-        View content = activity.findViewById(android.R.id.content);
-        if (!(content instanceof ViewGroup)) {
-            return;
-        }
-        ViewGroup root = (ViewGroup) content;
-        View divider = root.findViewWithTag("tablet_status_bar_divider");
-        if (divider == null) {
-            divider = new View(activity);
-            divider.setTag("tablet_status_bar_divider");
-            int lineColor = (ExtraSettingsUi.COLOR_OUTLINE & 0x00FFFFFF) | 0x55000000;
-            divider.setBackgroundColor(lineColor);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                Math.max(1, ExtraSettingsUi.dp(activity, 1))
-            );
-            lp.gravity = Gravity.TOP;
-            lp.topMargin = inset;
-            root.addView(divider, lp);
-        } else {
-            ViewGroup.LayoutParams lp = divider.getLayoutParams();
-            if (lp instanceof FrameLayout.LayoutParams) {
-                ((FrameLayout.LayoutParams) lp).topMargin = inset;
-                divider.setLayoutParams(lp);
-            }
-        }
+        com.google.android.material.button.MaterialButton button =
+            (com.google.android.material.button.MaterialButton) view;
+        Context context = view.getContext();
+        button.setSingleLine(true);
+        button.setMaxLines(1);
+        button.setEllipsize(TextUtils.TruncateAt.END);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f);
+        int padH = ExtraSettingsUi.dp(context, 6);
+        button.setPadding(padH, button.getPaddingTop(), padH, button.getPaddingBottom());
+        button.setIconSize(ExtraSettingsUi.dp(context, 16));
+        button.setIconPadding(ExtraSettingsUi.dp(context, 2));
+        button.setIconGravity(com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START);
     }
 
     /**

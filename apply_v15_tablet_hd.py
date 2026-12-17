@@ -3574,7 +3574,7 @@ def patch_update_checker(classes11):
 
 
 def patch_nav_rail_inset():
-    print("\n=== 11e. Pushing navigation rail below status bar ===")
+    print("\n=== 11e. Immersive navigation rail inset + compact version action buttons ===")
     p = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameSettingsActivity.smali')
     with open(p, 'r', encoding='utf-8') as f:
         c = f.read()
@@ -3583,25 +3583,33 @@ def patch_nav_rail_inset():
     .line 267"""
     new = """    invoke-virtual {v1, v2, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
 
-    invoke-static {p0, v2}, Lcom/godot/game/TabletUiHelper;->applyTopMarginInset(Landroid/content/Context;Landroid/view/View;)V
+    invoke-static {v2}, Lcom/godot/game/TabletUiHelper;->ensureNavRailInset(Landroid/view/View;)V
 
     .line 267"""
-    c = replace_once(c, old, new, 'GameSettingsActivity nav rail top margin inset')
-    old_shell = """    invoke-virtual {p0, v1}, Lcom/godot/game/GameSettingsActivity;->setContentView(Landroid/view/View;)V
-
-    .line 279"""
-    new_shell = """    invoke-virtual {p0, v1}, Lcom/godot/game/GameSettingsActivity;->setContentView(Landroid/view/View;)V
-
-    if-eqz v0, :tablet_divider_skip
-
-    invoke-static {p0}, Lcom/godot/game/TabletUiHelper;->attachStatusBarDivider(Landroid/app/Activity;)V
-
-    :tablet_divider_skip
-
-    .line 279"""
-    c = replace_once(c, old_shell, new_shell, 'GameSettingsActivity status bar divider (wide only)')
+    c = replace_once(c, old, new, 'GameSettingsActivity immersive nav rail top padding inset')
     with open(p, 'w', encoding='utf-8') as f:
         f.write(c)
+
+    # 版本管理页「导入 / Steam / 网盘」三个按钮紧凑化，避免 Steam 换行
+    p2 = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameVersionManagerPage.smali')
+    with open(p2, 'r', encoding='utf-8') as f:
+        c2 = f.read()
+    old_btn = """    invoke-virtual {v12, v0}, Lcom/google/android/material/button/MaterialButton;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+
+    .line 242"""
+    new_btn = """    invoke-virtual {v12, v0}, Lcom/google/android/material/button/MaterialButton;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+
+    invoke-static {v10}, Lcom/godot/game/TabletUiHelper;->compactActionButton(Landroid/view/View;)V
+
+    invoke-static {v11}, Lcom/godot/game/TabletUiHelper;->compactActionButton(Landroid/view/View;)V
+
+    invoke-static {v12}, Lcom/godot/game/TabletUiHelper;->compactActionButton(Landroid/view/View;)V
+
+    .line 242"""
+    c2 = replace_once(c2, old_btn, new_btn, 'GameVersionManagerPage compact payload action buttons')
+    with open(p2, 'w', encoding='utf-8') as f:
+        f.write(c2)
+    print("Immersive nav rail top padding + compact version action buttons patched.")
 
 
 def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):

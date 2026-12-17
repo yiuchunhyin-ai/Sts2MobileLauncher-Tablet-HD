@@ -200,7 +200,7 @@ public final class TabletModsPageLayout {
     }
 
     public static void configureWideRecyclerView(Context context, RecyclerView recyclerView, ModsPage page) {
-        int spanCount = TabletUiHelper.isLargeTabletLandscape(context) ? 3 : 2;
+        int spanCount = 2;
         GridLayoutManager glm = new GridLayoutManager(context, spanCount);
         glm.setSpanSizeLookup(new ModsPage.ModSpanSizeLookup(page, spanCount));
         recyclerView.setLayoutManager(glm);

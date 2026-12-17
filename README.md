@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.0.2-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.0.3-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.0.2">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.0.2-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.0.3">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.0.3-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,14 +23,14 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.0.2`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板横屏重新构建了完整的启动器工作台，同时完整保留并同步修复竖屏模式。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.0.3`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板横屏重新构建了完整的启动器工作台，同时完整保留并同步修复竖屏模式。
 
 - **横屏全面平板化**：游戏 / 模组 / 版本 / 设置 / 关于 / 创意工坊均按平板重新排布，不再是把手机单列布局简单拉伸到 1180dp。
 - **竖屏零回归**：所有平板布局仅在 `ExtraSettingsUi.isWideLayout(context)` 命中时启用；竖屏继续走原版代码路径，并同步了开关样式与 BBCode 清理等修复。
 - **独立项目定位**：不依附于原版 HD 版本，直接以手机原版为能力对比基准；本仓库同时托管全部扩展源码、构建脚本与升级指南。
 - **不包含游戏本体**：需要用户自行导入合法拥有的 PC 版游戏数据，仓库不分发任何商业游戏资源。
 
-> 当前版本：**`v1.0.2`**（`versionCode = 1002`）  
+> 当前版本：**`v1.0.3`**（`versionCode = 1003`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -58,7 +58,7 @@
 | 维度 | 手机原版（`com.megacrit.sts2re`） | **杀戮尖塔2 HD 平板版（本项目）** |
 | :--- | :--- | :--- |
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或大面积留白 | **专为平板大屏重构全模块横屏工作台**，并完整保留与同步修复竖屏模式 |
-| 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.0.2`** / `versionCode=1002`） |
+| 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.0.3`** / `versionCode=1003`） |
 | 更新源 | 跟随手机原版发布节奏 | 独立维护于本仓库，内置**API → Atom → latest 重定向**三级容错更新检查 |
 | 扩展能力 | 基础启动、本地 MOD 启禁与工坊单条目浏览 | 新增**工坊标签筛选 / 合集批量下载 / 评论区 / 多图画廊**、**Mod 方案分享与二分排障**、**局内浮动快捷键条**、**崩溃归因与安全模式**、**存档备注锁定**等 |
 
@@ -69,7 +69,7 @@
 ### 一、专为平板重构的五大核心页面（横屏重构 + 竖屏同步）
 
 1. **游戏首页**：双栏仪表盘——左侧 Hero 主卡 + 模组/存档双列状态卡，右侧 `2×2` 横向快捷操作磁贴与维护/进阶分组，整页一屏可视。
-2. **模组管理**：双层紧凑顶栏（标题 + 内嵌搜索 + 胶囊型「允许加载 MOD」总开关），7 个操作按钮等距排布并带分区竖分隔线；正文为 2/3 列自适应卡片网格，多选底栏居中限宽；竖屏同步胶囊开关样式。
+2. **模组管理**：双层紧凑顶栏（标题 + 内嵌搜索 + 胶囊型「允许加载 MOD」总开关），7 个操作按钮等距排布并带分区竖分隔线；正文为一行两列等宽卡片网格（v1.0.3 起，卡片空间更充足），多选底栏居中限宽；竖屏同步胶囊开关样式。
 3. **版本管理**：等高 `43% / 57%` 主从双栏卡片，左侧清单、右侧常驻详情与操作面板，两栏各自独立滚动，底部操作按钮水平均分。
 4. **设置**：画面 / 操作等高双栏；存档改为三段对称结构；系统双列 `8/7` 均分 + 全宽双列局域网联机面板 + 单行日志栏，消除长短错落与半屏留白。
 5. **关于**：顶部两列（左侧作者卡 + 右侧「HD 版更新 / 原版启动器更新」上下两张卡）+ 官方/友情链接 3 列均分网格，文案行数统一收敛，避免文字竖排挤压与孤儿全宽卡片。
@@ -93,14 +93,16 @@
 5. **工坊截图多图横滑画廊**：支持左右横滑与 `‹ 上一张 / 2 / 6 / 下一张 ›` 页码切换。
 6. **平板多列 Mod 网格防错位**：宽屏点击长简介「显示更多」改为弹出独立完整简介窗口，保持同行卡片等高。
 7. **更新检查抗限流（v1.0 修复）**：GitHub 匿名 API 触发 403 / 429 时自动回退到 `releases.atom`，再回退到 `/releases/latest` 重定向，不再直接弹出「检查更新失败」。
-8. **更新检查版本号修正 + 双卡片**：修复「已是最新版：v0.1.15」的硬编码残留，统一显示实际版本号（v1.0.2）；About 页拆成「HD 版更新」与「原版启动器更新」两张卡片，分别检查本改造版与手机原版。
+8. **更新检查版本号修正 + 双卡片**：修复「已是最新版：v0.1.15」的硬编码残留，统一显示实际版本号（v1.0.3）；About 页拆成「HD 版更新」与「原版启动器更新」两张卡片，分别检查本改造版与手机原版。
 9. **游戏首页空状态引导**：未检测到游戏本体时，Hero 卡片空白区域填充「三步开始游戏」引导、支持格式说明与「选择游戏压缩包」按钮，不再是一大片空白。
 10. **作者说明更新**：About 页 Wsdx233 卡片改为「基于 Wsdx233 原版启动器改造更新」，明确本项目为改造版而非原版。
 11. **全页面状态栏安全区适配（v1.0.1 修复）**：游戏 / 模组 / 版本 / 设置 / 关于五页头部按真实 `WindowInsets` 补齐顶部留白，不再顶到平板状态栏。
 12. **版本页切换栏与关于页布局优化（v1.0.1 修复）**：版本页三个切换标签整行等宽铺满，不再挤在右上角；关于页顶部改为「左作者卡 + 右侧上下两张更新卡」两列布局，解决文案一字一行与版本号裁切。
 13. **创意工坊横竖屏切换不重载（v1.0.1 修复）**：为 `SteamWorkshopActivity` 声明 `configChanges` 并新增旋转重建助手，旋转时复用已加载的列表、详情与评论数据，并恢复列表滚动位置，列表 / 详情 / 下载 / 设置页均不再重新转圈加载。
-14. **左侧导航栏状态栏区域修复（v1.0.2 修复）**：横屏侧边导航栏顶部增加状态栏高度的外边距，导航栏整体下移到状态栏下方，状态栏时钟与通知图标不再压在导航栏背景上；并在状态栏下沿叠加一条横贯全宽的低对比度细分隔线，避免导航栏顶部与状态栏区域直接硬切。
+14. **真·沉浸式状态栏（v1.0.3 重构）**：移除导航栏顶部外边距与状态栏下沿分隔线；横屏侧边导航栏背景从屏幕最顶部开始连续延伸（通顶至状态栏后方），仅通过顶部内边距（状态栏高度 + 原有 12dp）避让，导航项仍完整位于状态栏下方。状态栏图标自然浮在应用背景上，无横向切割线或突兀色带。
 15. **更新弹窗内容纯文本清理（v1.0.2 修复）**：更新说明不再直接展示 Markdown / HTML 源码，兼容 GitHub API 的 Markdown 与 Atom 回退的 HTML（去掉 `#` 标题、`**`、反引号、`<h2>/<p>/<li>` 等标记，列表转为「•」）。
+16. **MOD 列表改为一行两列（v1.0.3 调整）**：横屏模组卡片网格由一行三列调整为一行两列等宽卡片，MOD 名称、版本与作者信息不再被挤压截断，可读性更好。
+17. **版本页「导入 / Steam / 网盘」按钮紧凑单行化（v1.0.3 修复）**：三个操作按钮改为紧凑样式（13sp、16dp 图标、6dp 横向内边距、图标间距 2dp、强制单行+省略兜底），「Steam」不再被拆成两行显示。
 
 ---
 
@@ -108,7 +110,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.0.2](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.0.2)
+- **最新版本**：[Releases · v1.0.3](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.0.3)
 - **安装包**：`杀戮尖塔2 HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 
@@ -170,7 +172,7 @@
 python -u apply_v15_tablet_hd.py --mode coexist
 
 # 正式覆盖版（com.megacrit.sts2pad，与手机原版隔离）
-python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.0.2 --version-code 1002
+python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.0.3 --version-code 1003
 ```
 
 构建流程会自动完成：Java 编译 → `d8` → Smali 反汇编 → Smali 补丁注入 → 包名/应用名/版本替换 → `apktool b` 重打包 → `uber-apk-signer` 签名校验，最终输出到桌面。
