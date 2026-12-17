@@ -1,5 +1,13 @@
 # 更新日志 (Changelog)
 
+## v1.0.1 (2026-12-17) — 布局与旋转体验修复版
+- **版本号升级**：`1.0.1`（`versionCode=1001`），旧版 v1.0 用户可在应用内通过「关于 → HD 版更新」检测到本次更新。
+- **全页面状态栏安全区适配**：原 `SystemBarInsetsHelper.applySystemBarPadding` 在当前构建未真正生效，且部分 ROM 的 `status_bar_height` 资源值为占位值，导致五个主页面内容顶到平板状态栏。新增 `TabletUiHelper.statusBarInsetPx()` 优先读取当前窗口真实 `WindowInsets` 并兜底资源值/24dp，为游戏、模组、版本、设置、关于页面头部补齐顶部内边距。
+- **版本页切换栏优化**：三个切换标签不再是右上角 440dp 小槽位，改为标题独占一行、切换栏整行等宽铺满，不再被挤压。
+- **关于页顶栏布局优化**：顶部由三列改为「左侧作者卡 + 右侧上下两张更新卡（HD 版更新 / 原版启动器更新）」，修复 `GitHub`、`HD 版更新` 等文案一字一行以及版本号被裁切的问题。
+- **横竖屏切换不再重新加载创意工坊**：为 `SteamWorkshopActivity` 声明 `configChanges`（orientation / screenSize / screenLayout / smallestScreenSize / keyboardHidden / uiMode），并新增 `TabletWorkshopRotationHelper`：旋转时不再销毁重建 Activity，按新方向重建界面并直接复用已加载的列表、详情与评论数据，同时恢复列表滚动位置；旋转若发生在详情加载途中也会把请求接回新视图。列表、详情、下载、设置页均不再重新转圈加载。
+- **更新检查版本号**：应用内「已是最新版」与「当前版本」统一显示实际版本号 `v1.0.1`。
+
 ## v1.0 (2026-12-17) — 专为平板优化首发版本
 - **独立新项目定位与版本号升级**：正式确立为 **杀戮尖塔2 HD 平板版 `v1.0` (`versionCode=1000`)**，采用包名 `com.megacrit.sts2pad`（与手机原版 `com.megacrit.sts2re` 隔离共存），应用名称为「杀戮尖塔2 HD 平板版」，更新检查源独立指向本仓库。
 - **平板横屏重构 + 竖屏同步**：相比手机原版重构游戏首页、模组、版本、设置、关于及工坊详情双栏独立滚动布局，并同步竖屏「允许加载 MOD」胶囊开关。
