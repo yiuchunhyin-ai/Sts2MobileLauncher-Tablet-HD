@@ -286,4 +286,94 @@ public final class TabletUpdateCheckerHelper {
             .replaceAll("\\n\\s*\\n+", "\n\n")
             .trim();
     }
+
+    /**
+     * 把 GitHub Release 的 Markdown 正文转换成适合 AlertDialog 展示的纯文本：
+     * 去掉 # 标题前缀、粗体/斜体/行内代码标记、链接语法与分隔线，列表转为「•」。
+     */
+    public static String plainTextFromMarkdown(String markdown) {
+        if (markdown == null || markdown.isEmpty()) {
+            return "";
+        }
+        String text = markdown.replace("\r\n", "\n").replace("\r", "\n");
+        // GitHub API 返回 markdown；releases.atom 回退通道返回渲染后的 HTML，两种都要处理
+        if (Pattern.compile(
+            "<\\s*/?\\s*(h[1-6]|p|ul|ol|li|div|br|strong|em|code|pre|a|blockquote|span)\\b",
+            Pattern.CASE_INSENSITIVE
+        ).matcher(text).find()) {
+            text = htmlReleaseToText(text);
+        }
+        text = text.replaceAll("(?s)<!--.*?-->", "");
+        text = text.replaceAll("(?m)^\\s*```.*$", "");
+        text = text.replaceAll("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1");
+        text = text.replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1");
+
+        StringBuilder sb = new StringBuilder();
+        String[] lines = text.split("\n", -1);
+        boolean lastBlank = true;
+        for (int i = 0; i < lines.length; i++) {
+            String trimmed = lines[i].trim();
+            if (trimmed.isEmpty()) {
+                if (!lastBlank) {
+                    sb.append('\n');
+                    lastBlank = true;
+                }
+                continue;
+            }
+            if (trimmed.matches("^([-*_]\\s*){3,}$")) {
+                continue;
+            }
+            if (trimmed.startsWith("#")) {
+                int level = 0;
+                while (level < trimmed.length() && trimmed.charAt(level) == '#') {
+                    level++;
+                }
+                trimmed = trimmed.substring(level).trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+            }
+            while (trimmed.startsWith(">")) {
+                trimmed = trimmed.substring(1).trim();
+            }
+            if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("+ ")) {
+                trimmed = "• " + trimmed.substring(2).trim();
+            }
+            trimmed = trimmed.replace("**", "")
+                .replace("__", "")
+                .replace("~~", "")
+                .replace("`", "");
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            sb.append(trimmed).append('\n');
+            lastBlank = false;
+        }
+        return sb.toString().replaceAll("\\n{3,}", "\n\n").trim();
+    }
+
+    private static String htmlReleaseToText(String html) {
+        String t = html;
+        t = t.replaceAll("(?is)<(script|style)\\b[^>]*>.*?</\\1>", "");
+        t = t.replaceAll("(?is)<!--.*?-->", "");
+        t = t.replaceAll("(?i)<br\\s*/?>", "\n");
+        t = t.replaceAll("(?i)</p\\s*>", "\n\n");
+        t = t.replaceAll("(?i)</h[1-6]\\s*>", "\n\n");
+        t = t.replaceAll("(?i)<li\\b[^>]*>", "\n• ");
+        t = t.replaceAll("(?i)</li\\s*>", "");
+        t = t.replaceAll("(?i)</div\\s*>", "\n");
+        t = t.replaceAll("(?i)</?(ul|ol|blockquote)\\b[^>]*>", "\n");
+        t = t.replaceAll("(?i)</?(code|pre|strong|em|b|i|span|a)\\b[^>]*>", "");
+        t = t.replaceAll("<[^>]+>", "");
+        t = t.replace("&nbsp;", " ")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&");
+        t = t.replaceAll("[ \\t\\x0B\\f]+", " ");
+        t = t.replaceAll("\\n[ \\t]+", "\n");
+        return t;
+    }
 }

@@ -3557,9 +3557,38 @@ def patch_update_checker(classes11):
         flags=re.S,
     )
     assert n == 1, f"requestLatestRelease replacement expected 1, got {n}"
+
+    old_body_call = """    invoke-virtual {v0, v4, v3}, Lorg/json/JSONObject;->optString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v9"""
+    new_body_call = old_body_call + """
+
+    invoke-static {v9}, Lcom/godot/game/TabletUpdateCheckerHelper;->plainTextFromMarkdown(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v9"""
+    c2 = replace_once(c2, old_body_call, new_body_call, 'ExtraSettingsUpdateChecker changelog markdown sanitize')
     with open(p, 'w', encoding='utf-8') as f:
         f.write(c2)
     print("ExtraSettingsUpdateChecker.requestLatestRelease -> TabletUpdateCheckerHelper (API -> atom -> latest redirect).")
+    print("ExtraSettingsUpdateChecker changelog -> plainTextFromMarkdown.")
+
+
+def patch_nav_rail_inset():
+    print("\n=== 11e. Pushing navigation rail below status bar ===")
+    p = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameSettingsActivity.smali')
+    with open(p, 'r', encoding='utf-8') as f:
+        c = f.read()
+    old = """    invoke-virtual {v1, v2, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    .line 267"""
+    new = """    invoke-virtual {v1, v2, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    invoke-static {p0, v2}, Lcom/godot/game/TabletUiHelper;->applyTopMarginInset(Landroid/content/Context;Landroid/view/View;)V
+
+    .line 267"""
+    c = replace_once(c, old, new, 'GameSettingsActivity nav rail top margin inset')
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(c)
 
 
 def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
@@ -3962,6 +3991,7 @@ def main():
     patch_manifest_rotation()
     patch_about_strings()
     patch_version_and_repo(classes11, args.version_name, args.version_code)
+    patch_nav_rail_inset()
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

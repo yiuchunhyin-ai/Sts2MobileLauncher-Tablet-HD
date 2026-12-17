@@ -83,6 +83,23 @@ public final class TabletUiHelper {
         }
     }
 
+    /** 给 view 的顶部外边距至少补足状态栏高度，用于把侧边导航栏整体下移到状态栏下方。 */
+    public static void applyTopMarginInset(Context context, View view) {
+        if (view == null || context == null) {
+            return;
+        }
+        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        if (!(lp instanceof ViewGroup.MarginLayoutParams)) {
+            return;
+        }
+        ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+        int inset = statusBarInsetPx(context);
+        if (mlp.topMargin < inset) {
+            mlp.topMargin = inset;
+            view.setLayoutParams(mlp);
+        }
+    }
+
     /**
      * 从页面内容向上找到「页容器」（首个包含多个子节点且自身不是首个子节点），
      * 给其第一个子节点（顶部标题栏）补状态栏内边距。

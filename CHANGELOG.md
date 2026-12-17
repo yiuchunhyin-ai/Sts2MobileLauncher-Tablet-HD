@@ -1,5 +1,10 @@
 # 更新日志 (Changelog)
 
+## v1.0.2 (2026-12-17) — 状态栏导航栏与更新说明修复版
+- **版本号升级**：`1.0.2`（`versionCode=1002`），旧版用户可在应用内「关于 → HD 版更新」检测到本次更新。
+- **左侧导航栏状态栏区域修复**：横屏侧边导航栏顶部增加状态栏高度的外边距（`TabletUiHelper.applyTopMarginInset`），导航栏整体下移到状态栏下方，状态栏时钟与通知图标不再压在导航栏背景上。
+- **更新弹窗 Markdown/HTML 清理**：`TabletUpdateCheckerHelper.plainTextFromMarkdown` 将 Release 说明转换为纯文本，同时兼容 GitHub API 返回的 Markdown 与 Atom 回退通道返回的渲染后 HTML：去掉 `#` 标题前缀、`**` / `~~` / 反引号、链接语法以及 `<h2>/<p>/<li>/<code>` 等标签，列表转为「•」，空白行折叠。
+
 ## v1.0.1 (2026-12-17) — 布局与旋转体验修复版
 - **版本号升级**：`1.0.1`（`versionCode=1001`），旧版 v1.0 用户可在应用内通过「关于 → HD 版更新」检测到本次更新。
 - **全页面状态栏安全区适配**：原 `SystemBarInsetsHelper.applySystemBarPadding` 在当前构建未真正生效，且部分 ROM 的 `status_bar_height` 资源值为占位值，导致五个主页面内容顶到平板状态栏。新增 `TabletUiHelper.statusBarInsetPx()` 优先读取当前窗口真实 `WindowInsets` 并兜底资源值/24dp，为游戏、模组、版本、设置、关于页面头部补齐顶部内边距。
