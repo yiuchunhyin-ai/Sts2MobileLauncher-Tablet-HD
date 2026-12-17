@@ -9,6 +9,7 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -27,6 +28,82 @@ public final class TabletUiHelper {
     public static boolean isLargeTabletLandscape(Context context) {
         Configuration cfg = context.getResources().getConfiguration();
         return cfg.screenWidthDp > cfg.screenHeightDp && cfg.screenWidthDp >= 900;
+    }
+
+    /**
+     * 状态栏/刘海高度（px）：优先取当前窗口真实 WindowInsets，
+     * 再退回系统 dimen，最后退回 24dp。
+     * （该构建里原有 insets 监听未真正下发，且部分 ROM 的 status_bar_height 资源值不可靠）
+     */
+    public static int statusBarInsetPx(Context context) {
+        if (context == null) {
+            return 0;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                android.view.WindowManager wm =
+                    (android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) {
+                    android.view.WindowInsets wi = wm.getCurrentWindowMetrics().getWindowInsets();
+                    int top = wi.getInsets(
+                        android.view.WindowInsets.Type.statusBars()
+                            | android.view.WindowInsets.Type.displayCutout()
+                    ).top;
+                    if (top > 0) {
+                        return top;
+                    }
+                }
+            } catch (Exception e) {
+                android.util.Log.w("TabletInset", "windowMetrics insets failed", e);
+            }
+        }
+        try {
+            int resId = context.getResources().getIdentifier("status_bar_height", "dimen", "android");
+            if (resId > 0) {
+                int px = context.getResources().getDimensionPixelSize(resId);
+                // 部分 ROM 该资源是 1px 占位值，视为无效
+                if (px > 1) {
+                    return px;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return Math.round(24f * context.getResources().getDisplayMetrics().density);
+    }
+
+    /** 保证 view 顶部内边距至少为 状态栏高度 + extraDp，只增不减。 */
+    public static void ensureTopInset(Context context, View view, int extraDp) {
+        if (view == null || context == null) {
+            return;
+        }
+        int inset = statusBarInsetPx(context);
+        int target = inset + ExtraSettingsUi.dp(context, extraDp);
+        if (view.getPaddingTop() < target) {
+            view.setPadding(view.getPaddingLeft(), target, view.getPaddingRight(), view.getPaddingBottom());
+        }
+    }
+
+    /**
+     * 从页面内容向上找到「页容器」（首个包含多个子节点且自身不是首个子节点），
+     * 给其第一个子节点（顶部标题栏）补状态栏内边距。
+     */
+    public static void padPageTopHeader(Context context, View content, int extraDp) {
+        View node = content;
+        for (int depth = 0; depth < 6 && node != null; depth++) {
+            ViewParent parent = node.getParent();
+            if (!(parent instanceof ViewGroup)) {
+                return;
+            }
+            ViewGroup group = (ViewGroup) parent;
+            if (group.getChildCount() >= 2 && group.getChildAt(0) != node) {
+                View header = group.getChildAt(0);
+                if (!(header instanceof android.widget.ScrollView)) {
+                    ensureTopInset(context, header, extraDp);
+                    return;
+                }
+            }
+            node = group;
+        }
     }
 
     public static String tr(Context context, String hans, String hant, String en) {

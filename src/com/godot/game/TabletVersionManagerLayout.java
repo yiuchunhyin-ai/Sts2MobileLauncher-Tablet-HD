@@ -41,23 +41,23 @@ public final class TabletVersionManagerLayout {
 
         int hPad = ExtraSettingsUi.pageHorizontalPadding(context);
 
-        // Compact single-row header
+        // Compact header: 标题一行 + 切换栏独占整行（避免三个切换被挤在右上角）
         LinearLayout headerWrapper = ExtraSettingsUi.vertical(context);
-        headerWrapper.setPadding(hPad, ExtraSettingsUi.dp(context, 14), hPad, ExtraSettingsUi.dp(context, 10));
-        SystemBarInsetsHelper.applySystemBarPadding(headerWrapper, true, false, false, false);
+        headerWrapper.setPadding(hPad, 0, hPad, ExtraSettingsUi.dp(context, 10));
+        TabletUiHelper.ensureTopInset(context, headerWrapper, 12);
 
         LinearLayout headerRow = ExtraSettingsUi.horizontal(context);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = ExtraSettingsUi.title(context, R.string.tab_versions);
         title.setTextSize(24f);
-        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        titleLp.setMarginEnd(ExtraSettingsUi.dp(context, 16));
-        headerRow.addView(title, titleLp);
-
-        int tabsW = ExtraSettingsUi.dp(context, TabletUiHelper.isLargeTabletLandscape(context) ? 440 : 360);
-        LinearLayout headerTabsSlot = ExtraSettingsUi.vertical(context);
-        headerRow.addView(headerTabsSlot, new LinearLayout.LayoutParams(tabsW, ViewGroup.LayoutParams.WRAP_CONTENT));
+        headerRow.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        headerRow.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1f));
         headerWrapper.addView(headerRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout headerTabsSlot = ExtraSettingsUi.vertical(context);
+        LinearLayout.LayoutParams tabsSlotLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tabsSlotLp.topMargin = ExtraSettingsUi.dp(context, 12);
+        headerWrapper.addView(headerTabsSlot, tabsSlotLp);
         outer.addView(headerWrapper, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Dual-pane split body (Equal-Height Master Card 43% | Detail Card 57%)
@@ -109,7 +109,11 @@ public final class TabletVersionManagerLayout {
     public static void attachHeaderTabs(WideShellRefs refs, View segmentedTabsView) {
         if (refs != null && refs.headerTabsSlot != null && segmentedTabsView != null) {
             refs.headerTabsSlot.removeAllViews();
-            refs.headerTabsSlot.addView(segmentedTabsView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            // 整行铺满，三个切换等宽展开
+            refs.headerTabsSlot.addView(segmentedTabsView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
         }
     }
 

@@ -78,6 +78,8 @@ public final class TabletGamePageLayout {
         right.addView(advGrid, matchWrap(context, 10));
 
         content.addView(columns, matchWrap(context, 4));
+        // 页面已挂到壳上，此时补齐顶部标题栏的状态栏内边距
+        TabletUiHelper.padPageTopHeader(context, content, 4);
         centerDashboardInScrollViewport(context, content);
     }
 

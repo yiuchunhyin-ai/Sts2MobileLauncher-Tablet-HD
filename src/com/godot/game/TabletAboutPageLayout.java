@@ -7,7 +7,9 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.google.android.material.button.MaterialButton;
@@ -67,9 +69,18 @@ public final class TabletAboutPageLayout {
         View upstreamCard = buildUpstreamUpdateCard(context);
         TabletUiHelper.centerSingleRowCardContent(upstreamCard);
 
-        // Row 1: Author Card + HD Update Check + Upstream Launcher Update (3 equal-height columns)
+        // 顶部让出状态栏高度
+        TabletUiHelper.ensureTopInset(context, root, 18);
+
+        // Row 1: 左「作者卡」+ 右「HD 版更新 / 原版更新」竖向堆叠（两张紧凑卡等分高度）
         if (TabletUiHelper.isLargeTabletLandscape(context)) {
-            TabletUiHelper.addEqualGridRow(context, root, 16, 14, authorCard, updateCheckCard, upstreamCard);
+            LinearLayout updateStack = ExtraSettingsUi.vertical(context);
+            updateStack.setGravity(Gravity.CENTER_VERTICAL);
+            updateStack.addView(updateCheckCard, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            upLp.topMargin = ExtraSettingsUi.dp(context, 14);
+            updateStack.addView(upstreamCard, upLp);
+            TabletUiHelper.addColumnRow(context, root, authorCard, updateStack, 1f, 1f, 18);
         } else {
             TabletUiHelper.addEqualGridRow(context, root, 16, 14, authorCard, updateCheckCard);
             TabletUiHelper.addEqualGridRow(context, root, 16, 14, upstreamCard, null);

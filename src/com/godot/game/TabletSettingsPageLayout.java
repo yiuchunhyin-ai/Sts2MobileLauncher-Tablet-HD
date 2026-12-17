@@ -15,7 +15,9 @@ public final class TabletSettingsPageLayout {
 
     public static void configureWideHeader(Context context, LinearLayout shell, LinearLayout header, View titleView, View tabsView) {
         int hPad = ExtraSettingsUi.pageHorizontalPadding(context);
-        shell.setPadding(0, ExtraSettingsUi.dp(context, 14), 0, 0);
+        shell.setPadding(0, 0, 0, 0);
+        // 顶部让出状态栏高度，避免标题与切换栏压到状态栏
+        TabletUiHelper.ensureTopInset(context, shell, 12);
 
         TabletUiHelper.extractChildren(header);
         header.setOrientation(LinearLayout.HORIZONTAL);

@@ -34,8 +34,9 @@ public final class TabletModsPageLayout {
         LinearLayout wideHeader = ExtraSettingsUi.vertical(context);
         wideHeader.setBackgroundColor(ExtraSettingsUi.COLOR_BACKGROUND);
         int hPad = ExtraSettingsUi.dp(context, 24);
-        wideHeader.setPadding(hPad, ExtraSettingsUi.dp(context, 14), hPad, ExtraSettingsUi.dp(context, 10));
-        SystemBarInsetsHelper.applySystemBarPadding(wideHeader, true, false, false, false);
+        // 顶部内边距 = 状态栏高度 + 14dp（该构建下 WindowInsets 监听不下发，直接按资源值补齐）
+        wideHeader.setPadding(hPad, 0, hPad, ExtraSettingsUi.dp(context, 10));
+        TabletUiHelper.ensureTopInset(context, wideHeader, 14);
 
         // Tier 1: Title + Warning Chip (left) | Inline Search Bar (center) | Master Switch Pill (far right)
         LinearLayout tier1 = ExtraSettingsUi.horizontal(context);
