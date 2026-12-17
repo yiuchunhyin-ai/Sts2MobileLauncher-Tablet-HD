@@ -2,7 +2,7 @@
 
 ## v1.0.2 (2026-12-17) — 状态栏导航栏与更新说明修复版
 - **版本号升级**：`1.0.2`（`versionCode=1002`），旧版用户可在应用内「关于 → HD 版更新」检测到本次更新。
-- **左侧导航栏状态栏区域修复**：横屏侧边导航栏顶部增加状态栏高度的外边距（`TabletUiHelper.applyTopMarginInset`），导航栏整体下移到状态栏下方，状态栏时钟与通知图标不再压在导航栏背景上。
+- **左侧导航栏状态栏区域修复**：横屏侧边导航栏顶部增加状态栏高度的外边距（`TabletUiHelper.applyTopMarginInset`），导航栏整体下移到状态栏下方，状态栏时钟与通知图标不再压在导航栏背景上；同时在状态栏下沿叠加一条横贯全宽的低对比度细分隔线（`TabletUiHelper.attachStatusBarDivider`），让状态栏与下方导航栏/内容成为自然的分割关系，不再生硬色块硬切。
 - **更新弹窗 Markdown/HTML 清理**：`TabletUpdateCheckerHelper.plainTextFromMarkdown` 将 Release 说明转换为纯文本，同时兼容 GitHub API 返回的 Markdown 与 Atom 回退通道返回的渲染后 HTML：去掉 `#` 标题前缀、`**` / `~~` / 反引号、链接语法以及 `<h2>/<p>/<li>/<code>` 等标签，列表转为「•」，空白行折叠。
 
 ## v1.0.1 (2026-12-17) — 布局与旋转体验修复版

@@ -3587,6 +3587,19 @@ def patch_nav_rail_inset():
 
     .line 267"""
     c = replace_once(c, old, new, 'GameSettingsActivity nav rail top margin inset')
+    old_shell = """    invoke-virtual {p0, v1}, Lcom/godot/game/GameSettingsActivity;->setContentView(Landroid/view/View;)V
+
+    .line 279"""
+    new_shell = """    invoke-virtual {p0, v1}, Lcom/godot/game/GameSettingsActivity;->setContentView(Landroid/view/View;)V
+
+    if-eqz v0, :tablet_divider_skip
+
+    invoke-static {p0}, Lcom/godot/game/TabletUiHelper;->attachStatusBarDivider(Landroid/app/Activity;)V
+
+    :tablet_divider_skip
+
+    .line 279"""
+    c = replace_once(c, old_shell, new_shell, 'GameSettingsActivity status bar divider (wide only)')
     with open(p, 'w', encoding='utf-8') as f:
         f.write(c)
 

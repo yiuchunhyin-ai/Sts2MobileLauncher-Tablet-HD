@@ -101,6 +101,45 @@ public final class TabletUiHelper {
     }
 
     /**
+     * 在状态栏下沿叠加一条低对比度细分隔线（横贯全宽），
+     * 让导航栏/内容与状态栏区域之间成为有意的分割线而不是生硬色块边缘。
+     */
+    public static void attachStatusBarDivider(android.app.Activity activity) {
+        if (activity == null) {
+            return;
+        }
+        int inset = statusBarInsetPx(activity);
+        if (inset <= 0) {
+            return;
+        }
+        View content = activity.findViewById(android.R.id.content);
+        if (!(content instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup root = (ViewGroup) content;
+        View divider = root.findViewWithTag("tablet_status_bar_divider");
+        if (divider == null) {
+            divider = new View(activity);
+            divider.setTag("tablet_status_bar_divider");
+            int lineColor = (ExtraSettingsUi.COLOR_OUTLINE & 0x00FFFFFF) | 0x55000000;
+            divider.setBackgroundColor(lineColor);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.max(1, ExtraSettingsUi.dp(activity, 1))
+            );
+            lp.gravity = Gravity.TOP;
+            lp.topMargin = inset;
+            root.addView(divider, lp);
+        } else {
+            ViewGroup.LayoutParams lp = divider.getLayoutParams();
+            if (lp instanceof FrameLayout.LayoutParams) {
+                ((FrameLayout.LayoutParams) lp).topMargin = inset;
+                divider.setLayoutParams(lp);
+            }
+        }
+    }
+
+    /**
      * 从页面内容向上找到「页容器」（首个包含多个子节点且自身不是首个子节点），
      * 给其第一个子节点（顶部标题栏）补状态栏内边距。
      */
