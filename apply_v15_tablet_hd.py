@@ -3328,6 +3328,40 @@ def patch_version_and_repo(classes11, version_name, version_code, repo_slug='yiu
         f.write(uc)
 
 
+def patch_update_checker(classes11):
+    print("\n=== 11c. Patching ExtraSettingsUpdateChecker with resilient fallback ===")
+    p = os.path.join(classes11, 'ExtraSettingsUpdateChecker.smali')
+    with open(p, 'r', encoding='utf-8') as f:
+        c = f.read()
+
+    new_method = """.method private static requestLatestRelease()Lorg/json/JSONObject;
+    .locals 1
+    .annotation system Ldalvik/annotation/Throws;
+        value = {
+            Ljava/lang/Exception;
+        }
+    .end annotation
+
+    invoke-static {}, Lcom/godot/game/TabletUpdateCheckerHelper;->requestLatestRelease()Lorg/json/JSONObject;
+
+    move-result-object v0
+
+    return-object v0
+.end method"""
+
+    c2, n = re.subn(
+        r'\.method private static requestLatestRelease\(\)Lorg/json/JSONObject;.*?\n\.end method',
+        new_method,
+        c,
+        count=1,
+        flags=re.S,
+    )
+    assert n == 1, f"requestLatestRelease replacement expected 1, got {n}"
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(c2)
+    print("ExtraSettingsUpdateChecker.requestLatestRelease -> TabletUpdateCheckerHelper (API -> atom -> latest redirect).")
+
+
 def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
     print("\n=== 12. Static Sanity Checks & APK Build + Sign ===")
     classes11 = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game')
@@ -3720,6 +3754,7 @@ def main():
     patch_scrollable_bottom_sheet(classes11)
     patch_steam_workshop(classes11)
     patch_batch2_features(classes11)
+    patch_update_checker(classes11)
     patch_package_and_strings(new_pkg, app_zh, app_en, app_hant)
     patch_version_and_repo(classes11, args.version_name, args.version_code)
     sanity_checks_and_build(new_pkg, tag, desktop_name)

@@ -1,70 +1,238 @@
-# 杀戮尖塔2 HD 平板版 (Sts2MobileLauncher Tablet HD v1.0)
+<p align="center">
+  <img src="docs/images/icon.png" width="112" alt="杀戮尖塔2 HD 平板版图标">
+</p>
 
-> 本项目是一个**专为平板大屏设备打造的新项目（`v1.0`）**，以 **杀戮尖塔2 手机原版启动器（`com.megacrit.sts2re`）** 为能力起点全面重构横屏工作台、同步完善竖屏体验，并新增大量工坊管理、Mod 排障与局内操控功能。  
-> 使用独立包名 **`com.megacrit.sts2pad`** 与原版手机端（`com.megacrit.sts2re`）完全隔离，可同机共存；若设备此前装有早期同包名测试包，可直接覆盖升级至本 `v1.0` 正式版。
+<h1 align="center">杀戮尖塔2 HD 平板版</h1>
+
+<p align="center">
+  <b>Slay the Spire 2 HD Tablet</b><br>
+  以手机原版启动器为能力起点、专为平板大屏重构的非官方 Android 启动器
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
+  <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
+  <img src="https://img.shields.io/badge/Version-v1.0-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.0">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.0-success.svg" alt="Download">
+  </a>
+</p>
+
+---
+
+## 项目简介
+
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.0`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板横屏重新构建了完整的启动器工作台，同时完整保留并同步修复竖屏模式。
+
+- **横屏全面平板化**：游戏 / 模组 / 版本 / 设置 / 关于 / 创意工坊均按平板重新排布，不再是把手机单列布局简单拉伸到 1180dp。
+- **竖屏零回归**：所有平板布局仅在 `ExtraSettingsUi.isWideLayout(context)` 命中时启用；竖屏继续走原版代码路径，并同步了开关样式与 BBCode 清理等修复。
+- **独立项目定位**：不依附于原版 HD 版本，直接以手机原版为能力对比基准；本仓库同时托管全部扩展源码、构建脚本与升级指南。
+- **不包含游戏本体**：需要用户自行导入合法拥有的 PC 版游戏数据，仓库不分发任何商业游戏资源。
+
+> 当前版本：**`v1.0`**（`versionCode = 1000`）  
+> 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
+> 包名：**`com.megacrit.sts2pad`**  
+> 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
+
+---
+
+## 截图
+
+| 游戏首页 · 平板双栏仪表盘 | 模组管理 · 紧凑顶栏 + 2/3 列网格 |
+| :---: | :---: |
+| [![游戏首页](docs/images/screenshot_1.jpg)](docs/images/screenshot_1.jpg) | [![模组管理](docs/images/screenshot_2.jpg)](docs/images/screenshot_2.jpg) |
+| **版本管理 · 43% / 57% 主从双栏** | **设置 · 画面/操作/存档/系统 均衡分栏** |
+| [![版本管理](docs/images/screenshot_3.jpg)](docs/images/screenshot_3.jpg) | [![设置](docs/images/screenshot_4.jpg)](docs/images/screenshot_4.jpg) |
+| **关于 · 等高 2 列 + 3 列链接网格** | **创意工坊 · 标签筛选 + 合集导入** |
+| [![关于](docs/images/screenshot_5.jpg)](docs/images/screenshot_5.jpg) | [![创意工坊](docs/images/screenshot_6.jpg)](docs/images/screenshot_6.jpg) |
+
+**创意工坊详情页 · 左侧详情 / 右侧玩家评论独立双栏滚动**
+
+[![创意工坊详情](docs/images/screenshot_7.jpg)](docs/images/screenshot_7.jpg)
 
 ---
 
 ## 与手机原版的核心区别
 
-| 维度 | 手机原版（`com.megacrit.sts2re`） | **杀戮尖塔2 HD 平板版（`v1.0`，本项目）** |
+| 维度 | 手机原版（`com.megacrit.sts2re`） | **杀戮尖塔2 HD 平板版（本项目）** |
 | :--- | :--- | :--- |
-| **项目定位与排版** | 面向手机小屏的单列竖屏设计，平板横屏下仅简单拉伸或大面积留白 | **专为平板大屏重构全模块横屏双栏/多列工作台**，并完整保留与同步修复竖屏模式 |
-| **包名与版本** | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.0`** / `versionCode=1000`），应用名显示为 **杀戮尖塔2 HD 平板版** |
-| **更新源与代码体系** | 跟随手机原版发布节奏 | 独立新项目维护于本仓库 `yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD`，内置独立更新检查源 |
-| **扩展能力** | 基础启动、本地 MOD 启禁与工坊单条目浏览 | 新增**工坊标签筛选/合集批量下载/评论区/多图画廊**、**Mod 方案分享与二分排障**、**局内浮动快捷键条**、**崩溃归因与安全模式**、**存档备注锁定**等 |
+| 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或大面积留白 | **专为平板大屏重构全模块横屏工作台**，并完整保留与同步修复竖屏模式 |
+| 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.0`** / `versionCode=1000`） |
+| 更新源 | 跟随手机原版发布节奏 | 独立维护于本仓库，内置**API → Atom → latest 重定向**三级容错更新检查 |
+| 扩展能力 | 基础启动、本地 MOD 启禁与工坊单条目浏览 | 新增**工坊标签筛选 / 合集批量下载 / 评论区 / 多图画廊**、**Mod 方案分享与二分排障**、**局内浮动快捷键条**、**崩溃归因与安全模式**、**存档备注锁定**等 |
 
 ---
 
-## 全功能清单（对比手机原版）
+## 全功能清单
 
 ### 一、专为平板重构的五大核心页面（横屏重构 + 竖屏同步）
-1. **游戏首页 (`TabletGamePageLayout`)**
-   - 平板横屏重构为双栏仪表盘：左侧居中展示 Hero 主卡与双列状态卡（模组状态 + 本地存档），右侧为 `2×2` 横向快捷操作磁贴与维护/进阶分组。
-2. **模组管理 (`TabletModsPageLayout`)**
-   - 横屏双层紧凑顶栏（标题 + 警示 + 内嵌搜索 + 远端胶囊型「允许加载 MOD」总开关），下方操作与筛选按钮等距排版并带分区竖分隔线；正文升级为 2/3 列自适应卡片网格与居中限宽底部操作栏。
-   - 竖屏模式同步更新为胶囊型「允许加载 MOD」开关样式。
-3. **版本管理 (`TabletVersionManagerLayout`)**
-   - 平板横屏重构为等高主从双栏卡片（左 43% 版本清单、右 57% 详情区，内部各自独立滚动），右侧底栏水平均分操作按钮。
-4. **附加设置 (`TabletSettingsPageLayout`)**
-   - 画面/操作等高双栏卡片、存档三段对称分布、系统双列 8/7 均分 + 全宽双列局域网联机面板 + 单行日志工具栏，消除原版卡片长短错落问题。
-5. **关于页面 (`TabletAboutPageLayout`)**
-   - 顶栏等高 2 列 + 官方/友情链接 3 列均分等高网格，简介行数统一收敛防高度参差。
+
+1. **游戏首页**：双栏仪表盘——左侧 Hero 主卡 + 模组/存档双列状态卡，右侧 `2×2` 横向快捷操作磁贴与维护/进阶分组，整页一屏可视。
+2. **模组管理**：双层紧凑顶栏（标题 + 内嵌搜索 + 胶囊型「允许加载 MOD」总开关），7 个操作按钮等距排布并带分区竖分隔线；正文为 2/3 列自适应卡片网格，多选底栏居中限宽；竖屏同步胶囊开关样式。
+3. **版本管理**：等高 `43% / 57%` 主从双栏卡片，左侧清单、右侧常驻详情与操作面板，两栏各自独立滚动，底部操作按钮水平均分。
+4. **设置**：画面 / 操作等高双栏；存档改为三段对称结构；系统双列 `8/7` 均分 + 全宽双列局域网联机面板 + 单行日志栏，消除长短错落与半屏留白。
+5. **关于**：等高 2 列顶栏 + 官方/友情链接 3 列均分网格，文案行数统一收敛，避免孤儿全宽卡片。
 
 ### 二、相对手机原版「新增的功能」
-1. **Steam 创意工坊标签分类筛选 (`TabletWorkshopCollectionHelper`)**
-   - 横竖屏列表顶部新增横向可滚动标签筛选栏（`全部 / 角色 Characters / 卡牌 Cards / 遗物 Relics / 界面 UI / 便捷 QoL / 皮肤 Skins`），匿名与已登录 Steam 账号均支持按分类筛选。
-2. **Steam 合集（Collection）一键解析与批量下载 (`TabletWorkshopCollectionHelper`)**
-   - 点击标签栏右侧 `+ 合集导入` 粘贴合集链接或数字 ID，自动解析合集内所有 MOD 条目（标题、作者、预览），支持全选/反选后一键批量加入后台下载队列。
-3. **创意工坊详情页「玩家评论区」(`WorkshopCommentModels` & `TabletWorkshopDetailLayout`)**
-   - 首屏自动解析社区评论、评论者头像、作者标识与总数；支持增量翻页加载及超长评论 6 行默认折叠/展开。
-   - 横屏详情页改造为**左右独立滚动双栏**（左列：封面/操作/截图/简介/详情参数；右列：仅评论区）；竖屏保留原顺序并将评论置于底部。
-4. **Mod 方案分享口令 & 冲突二分法排障助手 (`TabletModAssistantHelper`)**
-   - **分享当前方案**：生成 `STS2MODS:` 分享口令并自动复制剪贴板。
-   - **导入 / 比对方案**：自动对比本机已安装与缺失 Mod，一键启用并另存为新方案。
-   - **冲突二分法排障助手**：自动快照初态，保留前置库，每轮对半启禁内容 Mod，约 $\log_2 N$ 轮锁定闪退元凶并支持一键恢复原列表。
-5. **局内自定义浮动快捷键条 (`TabletQuickKeysBarController`)**
-   - 游戏内悬浮可拖拽、可收起、可调透明度的快捷按键胶囊条（默认 `Space / E / D / X / M / Esc` 最多 6 颗），直接向 Godot 发送物理 `KeyEvent`，支持长按或于「设置 → 操作」随时自定义键位。
-6. **启动崩溃智能归因诊断 & 一键安全模式 (`TabletCrashDiagnosticsHelper`)**
-   - 启动器检测到异常退出后自动扫描运行日志报错堆栈与高频 `modId` 给出疑似 Mod 列表，支持一键保存 `安全模式前备份` 方案后仅留前置库启动排查及一键还原。
-7. **本地存档快照自定义备注 & 锁定防清理 (`TabletSnapshotHelper`)**
-   - 创建手动快照时支持填写备注（如 `A20 碎心前`）及 `📌` 锁定开关；自动快照轮转清理自动跳过所有已锁定快照。
+
+1. **Steam 创意工坊标签分类筛选**：列表顶部横向标签栏（`全部 / 角色 / 卡牌 / 遗物 / 界面 / 便捷 / 皮肤`），匿名与已登录 Steam 账号均可用。
+2. **Steam 合集一键解析与批量下载**：输入合集链接或数字 ID，自动解析合集内全部 MOD，支持全选/反选后批量加入后台下载队列。
+3. **创意工坊详情页玩家评论区**：首屏解析评论、头像、作者徽章与总数，支持分页「加载更多」与 6 行长评论折叠；横屏为**左描述 / 右评论独立滚动双栏**，竖屏评论置于页面底部。
+4. **Mod 方案分享口令 & 冲突二分法排障助手**：导出/导入 `STS2MODS:` 分享口令并自动比对缺失；保留前置库、按 `log₂N` 轮对半启禁内容 Mod 定位闪退元凶，支持一键恢复原列表。
+5. **局内自定义浮动快捷键条**：游戏内可拖拽、可收起、可调透明度的快捷按键条（默认 `Space / E / D / X / M / Esc`，最多 6 颗），直接向 Godot 发送物理 `KeyEvent`。
+6. **启动崩溃智能归因 & 一键安全模式**：检测异常退出后扫描运行日志报错与高频 `modId`，列出疑似 Mod；支持备份当前方案后仅留前置库安全启动，并可一键还原。
+7. **本地存档快照备注 & 锁定防清理**：创建快照时可填写备注（如 `A20 碎心前`）并 `📌` 锁定，自动轮转清理自动跳过锁定快照。
 
 ### 三、相对手机原版「优化与修复的内容」
-1. **修复工坊嵌套 HTML `<div>` 描述截断问题 (`TabletUiHelper.extractWorkshopDescription`)**：解决手机原版遇带代码框/标题框嵌套 `<div>` 时详情页只显示标题、正文丢失的问题。
-2. **工坊与 Mod 卡片 BBCode 格式标签清理（横竖屏全覆盖）**：清理列表卡片、详情页及已安装 Mod 卡片/弹窗中的 `[h1]`、`[img]`、`[previewicon]`、`[b]`、`[url=...]` 等源码标签，并补充清理后为空串时回退显示“暂无描述”。
-3. **工坊横竖屏旋转状态保持**：补充 `onSaveInstanceState` 与恢复逻辑，旋转平板横竖屏时不再丢失搜索词、选中标签与当前详情页。
-4. **工坊搜索历史记忆**：搜索弹窗持久化保存最近 8 条搜索词芯片，支持点击回填与一键清空。
-5. **工坊截图查看器多图横滑画廊 (`TabletImageGalleryHelper`)**：点开任意截图支持 `‹ 上一张 / 下一张 ›` 与左右横滑切换全套预览图并展示 `2 / 6` 页码。
-6. **Mod 多列网格展开防错位**：平板 2/3 列模式下点击长简介「显示更多」改为弹出独立完整简介窗口，保持同一行卡片等高对齐不留白。
+
+1. **修复工坊嵌套 `<div>` 描述截断**：不再只显示标题，完整保留段落、列表与代码块内容。
+2. **全端 BBCode 清理**：清除 `[h1]`、`[img]`、`[previewicon]`、`[hr]`、`[b]`、`[url=...]` 等标签，横/竖屏工坊列表、详情页与已安装 Mod 卡片/弹窗同步生效，并补充空描述回退。
+3. **工坊横竖屏旋转状态保持**：旋转屏幕不丢失搜索词、选中标签与当前详情页。
+4. **工坊搜索历史**：持久化最近 8 条搜索词，支持点击回填与一键清空。
+5. **工坊截图多图横滑画廊**：支持左右横滑与 `‹ 上一张 / 2 / 6 / 下一张 ›` 页码切换。
+6. **平板多列 Mod 网格防错位**：宽屏点击长简介「显示更多」改为弹出独立完整简介窗口，保持同行卡片等高。
+7. **更新检查抗限流（v1.0 修复）**：GitHub 匿名 API 触发 403 / 429 时自动回退到 `releases.atom`，再回退到 `/releases/latest` 重定向，不再直接弹出「检查更新失败」。
 
 ---
 
-## 目录结构与后续跟进原版升级
+## 下载与安装
 
-- `src/com/godot/game/`：全部平板布局与增强功能 Java 源码
-- `stubs/`：用于 `javac` 独立编译的宿主类桩定义
-- `tools/DexToSmali.java`：DEX 反汇编为 Smali 的编译辅助工具
-- `apply_v15_tablet_hd.py`：一键编译 Java → DEX → Smali、注入补丁、重打包并签名的主构建脚本
-- `tests/run_parser_test.py`：核心解析、分享码、二分排障、崩溃归因与锁定筛选单元测试
-- 后续当**上游原版**更新版本时，按 [UPGRADE_GUIDE.md](file:///C:/Users/Administrator/.gemini/antigravity/scratch/tablet_hd_build/UPGRADE_GUIDE.md) 直接以本仓库最新平板代码迁移升级。
+### 下载
+
+- **最新版本**：[Releases · v1.0](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.0)
+- **安装包**：`杀戮尖塔2 HD.apk`（约 69 MB）
+- **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
+
+### 安装要求
+
+- Android 7.0（API 24）及以上，推荐平板或支持横屏的大屏设备
+- 需要自行准备合法拥有的 PC 版《杀戮尖塔2》游戏数据（本仓库不包含任何游戏本体文件）
+
+### 安装说明
+
+1. 从 Release 下载最新 `杀戮尖塔2 HD.apk` 并安装。
+2. 若设备上已有同包名（`com.megacrit.sts2pad`）旧版本：
+   - 使用**同一签名**构建的版本可直接覆盖升级；
+   - 若旧包来自不同签名，请先备份存档并卸载旧包，再安装本版本。
+3. 手机原版（`com.megacrit.sts2re`）与本项目包名不同，可**同机共存**，互不覆盖。
+4. 首次启动后按引导导入游戏本体 / MOD / 存档即可。
+
+---
+
+## 更新检查说明
+
+「关于 → 检查启动器更新」会读取本仓库的 GitHub Releases：
+
+1. 优先请求 GitHub REST API（`/releases?per_page=20`）；
+2. 若匿名 API 触发 **403 rate limit**、429 或网络异常，自动回退到 `releases.atom` 订阅源；
+3. 若 Atom 也不可用，再回退到 `releases/latest` 的重定向地址读取最新 tag；
+4. 三级通道全部失败时才会提示「检查更新失败」，并给出具体原因。
+
+因此，即使共享出口 IP 被 GitHub 限流，正常网络下仍可完成更新检查。你也可以直接打开 [Release 页面](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases) 手动下载。
+
+---
+
+## 从源码构建
+
+本项目不是重新编译上游 Java 工程，而是对反编译后的 HD 基线 APK 做 **Java 扩展类编译 → DEX → Smali 注入 → 重打包签名**。
+
+### 1. 环境要求
+
+- Windows（当前构建脚本以 PowerShell / Windows 路径为基准）
+- JDK 17+（`javac`、`java`）
+- Android SDK Platform 35（`android.jar`）与 Build-Tools 35（`d8.bat`）
+- Python 3
+- [apktool](https://apktool.org/)（`apktool.jar`）
+- [uber-apk-signer](https://github.com/patrickfav/uber-apk-signer)（`uber-apk-signer-1.3.0.jar`）
+
+### 2. 准备反编译基线
+
+将上游 APK 解包到脚本约定的目录（默认 `apk_unpacked_v15`），并确保存在原始备份目录 `apk_unpacked_v15_orig`。脚本会自动从中恢复干净基线，避免重复构建污染。
+
+### 3. 一键构建
+
+```powershell
+# 共存预览版（com.megacrit.sts2tab，可与原版同时安装）
+python -u apply_v15_tablet_hd.py --mode coexist
+
+# 正式覆盖版（com.megacrit.sts2pad，与手机原版隔离）
+python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.0 --version-code 1000
+```
+
+构建流程会自动完成：Java 编译 → `d8` → Smali 反汇编 → Smali 补丁注入 → 包名/应用名/版本替换 → `apktool b` 重打包 → `uber-apk-signer` 签名校验，最终输出到桌面。
+
+### 4. 后续跟进上游原版升级
+
+当手机原版发布新版本时，以本仓库最新代码为基础，通过 `--base-dir` 指向新版解包目录即可迁入全部平板特性：
+
+```powershell
+python -u apply_v15_tablet_hd.py --mode overwrite --base-dir <新版解包目录> --version-name <新版本号> --version-code <递增整数>
+```
+
+详细流程见 [UPGRADE_GUIDE.md](UPGRADE_GUIDE.md)。
+
+### 目录结构
+
+```
+├─ src/com/godot/game/        # 平板布局与增强功能 Java 源码
+├─ stubs/                     # javac 编译期宿主类桩
+├─ tools/DexToSmali.java      # DEX → Smali 编译辅助工具
+├─ tests/run_parser_test.py   # 解析 / 分享码 / 二分排障 / 崩溃归因 / 快照筛选单测
+├─ docs/images/               # README 截图与图标
+├─ apply_v15_tablet_hd.py     # 一键编译、注入、重打包、签名主脚本
+├─ CHANGELOG.md               # 版本变更记录
+└─ UPGRADE_GUIDE.md           # 上游原版升级指南
+```
+
+---
+
+## 常见问题（FAQ）
+
+**Q：检查更新仍然失败怎么办？**  
+A：先确认网络可访问 `github.com`。v1.0 已内置三级回退；若仍失败，可直接前往 [Releases](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases) 手动下载。GitHub 匿名 API 对同一出口 IP 有每小时 60 次的限制，回退通道不受该限制。
+
+**Q：可以和手机原版同时安装吗？**  
+A：可以。本项目包名为 `com.megacrit.sts2pad`，手机原版为 `com.megacrit.sts2re`，两者互不覆盖。
+
+**Q：竖屏布局被改了吗？**  
+A：没有。所有平板布局仅在横屏宽屏条件命中时启用，竖屏继续使用原版布局；仅同步了开关样式与 BBCode 清理等缺陷修复。
+
+**Q：为什么安装时提示签名冲突？**  
+A：同包名旧版本若使用不同签名密钥，Android 不允许直接覆盖。请先备份存档并卸载旧包，再安装本版本；后续同签名版本可无缝升级。
+
+**Q：项目包含游戏本体吗？**  
+A：不包含。仓库与 APK 均不分发任何商业游戏资源，需要你自行导入合法拥有的 PC 版游戏数据。
+
+---
+
+## 免责声明
+
+- **非官方项目**：本项目由玩家社区独立开发，与 Mega Crit、*Slay the Spire 2*、Godot Engine 均无关联，也不代表其观点。
+- **不含游戏资源**：本仓库**不包含也不分发**任何受版权保护的游戏商业资源（包括但不限于音频、图像、PCK、核心逻辑 DLL 等）。
+- **合法使用**：请遵守相关软件许可、平台规则与当地法律；你必须**合法拥有** PC 版《杀戮尖塔2》才能使用本工具在自己的设备上运行游戏。
+- **禁止盗版分发**：请勿将捆绑商业游戏资源的独立 APK 用于公开传播或商业牟利。
+
+---
+
+## 致谢与参考
+
+本项目的实现离不开开源社区的探索，特别感谢：
+
+- **[ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher)**：手机原版启动器，本项目的反编译基线与能力对照基准。
+- **[StS2-Launcher_Mod_Manager](https://github.com/iunius612/StS2-Launcher_Mod_Manager)**：Godot/Mono 运行时拆分、兼容补丁加载顺序与构建脚本设计参考。
+- **[SlayTheAmethystModded](https://github.com/ModinMobileSTS/SlayTheAmethystModded)**：STS1 移动端启动器，Steam 协议 / SteamPipe 下载 / Steam Cloud 存档的逆向集成参考。
+- **[STS2-RitsuLib](https://github.com/BAKAOLC/STS2-RitsuLib)**、**[BaseLib-StS2](https://github.com/Alchyr/BaseLib-StS2)**：Android MOD 兼容性排查的重要测试基线库。
+- **[WorkshopAndroidDownloader](https://github.com/Apricityx/WorkshopAndroidDownloader)**：创意工坊浏览、下载与更新跟踪流程参考。
+- **[Godot Engine](https://github.com/godotengine/godot)**：游戏运行时与 Android 模板。
+- **[Google Material Symbols](https://fonts.google.com/icons)**：启动器界面使用的官方圆角图标轮廓。
+
+---
+
+## 更多文档
+
+- [CHANGELOG.md](CHANGELOG.md) — 版本变更记录
+- [UPGRADE_GUIDE.md](UPGRADE_GUIDE.md) — 上游原版升级与 `--base-dir` 迁移指南
+- [Releases](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases) — 安装包与版本说明
+
+如果本项目对你有帮助，欢迎 Star ⭐ 支持。
