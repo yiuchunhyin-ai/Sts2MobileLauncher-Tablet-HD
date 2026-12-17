@@ -14,6 +14,8 @@ ANDROID_JAR = r'C:\dev\tools\android-sdk\platforms\android-35\android.jar'
 D8_BAT = r'C:\dev\tools\android-sdk\build-tools\35.0.0\d8.bat'
 APKTOOL_JAR = os.path.join(SCRATCH, 'apktool.jar')
 SIGNER_JAR = os.path.join(SCRATCH, 'uber-apk-signer-1.3.0.jar')
+# 历史 HD 版统一使用内嵌 debug 证书（SHA-256 1e08a903...），必须沿用同一签名才能覆盖安装
+RELEASE_KEYSTORE = os.path.join(SCRATCH, 'embedded_debug.keystore')
 
 DESKTOP = r'C:\Users\Administrator\Desktop'
 
@@ -3475,7 +3477,10 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
     os.makedirs(signed_out, exist_ok=True)
 
     run(['java', '-jar', APKTOOL_JAR, 'b', TARGET_BASE, '-o', unsigned_apk])
-    run(['java', '-jar', SIGNER_JAR, '--apks', unsigned_apk, '--out', signed_out, '--allowResign'])
+    sign_cmd = ['java', '-jar', SIGNER_JAR, '--apks', unsigned_apk, '--out', signed_out, '--allowResign']
+    if os.path.exists(RELEASE_KEYSTORE):
+        sign_cmd += ['--ks', RELEASE_KEYSTORE, '--ksAlias', 'androiddebugkey', '--ksPass', 'android', '--ksKeyPass', 'android']
+    run(sign_cmd)
 
     signed_apks = [f for f in os.listdir(signed_out) if f.endswith('.apk')]
     assert len(signed_apks) == 1, f"Expected 1 signed APK, found {signed_apks}"
