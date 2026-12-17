@@ -18,6 +18,9 @@ public class SteamWorkshopActivity extends Activity {
     public SteamWorkshopCatalog.Detail lastDetailResult;
     public volatile int detailGeneration;
     public volatile boolean destroyed;
+    public androidx.recyclerview.widget.RecyclerView searchList;
+    public com.google.android.material.textfield.TextInputEditText searchInput;
+    public SteamWorkshopCatalog.SearchResult lastSearchResult;
 
     public void tabletOpenWorkshopUrl(String url) {}
     public void tabletRunBg(String name, Runnable task) {}
@@ -25,4 +28,13 @@ public class SteamWorkshopActivity extends Activity {
     public void tabletEnqueueDownloadById(String fileId) {}
     public void tabletRequestFirstPage(String query, boolean subscriptions) {}
     public void tabletShowToast(String message) {}
+
+    public android.view.View tabletBuildContent() { return null; }
+    public void tabletShowScreen(int screen) {}
+    public void tabletShowSearchResults(SteamWorkshopCatalog.SearchResult result) {}
+    public void tabletShowDetailResult(SteamWorkshopCatalog.Detail detail) {}
+    public void tabletShowDownloads() {}
+    public void tabletShowSettings() {}
+    public void tabletUpdateTopSpinner() {}
+    public void tabletRefreshLocalControls() {}
 }

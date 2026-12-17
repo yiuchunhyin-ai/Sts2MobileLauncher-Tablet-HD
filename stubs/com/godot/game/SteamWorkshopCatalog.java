@@ -15,6 +15,12 @@ public final class SteamWorkshopCatalog {
         public List<String> getScreenshotUrls() { return null; }
     }
 
+    public static final class SearchResult {
+        public int getPage() { return 1; }
+        public int getTotal() { return 0; }
+        public List<Item> getItems() { return null; }
+    }
+
     public OkHttpClient tabletHttpClient() {
         return null;
     }

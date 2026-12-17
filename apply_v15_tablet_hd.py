@@ -329,6 +329,7 @@ def prepare_clean_target_dir():
         'smali_classes11/com/godot/game/WorkshopImageViewerActivity.smali',
         'smali_classes11/com/godot/game/LocalSaveSnapshotManager.smali',
         'smali_classes11/com/godot/game/GameSettingsActivity.smali',
+        'AndroidManifest.xml',
         'res/values/strings.xml',
         'res/values-zh/strings.xml',
         'res/values-b+zh+Hant/strings.xml',
@@ -3042,6 +3043,105 @@ def patch_steam_workshop(classes11):
     invoke-virtual {p0, v1}, Lcom/godot/game/SteamWorkshopActivity;->startActivity(Landroid/content/Intent;)V"""
     ws_content = replace_once(ws_content, old_ws_img, new_ws_img, 'SteamWorkshopActivity showImageViewer gallery extras')
 
+    # 横竖屏切换保留已加载数据：暴露旋转重建所需的字段与包装方法
+    for priv_field, pub_field in (
+        (
+            ".field private searchList:Landroidx/recyclerview/widget/RecyclerView;",
+            ".field public searchList:Landroidx/recyclerview/widget/RecyclerView;",
+        ),
+        (
+            ".field private searchInput:Lcom/google/android/material/textfield/TextInputEditText;",
+            ".field public searchInput:Lcom/google/android/material/textfield/TextInputEditText;",
+        ),
+        (
+            ".field private lastSearchResult:Lcom/godot/game/SteamWorkshopCatalog$SearchResult;",
+            ".field public lastSearchResult:Lcom/godot/game/SteamWorkshopCatalog$SearchResult;",
+        ),
+    ):
+        ws_content = replace_once(ws_content, priv_field, pub_field, pub_field)
+
+    rotation_methods = """    .method public tabletBuildContent()Landroid/view/View;
+    .locals 1
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->buildContent()Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletShowScreen(I)V
+    .locals 0
+
+    invoke-direct {p0, p1}, Lcom/godot/game/SteamWorkshopActivity;->showScreen(I)V
+
+    return-void
+.end method
+
+.method public tabletShowSearchResults(Lcom/godot/game/SteamWorkshopCatalog$SearchResult;)V
+    .locals 0
+
+    invoke-direct {p0, p1}, Lcom/godot/game/SteamWorkshopActivity;->showSearchResults(Lcom/godot/game/SteamWorkshopCatalog$SearchResult;)V
+
+    return-void
+.end method
+
+.method public tabletShowDetailResult(Lcom/godot/game/SteamWorkshopCatalog$Detail;)V
+    .locals 0
+
+    invoke-direct {p0, p1}, Lcom/godot/game/SteamWorkshopActivity;->showDetailResult(Lcom/godot/game/SteamWorkshopCatalog$Detail;)V
+
+    return-void
+.end method
+
+.method public tabletShowDownloads()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->showDownloads()V
+
+    return-void
+.end method
+
+.method public tabletShowSettings()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->showSettings()V
+
+    return-void
+.end method
+
+.method public tabletUpdateTopSpinner()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->updateTopSpinner()V
+
+    return-void
+.end method
+
+.method public tabletRefreshLocalControls()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->refreshLocalControls()V
+
+    return-void
+.end method
+
+.method public onConfigurationChanged(Landroid/content/res/Configuration;)V
+    .locals 0
+
+    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onConfigurationChanged(Landroid/content/res/Configuration;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopRotationHelper;->onConfigurationChanged(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    return-void
+.end method"""
+    ws_content = replace_once(
+        ws_content,
+        ".method protected onCreate(Landroid/os/Bundle;)V",
+        rotation_methods + "\n\n.method protected onCreate(Landroid/os/Bundle;)V",
+        'SteamWorkshopActivity rotation methods',
+    )
+
     with open(ws_path, 'w', encoding='utf-8') as f:
         f.write(ws_content)
 
@@ -3348,6 +3448,26 @@ def patch_version_and_repo(classes11, version_name, version_code, repo_slug='yiu
     assert f'const-string v3, "{display_ver}"' in gsa, "GameSettingsActivity update-dialog version not patched"
     with open(gsa_path, 'w', encoding='utf-8') as f:
         f.write(gsa)
+
+
+def patch_manifest_rotation():
+    print("\n=== 11c. Declaring configChanges for SteamWorkshopActivity ===")
+    p = os.path.join(TARGET_BASE, 'AndroidManifest.xml')
+    with open(p, 'r', encoding='utf-8') as f:
+        c = f.read()
+    needle = (
+        '<activity android:exported="false" android:label="@string/workshop_title" '
+        'android:name="com.godot.game.SteamWorkshopActivity"'
+    )
+    assert needle in c, 'SteamWorkshopActivity manifest entry not found'
+    if 'android:configChanges=' not in c[c.find(needle):c.find(needle) + 600]:
+        c = c.replace(
+            needle,
+            needle + ' android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"',
+            1,
+        )
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(c)
 
 
 def patch_about_strings():
@@ -3839,6 +3959,7 @@ def main():
     patch_batch2_features(classes11)
     patch_update_checker(classes11)
     patch_package_and_strings(new_pkg, app_zh, app_en, app_hant)
+    patch_manifest_rotation()
     patch_about_strings()
     patch_version_and_repo(classes11, args.version_name, args.version_code)
     sanity_checks_and_build(new_pkg, tag, desktop_name)

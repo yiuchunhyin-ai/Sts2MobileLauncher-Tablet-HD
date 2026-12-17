@@ -17,6 +17,7 @@ public class RecyclerView extends ViewGroup {
     public void removeItemDecorationAt(int index) {}
     public int getItemDecorationCount() { return 0; }
     public int getChildAdapterPosition(View view) { return -1; }
+    public void scrollToPosition(int position) {}
 
     public static abstract class LayoutManager {}
     public static class State {}
