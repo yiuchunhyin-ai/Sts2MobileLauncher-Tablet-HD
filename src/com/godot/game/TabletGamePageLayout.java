@@ -245,10 +245,10 @@ public final class TabletGamePageLayout {
         int hPad = ExtraSettingsUi.dp(context, 16);
         int vPad = ExtraSettingsUi.dp(context, 14);
         panel.setPadding(hPad, vPad, hPad, vPad);
+        // 与 Hero 卡片同底色，仅用极淡的白色叠加区分层级，避免硬边框产生"外绿内黑"的割裂感
         GradientDrawable background = new GradientDrawable();
-        background.setColor(ExtraSettingsUi.COLOR_SURFACE_CONTAINER);
+        background.setColor(0x0DFFFFFF);
         background.setCornerRadius(ExtraSettingsUi.dp(context, 16));
-        background.setStroke(ExtraSettingsUi.dp(context, 1), ExtraSettingsUi.COLOR_OUTLINE);
         panel.setBackground(background);
 
         TextView title = ExtraSettingsUi.sectionTitle(
