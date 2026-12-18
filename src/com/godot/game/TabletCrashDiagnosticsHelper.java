@@ -47,6 +47,27 @@ public final class TabletCrashDiagnosticsHelper {
     private TabletCrashDiagnosticsHelper() {
     }
 
+    /** 异步检测回调回来时 Activity 可能已被旋转/跳转销毁，此时禁止再弹窗。 */
+    private static boolean isContextAlive(Context ctx) {
+        if (ctx instanceof Activity) {
+            Activity activity = (Activity) ctx;
+            return !activity.isFinishing() && !activity.isDestroyed();
+        }
+        return ctx != null;
+    }
+
+    /** 安全弹窗：Activity 已销毁或 WindowManager 拒绝 token 时静默跳过，避免 BadTokenException 崩溃。 */
+    private static void showDialogSafely(Context ctx, AlertDialog.Builder builder) {
+        if (builder == null || !isContextAlive(ctx)) {
+            return;
+        }
+        try {
+            builder.show();
+        } catch (Throwable t) {
+            android.util.Log.w("TabletCrashDiag", "skip dialog (activity gone)", t);
+        }
+    }
+
     public static void attachToGamePage(final Context context, final ExtraSettingsActions actions, LinearLayout content) {
         if (context == null || actions == null || content == null) {
             return;
@@ -135,7 +156,7 @@ public final class TabletCrashDiagnosticsHelper {
             "偵測到上次遊戲沒有正常結束。啟動前已自動建立存檔快照：\n" + time + "（" + size + "）\n\n要恢復到該快照嗎？",
             "The previous game session did not exit normally. A pre-launch snapshot exists:\n" + time + " (" + size + ")\n\nRestore it now?"
         );
-        new MaterialAlertDialogBuilder(context)
+        AlertDialog.Builder rollbackBuilder = new MaterialAlertDialogBuilder(context)
             .setTitle(TabletUiHelper.tr(context, "恢复到启动前存档", "恢復到啟動前存檔", "Restore Pre-Launch Save"))
             .setMessage(message)
             .setPositiveButton(
@@ -173,8 +194,8 @@ public final class TabletCrashDiagnosticsHelper {
                 }
             )
             .setNegativeButton(TabletUiHelper.tr(context, "忽略", "忽略", "Ignore"), null)
-            .setCancelable(false)
-            .show();
+            .setCancelable(false);
+        showDialogSafely(context, rollbackBuilder);
     }
 
     private static LocalSaveSnapshotManager.Snapshot latestBeforeLaunchSnapshot(Context context) {
@@ -330,11 +351,11 @@ public final class TabletCrashDiagnosticsHelper {
         if (!TextUtils.isEmpty(t.getMessage())) {
             detail = detail + ": " + t.getMessage();
         }
-        new MaterialAlertDialogBuilder(ctx)
+        AlertDialog.Builder errorBuilder = new MaterialAlertDialogBuilder(ctx)
             .setTitle(TabletUiHelper.tr(ctx, "诊断执行失败", "診斷執行失敗", "Diagnostics failed"))
             .setMessage(detail)
-            .setPositiveButton(android.R.string.ok, null)
-            .show();
+            .setPositiveButton(android.R.string.ok, null);
+        showDialogSafely(ctx, errorBuilder);
     }
 
     private static void showDiagnosticsDialog(
@@ -395,7 +416,7 @@ public final class TabletCrashDiagnosticsHelper {
                 }
             });
         }
-        b.show();
+        showDialogSafely(ctx, b);
     }
 
     private static void launchInSafeMode(final Context ctx, final ExtraSettingsActions actions, final ExtraSettingsRepository repo) {
