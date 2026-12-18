@@ -41,9 +41,9 @@
 
 | 游戏首页 · 平板双栏仪表盘 | 模组管理 · 紧凑顶栏 + 一行两列卡片 |
 | :---: | :---: |
-| [![游戏首页](docs/images/shot-v132-1.jpg)](docs/images/shot-v132-1.jpg) | [![模组管理](docs/images/shot-v132-2.jpg)](docs/images/shot-v132-2.jpg) |
+| [![游戏首页](docs/images/shot-v134-1.jpg)](docs/images/shot-v134-1.jpg) | [![模组管理](docs/images/shot-v132-2.jpg)](docs/images/shot-v132-2.jpg) |
 | **版本管理 · 43% / 57% 主从双栏** | **设置 · 画面/操作/存档/系统 均衡分栏** |
-| [![版本管理](docs/images/shot-v132-3.jpg)](docs/images/shot-v132-3.jpg) | [![设置](docs/images/shot-v132-4.jpg)](docs/images/shot-v132-4.jpg) |
+| [![版本管理](docs/images/shot-v132-3.jpg)](docs/images/shot-v132-3.jpg) | [![设置](docs/images/shot-v134-4.jpg)](docs/images/shot-v134-4.jpg) |
 | **关于 · 左作者卡 + 右侧双更新卡 + 3 列链接网格** | **创意工坊 · 标签筛选 + 合集导入** |
 | [![关于](docs/images/shot-v132-5.jpg)](docs/images/shot-v132-5.jpg) | [![创意工坊](docs/images/shot-v132-6.jpg)](docs/images/shot-v132-6.jpg) |
 | **诊断 · 异常诊断/查看日志/日志助手三入口** | **更多 · 设置与关于收纳（一级导航 6 项）** |
