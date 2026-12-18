@@ -3773,17 +3773,14 @@ def patch_more_diagnostics_nav():
             with open(p_str, 'w', encoding='utf-8') as f:
                 f.write(cs)
 
-    # 旧设置/关于页面使用隐藏 id，供「更多」页内部跳转
+    # 注意：不能新增 id 后直接引用 R$id 字段（R$id 为预编译 smali，新增字段会 NoSuchFieldError）。
+    # 「更多」页内部跳转复用现有 R$id：button_open_settings / button_about。
     p_ids = os.path.join(TARGET_BASE, 'res', 'values', 'ids.xml')
     with open(p_ids, 'r', encoding='utf-8') as f:
         ci = f.read()
-    if 'name="nav_legacy_settings"' not in ci:
-        ci = ci.replace(
-            '</resources>',
-            '    <item type="id" name="nav_legacy_settings" />\n'
-            '    <item type="id" name="nav_legacy_about" />\n'
-            '</resources>'
-        )
+    if 'name="nav_legacy_settings"' in ci or 'name="nav_legacy_about"' in ci:
+        ci = ci.replace('    <item type="id" name="nav_legacy_settings" />\n', '')
+        ci = ci.replace('    <item type="id" name="nav_legacy_about" />\n', '')
         with open(p_ids, 'w', encoding='utf-8') as f:
             f.write(ci)
 
@@ -3864,7 +3861,7 @@ def patch_more_diagnostics_nav():
     :cond_5
 """
     new_settings_case = """    :cond_4
-    sget v0, Lcom/godot/game/R$id;->nav_legacy_settings:I
+    sget v0, Lcom/godot/game/R$id;->button_open_settings:I
 
     if-ne p1, v0, :cond_4a
 
@@ -3881,7 +3878,7 @@ def patch_more_diagnostics_nav():
     goto :goto_0
 
     :cond_4a
-    sget v0, Lcom/godot/game/R$id;->nav_legacy_about:I
+    sget v0, Lcom/godot/game/R$id;->button_about:I
 
     if-ne p1, v0, :cond_4b
 
@@ -3939,7 +3936,7 @@ def patch_more_diagnostics_nav():
     if-ne p1, v0, :cond_6
 
     .line 424
-    invoke-static {p0, p0}, Lcom/godot/game/TabletMorePage;->create(Lcom/godot/game/GameSettingsActivity;)Landroid/view/View;
+    invoke-static {p0}, Lcom/godot/game/TabletMorePage;->create(Lcom/godot/game/GameSettingsActivity;)Landroid/view/View;
 
     move-result-object v0
 
@@ -3955,7 +3952,7 @@ def patch_more_diagnostics_nav():
         methods = """.method public openSettings()V
     .locals 2
 
-    sget v0, Lcom/godot/game/R$id;->nav_legacy_settings:I
+    sget v0, Lcom/godot/game/R$id;->button_open_settings:I
 
     invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
 
@@ -3971,7 +3968,7 @@ def patch_more_diagnostics_nav():
 .method public openAbout()V
     .locals 2
 
-    sget v0, Lcom/godot/game/R$id;->nav_legacy_about:I
+    sget v0, Lcom/godot/game/R$id;->button_about:I
 
     invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
 
