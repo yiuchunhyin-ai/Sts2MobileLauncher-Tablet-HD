@@ -3696,6 +3696,28 @@ def patch_v105_features():
 
     invoke-static {p0, v0}, Lcom/godot/game/TabletUpdateInstaller;->downloadAndInstall(Landroid/app/Activity;Ljava/lang/String;)V"""
     c = replace_once(c, old_download, new_download, 'showUpdateDialog in-app download')
+
+    # 4) 自定义更新弹窗：应用内下载 / 打开 Release / B站 / 稍后 四个独立入口
+    method_pattern = re.compile(
+        r'\.method private showUpdateDialog\(Lcom/godot/game/ExtraSettingsUpdateChecker\$UpdateInfo;\)V.*?\n\.end method',
+        re.DOTALL,
+    )
+    new_method = """.method private showUpdateDialog(Lcom/godot/game/ExtraSettingsUpdateChecker$UpdateInfo;)V
+    .locals 4
+    .param p1, "updateInfo"    # Lcom/godot/game/ExtraSettingsUpdateChecker$UpdateInfo;
+
+    iget-object v0, p1, Lcom/godot/game/ExtraSettingsUpdateChecker$UpdateInfo;->versionName:Ljava/lang/String;
+
+    iget-object v1, p1, Lcom/godot/game/ExtraSettingsUpdateChecker$UpdateInfo;->changelog:Ljava/lang/String;
+
+    iget-object v2, p1, Lcom/godot/game/ExtraSettingsUpdateChecker$UpdateInfo;->releaseUrl:Ljava/lang/String;
+
+    invoke-static {p0, v0, v1, v2}, Lcom/godot/game/TabletUpdateDialog;->show(Landroid/app/Activity;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
+
+    return-void
+.end method"""
+    c, method_count = method_pattern.subn(new_method, c, count=1)
+    assert method_count == 1, 'showUpdateDialog custom dialog replacement failed'
     with open(p, 'w', encoding='utf-8') as f:
         f.write(c)
 
