@@ -3668,7 +3668,21 @@ def patch_v105_features():
         with open(manifest, 'w', encoding='utf-8') as f:
             f.write(m)
 
-    # 2) 更新弹窗：下载按钮改为应用内下载
+    # 2) 更新弹窗按钮文案：明确是应用内下载
+    for rel, value in (
+        ('res/values/strings.xml', 'Download and install'),
+        ('res/values-zh/strings.xml', '下载并安装'),
+        ('res/values-b+zh+Hant/strings.xml', '下載並安裝'),
+    ):
+        p_str = os.path.join(TARGET_BASE, rel)
+        with open(p_str, 'r', encoding='utf-8') as f:
+            cs = f.read()
+        if 'name="update_download"' in cs:
+            cs = re.sub(r'<string name="update_download">.*?</string>', f'<string name="update_download">{value}</string>', cs, count=1)
+            with open(p_str, 'w', encoding='utf-8') as f:
+                f.write(cs)
+
+    # 3) 更新弹窗：下载按钮改为应用内下载
     p = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameSettingsActivity.smali')
     with open(p, 'r', encoding='utf-8') as f:
         c = f.read()
@@ -3808,7 +3822,8 @@ def patch_workshop_nav():
 
     .line 213
     const/4 v0, 0x6"""
-    cb = replace_once(cb, old_meta, new_meta, 'BottomNavigationView max item count')
+    if 'const/4 v0, 0x6' not in cb:
+        cb = replace_once(cb, old_meta, new_meta, 'BottomNavigationView max item count')
     cb = cb.replace('.field private static final MAX_ITEM_COUNT:I = 0x5', '.field private static final MAX_ITEM_COUNT:I = 0x6')
     with open(pbn, 'w', encoding='utf-8') as f:
         f.write(cb)
