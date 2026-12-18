@@ -108,6 +108,15 @@ public final class TabletAboutPageLayout {
         }
     }
 
+    /** 竖屏关于页：追加「原版启动器更新」卡片（与横屏同一实现）。 */
+    public static void appendUpstreamUpdateCard(LinearLayout root) {
+        if (root == null) {
+            return;
+        }
+        View card = buildUpstreamUpdateCard(root.getContext());
+        ExtraSettingsUi.addCardSpacing(root, card);
+    }
+
     private static View buildUpstreamUpdateCard(final Context context) {
         MaterialButton check = ExtraSettingsUi.iconButton(context, R.drawable.ic_sync_24);
         check.setContentDescription(

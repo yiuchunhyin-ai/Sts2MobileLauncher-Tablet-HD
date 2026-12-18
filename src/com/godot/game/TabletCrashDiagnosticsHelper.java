@@ -6,6 +6,7 @@ import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.text.format.Formatter;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -19,7 +20,9 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -86,7 +89,13 @@ public final class TabletCrashDiagnosticsHelper {
         card.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                runAndShowDiagnosticsDialog(context, actions, null);
+                startDiagnostics(context, actions, actionLabel, null);
+            }
+        });
+        actionLabel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startDiagnostics(context, actions, actionLabel, null);
             }
         });
         ExtraSettingsUi.addCardSpacing(content, card);
@@ -95,8 +104,95 @@ public final class TabletCrashDiagnosticsHelper {
             launchWarningChecked = true;
             String warning = StartupHealthTracker.consumePendingLaunchWarning(context);
             if (!TextUtils.isEmpty(warning)) {
-                runAndShowDiagnosticsDialog(context, actions, warning);
+                maybeOfferRollback(context, actions, warning);
             }
+        }
+    }
+
+    /** 异常退出后：若存在启动前自动快照，先给出一键回滚入口，再保留原诊断流程。 */
+    private static void maybeOfferRollback(
+        final Context context,
+        final ExtraSettingsActions actions,
+        final String warning
+    ) {
+        final LocalSaveSnapshotManager.Snapshot snapshot = latestBeforeLaunchSnapshot(context);
+        if (snapshot == null) {
+            runAndShowDiagnosticsDialog(context, actions, warning);
+            return;
+        }
+        String time = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+            .format(new Date(snapshot.createdAtMs));
+        String size = Formatter.formatShortFileSize(context, Math.max(0L, snapshot.sizeBytes));
+        String message = TabletUiHelper.tr(
+            context,
+            "检测到上次游戏没有正常结束。启动前已自动创建存档快照：\n" + time + "（" + size + "）\n\n要恢复到该快照吗？",
+            "偵測到上次遊戲沒有正常結束。啟動前已自動建立存檔快照：\n" + time + "（" + size + "）\n\n要恢復到該快照嗎？",
+            "The previous game session did not exit normally. A pre-launch snapshot exists:\n" + time + " (" + size + ")\n\nRestore it now?"
+        );
+        new MaterialAlertDialogBuilder(context)
+            .setTitle(TabletUiHelper.tr(context, "恢复到启动前存档", "恢復到啟動前存檔", "Restore Pre-Launch Save"))
+            .setMessage(message)
+            .setPositiveButton(
+                TabletUiHelper.tr(context, "恢复快照", "恢復快照", "Restore"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (actions == null) {
+                            return;
+                        }
+                        actions.runAsyncOperation(
+                            TabletUiHelper.tr(context, "正在恢复启动前存档...", "正在恢復啟動前存檔...", "Restoring pre-launch save..."),
+                            new ExtraSettingsRepository.ThrowingSupplier<String>() {
+                                @Override
+                                public String run() throws Exception {
+                                    LocalSaveSnapshotManager.Snapshot restored =
+                                        new LocalSaveSnapshotManager(context).restoreSnapshot(snapshot.id);
+                                    if (restored == null) {
+                                        return TabletUiHelper.tr(context, "恢复失败：快照不存在", "恢復失敗：快照不存在", "Restore failed: snapshot missing");
+                                    }
+                                    return TabletUiHelper.tr(context, "已恢复到启动前存档", "已恢復到啟動前存檔", "Pre-launch save restored");
+                                }
+                            }
+                        );
+                    }
+                }
+            )
+            .setNeutralButton(
+                TabletUiHelper.tr(context, "查看诊断", "檢視診斷", "Diagnostics"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        runAndShowDiagnosticsDialog(context, actions, warning);
+                    }
+                }
+            )
+            .setNegativeButton(TabletUiHelper.tr(context, "忽略", "忽略", "Ignore"), null)
+            .setCancelable(false)
+            .show();
+    }
+
+    private static LocalSaveSnapshotManager.Snapshot latestBeforeLaunchSnapshot(Context context) {
+        try {
+            List<LocalSaveSnapshotManager.Snapshot> snapshots =
+                new LocalSaveSnapshotManager(context).listSnapshots();
+            if (snapshots == null) {
+                return null;
+            }
+            LocalSaveSnapshotManager.Snapshot latest = null;
+            for (LocalSaveSnapshotManager.Snapshot snapshot : snapshots) {
+                if (snapshot == null || TextUtils.isEmpty(snapshot.id)) {
+                    continue;
+                }
+                if (!"before-launch".equals(snapshot.reason)) {
+                    continue;
+                }
+                if (latest == null || snapshot.createdAtMs > latest.createdAtMs) {
+                    latest = snapshot;
+                }
+            }
+            return latest;
+        } catch (Exception ignored) {
+            return null;
         }
     }
 
@@ -156,6 +252,25 @@ public final class TabletCrashDiagnosticsHelper {
         return new CrashReport(errorLines, suspects);
     }
 
+    /** 点击后立即给出反馈（避免“无反应”错觉），再进入后台诊断。 */
+    private static void startDiagnostics(
+        final Context context,
+        final ExtraSettingsActions actions,
+        final TextView actionLabel,
+        final String launchWarning
+    ) {
+        if (actionLabel != null) {
+            actionLabel.setText(TabletUiHelper.tr(context, "检查中…", "檢查中…", "Checking…"));
+            actionLabel.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    actionLabel.setText(TabletUiHelper.tr(context, "立即检查", "立即檢查", "Diagnose"));
+                }
+            }, 2500);
+        }
+        runAndShowDiagnosticsDialog(context, actions, launchWarning);
+    }
+
     private static void runAndShowDiagnosticsDialog(
         final Context ctx,
         final ExtraSettingsActions actions,
@@ -165,26 +280,48 @@ public final class TabletCrashDiagnosticsHelper {
         Executors.newSingleThreadExecutor().execute(new Runnable() {
             @Override
             public void run() {
-                final ExtraSettingsRepository repo = new ExtraSettingsRepository(ctx);
-                List<File> logFiles = RuntimeLogFiles.latest(ctx);
-                List<String> tailLines = readRecentLines(logFiles, 450);
-                List<ExtraSettingsRepository.ModEntry> installed = new ArrayList<>();
                 try {
-                    List<ExtraSettingsRepository.ModEntry> tmp = repo.listInstalledModManifests();
-                    if (tmp != null) installed = tmp;
-                } catch (Exception ignored) {
-                }
-                final CrashReport report = analyzeLogs(tailLines, installed);
-                final String backupId = findLatestSafeBackupProfileId(repo);
-
-                mainHandler.post(new Runnable() {
-                    @Override
-                    public void run() {
-                        showDiagnosticsDialog(ctx, actions, repo, launchWarning, report, backupId);
+                    final ExtraSettingsRepository repo = new ExtraSettingsRepository(ctx);
+                    List<File> logFiles = RuntimeLogFiles.latest(ctx);
+                    List<String> tailLines = readRecentLines(logFiles, 450);
+                    List<ExtraSettingsRepository.ModEntry> installed = new ArrayList<>();
+                    try {
+                        List<ExtraSettingsRepository.ModEntry> tmp = repo.listInstalledModManifests();
+                        if (tmp != null) installed = tmp;
+                    } catch (Exception ignored) {
                     }
-                });
+                    final CrashReport report = analyzeLogs(tailLines, installed);
+                    final String backupId = findLatestSafeBackupProfileId(repo);
+
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            showDiagnosticsDialog(ctx, actions, repo, launchWarning, report, backupId);
+                        }
+                    });
+                } catch (final Throwable t) {
+                    android.util.Log.e("TabletCrashDiag", "diagnostics failed", t);
+                    mainHandler.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            showDiagnosticsError(ctx, t);
+                        }
+                    });
+                }
             }
         });
+    }
+
+    private static void showDiagnosticsError(Context ctx, Throwable t) {
+        String detail = t.getClass().getSimpleName();
+        if (!TextUtils.isEmpty(t.getMessage())) {
+            detail = detail + ": " + t.getMessage();
+        }
+        new MaterialAlertDialogBuilder(ctx)
+            .setTitle(TabletUiHelper.tr(ctx, "诊断执行失败", "診斷執行失敗", "Diagnostics failed"))
+            .setMessage(detail)
+            .setPositiveButton(android.R.string.ok, null)
+            .show();
     }
 
     private static void showDiagnosticsDialog(

@@ -349,7 +349,59 @@ public final class TabletUpdateCheckerHelper {
             sb.append(trimmed).append('\n');
             lastBlank = false;
         }
-        return sb.toString().replaceAll("\\n{3,}", "\n\n").trim();
+        String plain = sb.toString().replaceAll("\\n{3,}", "\n\n").trim();
+        return trimToUpdateSection(plain);
+    }
+
+    /** 只保留「本次更新内容」小节，去掉版本介绍、安装包、说明等发布信息段落。 */
+    private static String trimToUpdateSection(String plain) {
+        if (plain == null || plain.isEmpty()) {
+            return "";
+        }
+        String[] starts = {"本次更新内容", "本次更新說明", "本次更新说明", "更新内容", "更新內容", "What's Changed", "Changes"};
+        String[] stops = {
+            "安装包", "安裝包", "安装说明", "安裝說明", "下载", "下載", "说明", "說明",
+            "注意事项", "注意事項", "免责声明", "免責聲明",
+            "Installation", "Downloads", "Notes", "Disclaimer", "Assets"
+        };
+        String[] lines = plain.split("\n", -1);
+        int startIndex = -1;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty() || line.length() > 24) {
+                continue;
+            }
+            for (String key : starts) {
+                if (line.equals(key) || line.contains(key)) {
+                    startIndex = i;
+                    break;
+                }
+            }
+            if (startIndex >= 0) {
+                break;
+            }
+        }
+
+        int from = startIndex >= 0 ? startIndex + 1 : 0;
+        StringBuilder out = new StringBuilder();
+        for (int i = from; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.length() <= 24) {
+                boolean stop = false;
+                for (String key : stops) {
+                    if (line.equals(key) || line.startsWith(key)) {
+                        stop = true;
+                        break;
+                    }
+                }
+                if (stop) {
+                    break;
+                }
+            }
+            out.append(lines[i]).append('\n');
+        }
+        String result = out.toString().replaceAll("\\n{3,}", "\n\n").trim();
+        return result.isEmpty() ? plain : result;
     }
 
     private static String htmlReleaseToText(String html) {

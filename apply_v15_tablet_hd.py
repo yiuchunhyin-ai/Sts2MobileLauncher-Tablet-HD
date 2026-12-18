@@ -3574,7 +3574,7 @@ def patch_update_checker(classes11):
 
 
 def patch_nav_rail_inset():
-    print("\n=== 11e. Immersive navigation rail inset + compact version action buttons ===")
+    print("\n=== 11e. Immersive rail + portrait chrome inset + compact version actions ===")
     p = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameSettingsActivity.smali')
     with open(p, 'r', encoding='utf-8') as f:
         c = f.read()
@@ -3583,12 +3583,55 @@ def patch_nav_rail_inset():
     .line 267"""
     new = """    invoke-virtual {v1, v2, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
 
-    invoke-static {v2}, Lcom/godot/game/TabletUiHelper;->ensureNavRailInset(Landroid/view/View;)V
+    invoke-static {p0, v2}, Lcom/godot/game/TabletUiHelper;->configureImmersiveRail(Landroid/content/Context;Landroid/view/View;)V
 
     .line 267"""
-    c = replace_once(c, old, new, 'GameSettingsActivity immersive nav rail top padding inset')
+    c = replace_once(c, old, new, 'GameSettingsActivity immersive nav rail (cutout + even distribution)')
+
+    # 竖屏页面统一补状态栏留白（与横屏同一套 TabletUiHelper 逻辑）
+    old_page = """    invoke-virtual {v1, v0, v2}, Landroid/widget/FrameLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    .line 432"""
+    new_page = """    invoke-virtual {v1, v0, v2}, Landroid/widget/FrameLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    invoke-static {v0}, Lcom/godot/game/TabletUiHelper;->ensurePageChromeInset(Landroid/view/View;)V
+
+    .line 432"""
+    c = replace_once(c, old_page, new_page, 'GameSettingsActivity openTab portrait status bar inset')
     with open(p, 'w', encoding='utf-8') as f:
         f.write(c)
+
+    # 竖屏关于页：追加「原版启动器更新」卡片
+    p_about = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'AboutPage.smali')
+    with open(p_about, 'r', encoding='utf-8') as f:
+        ca = f.read()
+    old_about = """    invoke-static {v2, v1}, Lcom/godot/game/ExtraSettingsUi;->addCardSpacing(Landroid/widget/LinearLayout;Landroid/view/View;)V
+
+    .line 48"""
+    new_about = """    invoke-static {v2, v1}, Lcom/godot/game/ExtraSettingsUi;->addCardSpacing(Landroid/widget/LinearLayout;Landroid/view/View;)V
+
+    invoke-static {v2}, Lcom/godot/game/TabletAboutPageLayout;->appendUpstreamUpdateCard(Landroid/widget/LinearLayout;)V
+
+    .line 48"""
+    ca = replace_once(ca, old_about, new_about, 'AboutPage portrait upstream update card')
+    with open(p_about, 'w', encoding='utf-8') as f:
+        f.write(ca)
+
+    # 竖屏模组页：标签 + 总开关包成胶囊
+    p_mods = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'ModsPage.smali')
+    with open(p_mods, 'r', encoding='utf-8') as f:
+        cm = f.read()
+    old_mods = """    invoke-virtual {v1, v9}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    .line 280"""
+    new_mods = """    invoke-virtual {v1, v9}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    invoke-static {v1, v10, v9}, Lcom/godot/game/TabletModsPageLayout;->wrapPortraitSwitchPill(Landroid/widget/LinearLayout;Landroid/view/View;Landroid/view/View;)V
+
+    .line 280"""
+    cm = replace_once(cm, old_mods, new_mods, 'ModsPage portrait master switch pill')
+    with open(p_mods, 'w', encoding='utf-8') as f:
+        f.write(cm)
 
     # 版本管理页「导入 / Steam / 网盘」三个按钮紧凑化，避免 Steam 换行
     p2 = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameVersionManagerPage.smali')
@@ -3610,6 +3653,166 @@ def patch_nav_rail_inset():
     with open(p2, 'w', encoding='utf-8') as f:
         f.write(c2)
     print("Immersive nav rail top padding + compact version action buttons patched.")
+
+
+def patch_v105_features():
+    print("\n=== 11f. Update download/skip + badge + settings search hooks ===")
+    # 1) 应用内安装更新需要 REQUEST_INSTALL_PACKAGES 权限
+    manifest = os.path.join(TARGET_BASE, 'AndroidManifest.xml')
+    with open(manifest, 'r', encoding='utf-8') as f:
+        m = f.read()
+    if 'android.permission.REQUEST_INSTALL_PACKAGES' not in m:
+        old_perm = '    <uses-permission android:name="android.permission.INTERNET"/>'
+        new_perm = old_perm + '\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>'
+        m = replace_once(m, old_perm, new_perm, 'AndroidManifest REQUEST_INSTALL_PACKAGES')
+        with open(manifest, 'w', encoding='utf-8') as f:
+            f.write(m)
+
+    # 2) 更新弹窗：下载按钮改为应用内下载
+    p = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameSettingsActivity.smali')
+    with open(p, 'r', encoding='utf-8') as f:
+        c = f.read()
+
+    old_download = """    .line 2874
+    iget-object v0, p1, Lcom/godot/game/ExtraSettingsUpdateChecker$UpdateInfo;->releaseUrl:Ljava/lang/String;
+
+    invoke-virtual {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openUrl(Ljava/lang/String;)V"""
+    new_download = """    .line 2874
+    iget-object v0, p1, Lcom/godot/game/ExtraSettingsUpdateChecker$UpdateInfo;->versionName:Ljava/lang/String;
+
+    invoke-static {p0, v0}, Lcom/godot/game/TabletUpdateInstaller;->downloadAndInstall(Landroid/app/Activity;Ljava/lang/String;)V"""
+    c = replace_once(c, old_download, new_download, 'showUpdateDialog in-app download')
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(c)
+
+    # 3) 设置页：每个分段渲染完成后注入搜索框
+    ps = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'SettingsPage.smali')
+    with open(ps, 'r', encoding='utf-8') as f:
+        cs = f.read()
+    old_tail = """    .line 246
+    .end local v0    # "exception":Ljava/lang/Exception;
+    :goto_1
+    return-void
+.end method"""
+    new_tail = """    .line 246
+    .end local v0    # "exception":Ljava/lang/Exception;
+    :goto_1
+    iget-object v0, p0, Lcom/godot/game/SettingsPage;->context:Landroid/content/Context;
+
+    invoke-static {v0, p2}, Lcom/godot/game/TabletSettingsSearchHelper;->attach(Landroid/content/Context;Landroid/widget/LinearLayout;)V
+
+    return-void
+.end method"""
+    cs = replace_once(cs, old_tail, new_tail, 'SettingsPage search attach')
+    with open(ps, 'w', encoding='utf-8') as f:
+        f.write(cs)
+    print("Update download and settings search patched.")
+
+
+def patch_workshop_nav():
+    print("\n=== 11g. Workshop nav entry (rail + bottom nav) ===")
+    menu_path = os.path.join(TARGET_BASE, 'res', 'menu', 'menu_extra_settings_nav.xml')
+    menu_xml = """<?xml version="1.0" encoding="utf-8"?>
+<menu
+  xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:icon="@drawable/ic_controller_24" android:id="@id/nav_game" android:orderInCategory="1" android:title="@string/tab_game" />
+    <item android:icon="@drawable/ic_extension_24" android:id="@id/nav_mods" android:orderInCategory="2" android:title="@string/tab_mods" />
+    <item android:icon="@drawable/ic_ms_grid_view_24" android:id="@+id/nav_workshop" android:orderInCategory="3" android:title="@string/tab_workshop" />
+    <item android:icon="@drawable/ic_layers_24" android:id="@id/nav_versions" android:orderInCategory="4" android:title="@string/tab_versions" />
+    <item android:icon="@drawable/ic_settings_24" android:id="@id/nav_settings" android:orderInCategory="5" android:title="@string/tab_settings" />
+    <item android:icon="@drawable/ic_info_24" android:id="@id/nav_about" android:orderInCategory="6" android:title="@string/tab_about" />
+</menu>
+"""
+    with open(menu_path, 'w', encoding='utf-8') as f:
+        f.write(menu_xml)
+
+    for rel, value in (
+        ('res/values/strings.xml', 'Workshop'),
+        ('res/values-zh/strings.xml', '工坊'),
+        ('res/values-b+zh+Hant/strings.xml', '工坊'),
+    ):
+        p = os.path.join(TARGET_BASE, rel)
+        with open(p, 'r', encoding='utf-8') as f:
+            c = f.read()
+        if 'name="tab_workshop"' in c:
+            c = re.sub(r'<string name="tab_workshop">.*?</string>', f'<string name="tab_workshop">{value}</string>', c, count=1)
+        else:
+            c = c.replace('</resources>', f'    <string name="tab_workshop">{value}</string>\n</resources>', 1)
+        with open(p, 'w', encoding='utf-8') as f:
+            f.write(c)
+
+    p = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameSettingsActivity.smali')
+    with open(p, 'r', encoding='utf-8') as f:
+        c = f.read()
+    old_listener = """.method private synthetic lambda$configureNavigationBar$4(Landroid/view/MenuItem;)Z
+    .locals 1
+    .param p1, "item"    # Landroid/view/MenuItem;
+
+    .line 319
+    invoke-interface {p1}, Landroid/view/MenuItem;->getItemId()I
+
+    move-result v0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+
+    .line 320
+    const/4 v0, 0x1
+
+    return v0
+.end method"""
+    new_listener = """.method private synthetic lambda$configureNavigationBar$4(Landroid/view/MenuItem;)Z
+    .locals 2
+    .param p1, "item"    # Landroid/view/MenuItem;
+
+    .line 319
+    invoke-interface {p1}, Landroid/view/MenuItem;->getOrder()I
+
+    move-result v0
+
+    const/4 v1, 0x3
+
+    if-ne v0, v1, :cond_tablet_workshop_nav
+
+    invoke-virtual {p0}, Lcom/godot/game/GameSettingsActivity;->openSteamWorkshop()V
+
+    const/4 v0, 0x0
+
+    return v0
+
+    :cond_tablet_workshop_nav
+    invoke-interface {p1}, Landroid/view/MenuItem;->getItemId()I
+
+    move-result v0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+
+    .line 320
+    const/4 v0, 0x1
+
+    return v0
+.end method"""
+    c = replace_once(c, old_listener, new_listener, 'GameSettingsActivity workshop nav listener')
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(c)
+
+    pbn = os.path.join(TARGET_BASE, 'smali', 'com', 'google', 'android', 'material', 'bottomnavigation', 'BottomNavigationView.smali')
+    with open(pbn, 'r', encoding='utf-8') as f:
+        cb = f.read()
+    old_meta = """.method public getMaxItemCount()I
+    .locals 1
+
+    .line 213
+    const/4 v0, 0x5"""
+    new_meta = """.method public getMaxItemCount()I
+    .locals 1
+
+    .line 213
+    const/4 v0, 0x6"""
+    cb = replace_once(cb, old_meta, new_meta, 'BottomNavigationView max item count')
+    cb = cb.replace('.field private static final MAX_ITEM_COUNT:I = 0x5', '.field private static final MAX_ITEM_COUNT:I = 0x6')
+    with open(pbn, 'w', encoding='utf-8') as f:
+        f.write(cb)
+    print("Workshop nav entry patched (menu + listener + bottom nav max count).")
 
 
 def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
@@ -4013,6 +4216,8 @@ def main():
     patch_about_strings()
     patch_version_and_repo(classes11, args.version_name, args.version_code)
     patch_nav_rail_inset()
+    patch_v105_features()
+    patch_workshop_nav()
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

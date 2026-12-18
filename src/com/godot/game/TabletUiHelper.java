@@ -94,6 +94,85 @@ public final class TabletUiHelper {
         ensureTopInset(view.getContext(), view, 12);
     }
 
+    /** 侧边挖孔（竖屏顶部药丸/横屏左侧药丸）占用宽度，用于给左侧导航栏让位。 */
+    public static int leftCutoutInsetPx(Context context) {
+        if (context == null || Build.VERSION.SDK_INT < 30) {
+            return 0;
+        }
+        try {
+            android.view.WindowManager wm =
+                (android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null) {
+                android.view.WindowInsets wi = wm.getCurrentWindowMetrics().getWindowInsets();
+                int left = wi.getInsets(android.view.WindowInsets.Type.displayCutout()).left;
+                if (left > 0) {
+                    return left;
+                }
+            }
+        } catch (Exception e) {
+            android.util.Log.w("TabletInset", "left cutout insets failed", e);
+        }
+        return 0;
+    }
+
+    /**
+     * 横屏左侧导航栏：背景通顶 + 左侧挖孔让位，导航项保持原有紧凑排列。
+     */
+    public static void configureImmersiveRail(Context context, View rail) {
+        if (context == null || rail == null) {
+            return;
+        }
+        int cutoutLeft = leftCutoutInsetPx(context);
+        int padTop = statusBarInsetPx(context) + ExtraSettingsUi.dp(context, 12);
+        int padBottom = ExtraSettingsUi.dp(context, 12);
+        rail.setPadding(cutoutLeft, padTop, rail.getPaddingRight(), padBottom);
+
+        ViewGroup.LayoutParams lp = rail.getLayoutParams();
+        if (lp != null && lp.width > 0 && cutoutLeft > 0) {
+            lp.width = lp.width + cutoutLeft;
+            rail.setLayoutParams(lp);
+        }
+    }
+
+    /**
+     * 竖屏页面状态栏留白：与横屏同一套逻辑，只对主界面五个页面生效。
+     * 页面根为纵向 LinearLayout 时给首个顶栏子 view 补内边距，否则补给页面根本身（如 ScrollView）。
+     */
+    public static void ensurePageChromeInset(View page) {
+        if (page == null) {
+            return;
+        }
+        Context context = page.getContext();
+        if (context == null || ExtraSettingsUi.isWideLayout(context)) {
+            return;
+        }
+        int inset = statusBarInsetPx(context);
+        if (inset <= 0) {
+            return;
+        }
+        View target = page;
+        if (page instanceof LinearLayout
+            && ((LinearLayout) page).getOrientation() == LinearLayout.VERTICAL
+            && ((LinearLayout) page).getChildCount() > 0) {
+            View first = ((LinearLayout) page).getChildAt(0);
+            ViewGroup.LayoutParams firstLp = first.getLayoutParams();
+            if (firstLp != null && firstLp.height == ViewGroup.LayoutParams.WRAP_CONTENT) {
+                target = first;
+            }
+        }
+        Object done = target.getTag();
+        if ("tablet_chrome_inset_done".equals(done)) {
+            return;
+        }
+        target.setPadding(
+            target.getPaddingLeft(),
+            target.getPaddingTop() + inset,
+            target.getPaddingRight(),
+            target.getPaddingBottom()
+        );
+        target.setTag("tablet_chrome_inset_done");
+    }
+
     /** 版本管理页操作按钮紧凑单行样式，避免「Steam」在窄三等分按钮中换行。 */
     public static void compactActionButton(View view) {
         if (!(view instanceof com.google.android.material.button.MaterialButton)) {

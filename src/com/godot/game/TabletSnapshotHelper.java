@@ -5,6 +5,7 @@ import android.content.DialogInterface;
 import android.content.SharedPreferences;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.format.Formatter;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -15,9 +16,12 @@ import android.widget.TextView;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.io.File;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 public final class TabletSnapshotHelper {
@@ -139,26 +143,57 @@ public final class TabletSnapshotHelper {
         final ExtraSettingsActions actions,
         final List<LocalSaveSnapshotManager.Snapshot> snapshots
     ) {
+        final List<LocalSaveSnapshotManager.Snapshot> items =
+            snapshots != null ? snapshots : new ArrayList<LocalSaveSnapshotManager.Snapshot>();
+        LocalSaveSnapshotManager.Status status = null;
+        try {
+            status = new LocalSaveSnapshotManager(ctx).getStatus();
+        } catch (Exception ignored) {
+        }
+        final LocalSaveSnapshotManager.Status snapshotStatus = status;
+
+        long totalBytes = 0L;
+        int pinnedCount = 0;
+        for (LocalSaveSnapshotManager.Snapshot s : items) {
+            if (s == null) {
+                continue;
+            }
+            totalBytes += Math.max(0L, s.sizeBytes);
+            if (isPinned(ctx, s.id)) {
+                pinnedCount++;
+            }
+        }
+        String totalText = Formatter.formatShortFileSize(ctx, totalBytes);
+        final int pinnedCountFinal = pinnedCount;
+
         LinearLayout root = ExtraSettingsUi.vertical(ctx);
         root.setPadding(ExtraSettingsUi.dp(ctx, 20), ExtraSettingsUi.dp(ctx, 10), ExtraSettingsUi.dp(ctx, 20), 0);
 
-        TextView hint = ExtraSettingsUi.caption(
+        TextView summary = ExtraSettingsUi.caption(
             ctx,
-            TabletUiHelper.tr(ctx, "勾选要锁定的快照，自动清理时会跳过所有已锁定条目：", "勾選要鎖定的快照，自動清理時會跳過已鎖定項目：", "Checked snapshots will never be removed by auto-pruning:")
+            TabletUiHelper.tr(
+                ctx,
+                "共 " + items.size() + " 个快照 · 占用 " + totalText + " · 已锁定 " + pinnedCount + " 个\n勾选锁定后，自动清理会跳过该快照。",
+                "共 " + items.size() + " 個快照 · 佔用 " + totalText + " · 已鎖定 " + pinnedCount + " 個\n勾選鎖定後，自動清理會跳過該快照。",
+                items.size() + " snapshot(s) · " + totalText + " · " + pinnedCount + " pinned\nChecked snapshots are skipped by auto-pruning."
+            )
         );
-        root.addView(hint);
+        root.addView(summary);
 
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout list = ExtraSettingsUi.vertical(ctx);
         scroll.addView(list);
-        final boolean[] pinnedFlags = new boolean[snapshots.size()];
-        for (int i = 0; i < snapshots.size(); i++) {
+        final boolean[] pinnedFlags = new boolean[items.size()];
+        for (int i = 0; i < items.size(); i++) {
             final int idx = i;
-            final LocalSaveSnapshotManager.Snapshot s = snapshots.get(i);
+            final LocalSaveSnapshotManager.Snapshot s = items.get(i);
+            if (s == null) {
+                continue;
+            }
             pinnedFlags[i] = isPinned(ctx, s.id);
             CheckBox cb = new CheckBox(ctx);
-            String note = getNote(ctx, s.id);
-            cb.setText((!note.isEmpty() ? "[" + note + "] " : "") + s.id);
+            cb.setText(snapshotRowText(ctx, s));
+            cb.setTextSize(12.5f);
             cb.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE);
             cb.setChecked(pinnedFlags[i]);
             cb.setOnClickListener(new View.OnClickListener() {
@@ -167,23 +202,133 @@ public final class TabletSnapshotHelper {
                     pinnedFlags[idx] = ((CheckBox) v).isChecked();
                 }
             });
-            list.addView(cb);
+            LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            cbLp.topMargin = ExtraSettingsUi.dp(ctx, 4);
+            list.addView(cb, cbLp);
         }
-        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(ctx, 260));
+        if (items.isEmpty()) {
+            list.addView(ExtraSettingsUi.caption(
+                ctx,
+                TabletUiHelper.tr(ctx, "暂无本地存档快照", "暫無本機存檔快照", "No local save snapshots yet")
+            ));
+        }
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ExtraSettingsUi.dp(ctx, 280)
+        );
         scLp.topMargin = ExtraSettingsUi.dp(ctx, 8);
         root.addView(scroll, scLp);
 
         new MaterialAlertDialogBuilder(ctx)
-            .setTitle(TabletUiHelper.tr(ctx, "锁定重要存档快照", "鎖定重要存檔快照", "Manage Pinned Snapshots"))
+            .setTitle(TabletUiHelper.tr(ctx, "快照管理（锁定 / 备注 / 清理）", "快照管理（鎖定 / 備註 / 清理）", "Snapshot Manager"))
             .setView(root)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+            .setNeutralButton(
+                TabletUiHelper.tr(ctx, "清理未锁定", "清理未鎖定", "Clean unpinned"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        dialog.dismiss();
+                        confirmCleanup(ctx, actions, snapshotStatus, items, pinnedCountFinal);
+                    }
+                }
+            )
+            .setPositiveButton(TabletUiHelper.tr(ctx, "保存锁定", "儲存鎖定", "Save pins"), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    for (int i = 0; i < snapshots.size(); i++) {
-                        setPinned(ctx, snapshots.get(i).id, pinnedFlags[i]);
+                    for (int i = 0; i < items.size(); i++) {
+                        LocalSaveSnapshotManager.Snapshot s = items.get(i);
+                        if (s != null) {
+                            setPinned(ctx, s.id, pinnedFlags[i]);
+                        }
                     }
                     if (actions != null) {
+                        actions.refreshCurrentScreen();
+                    }
+                }
+            })
+            .show();
+    }
+
+    private static String snapshotRowText(Context ctx, LocalSaveSnapshotManager.Snapshot snapshot) {
+        String time = snapshot.createdAtMs > 0L
+            ? new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()).format(new Date(snapshot.createdAtMs))
+            : "?";
+        String size = Formatter.formatShortFileSize(ctx, Math.max(0L, snapshot.sizeBytes));
+        String note = getNote(ctx, snapshot.id);
+        String prefix = note.isEmpty() ? "" : "[" + note + "] ";
+        return prefix + time + " · " + size + "\n" + snapshot.id;
+    }
+
+    private static void confirmCleanup(
+        final Context ctx,
+        final ExtraSettingsActions actions,
+        final LocalSaveSnapshotManager.Status status,
+        final List<LocalSaveSnapshotManager.Snapshot> snapshots,
+        int pinnedCount
+    ) {
+        int unpinnedCount = 0;
+        long unpinnedBytes = 0L;
+        for (LocalSaveSnapshotManager.Snapshot s : snapshots) {
+            if (s == null || isPinned(ctx, s.id)) {
+                continue;
+            }
+            unpinnedCount++;
+            unpinnedBytes += Math.max(0L, s.sizeBytes);
+        }
+        if (unpinnedCount <= 0) {
+            if (actions != null) {
+                actions.showMessage(TabletUiHelper.tr(
+                    ctx,
+                    "没有可清理的未锁定快照",
+                    "沒有可清理的未鎖定快照",
+                    "No unpinned snapshots to clean"
+                ));
+            }
+            return;
+        }
+        final int count = unpinnedCount;
+        final long bytes = unpinnedBytes;
+        String message = TabletUiHelper.tr(
+            ctx,
+            "将删除 " + count + " 个未锁定快照，释放约 " + Formatter.formatShortFileSize(ctx, bytes)
+                + "。已锁定的 " + pinnedCount + " 个会保留。",
+            "將刪除 " + count + " 個未鎖定快照，釋放約 " + Formatter.formatShortFileSize(ctx, bytes)
+                + "。已鎖定的 " + pinnedCount + " 個會保留。",
+            "Delete " + count + " unpinned snapshot(s) to free about "
+                + Formatter.formatShortFileSize(ctx, bytes)
+                + "? Pinned snapshots (" + pinnedCount + ") are kept."
+        );
+        new MaterialAlertDialogBuilder(ctx)
+            .setTitle(TabletUiHelper.tr(ctx, "清理未锁定快照", "清理未鎖定快照", "Clean Unpinned Snapshots"))
+            .setMessage(message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(TabletUiHelper.tr(ctx, "清理", "清理", "Clean"), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    if (status == null || status.snapshotRoot == null) {
+                        if (actions != null) {
+                            actions.showMessage(TabletUiHelper.tr(
+                                ctx,
+                                "无法定位快照目录，清理失败",
+                                "無法定位快照目錄，清理失敗",
+                                "Snapshot folder unavailable"
+                            ));
+                        }
+                        return;
+                    }
+                    pruneUnpinnedSnapshots(ctx, status.snapshotRoot, snapshots, 0);
+                    if (actions != null) {
+                        actions.showMessage(TabletUiHelper.tr(
+                            ctx,
+                            "已清理 " + count + " 个未锁定快照，释放约 " + Formatter.formatShortFileSize(ctx, bytes),
+                            "已清理 " + count + " 個未鎖定快照，釋放約 " + Formatter.formatShortFileSize(ctx, bytes),
+                            "Removed " + count + " unpinned snapshot(s), freed about "
+                                + Formatter.formatShortFileSize(ctx, bytes)
+                        ));
                         actions.refreshCurrentScreen();
                     }
                 }

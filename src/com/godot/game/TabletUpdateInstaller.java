@@ -1,0 +1,381 @@
+package com.godot.game;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.format.Formatter;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.FileProvider;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** 应用内下载并安装启动器更新，避免只能跳转浏览器。 */
+public final class TabletUpdateInstaller {
+    private static final String REPO = TabletUpdateCheckerHelper.HD_REPO_SLUG;
+    private static final String ASSET_NAME = "Slay-The-Spire-2-HD.apk";
+    private static final String RELEASES_LATEST = "https://github.com/" + REPO + "/releases/latest";
+    private static final Pattern APK_LINK = Pattern.compile("href=\"([^\"]+\\.apk[^\"]*)\"");
+    private static final long MIN_APK_BYTES = 5L * 1024L * 1024L;
+
+    private TabletUpdateInstaller() {
+    }
+
+    public static void downloadAndInstall(final Activity activity, final String versionName) {
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        final Handler main = new Handler(Looper.getMainLooper());
+
+        final ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(100);
+        progress.setIndeterminate(true);
+
+        final TextView status = ExtraSettingsUi.body(
+            activity,
+            TabletUiHelper.tr(activity, "正在连接下载服务器…", "正在連線下載伺服器…", "Connecting to download server…")
+        );
+        status.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
+
+        LinearLayout box = ExtraSettingsUi.vertical(activity);
+        int pad = ExtraSettingsUi.dp(activity, 20);
+        box.setPadding(pad, ExtraSettingsUi.dp(activity, 8), pad, 0);
+        box.addView(status, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        barLp.topMargin = ExtraSettingsUi.dp(activity, 12);
+        box.addView(progress, barLp);
+
+        final boolean[] cancelled = new boolean[] { false };
+        final AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+            .setTitle(TabletUiHelper.tr(activity, "下载更新", "下載更新", "Download Update"))
+            .setView(box)
+            .setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface d, int which) {
+                    cancelled[0] = true;
+                }
+            })
+            .setCancelable(false)
+            .show();
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Exception lastError = null;
+                List<String> sources = buildSources(versionName);
+                String scraped = resolveApkFromReleasePage();
+                if (scraped != null && !sources.contains(scraped)) {
+                    sources.add(scraped);
+                }
+                for (String url : sources) {
+                    if (cancelled[0] || activity.isFinishing()) {
+                        return;
+                    }
+                    try {
+                        final File apk = download(activity, url, progress, status, main, cancelled);
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                dialog.dismiss();
+                                if (!activity.isFinishing()) {
+                                    installApk(activity, apk);
+                                }
+                            }
+                        });
+                        return;
+                    } catch (Exception e) {
+                        lastError = e;
+                    }
+                }
+                if (cancelled[0]) {
+                    return;
+                }
+                final String detail = lastError == null || lastError.getMessage() == null
+                    ? ""
+                    : lastError.getMessage();
+                main.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        dialog.dismiss();
+                        showFailure(activity, detail);
+                    }
+                });
+            }
+        }, "tablet-update-download").start();
+    }
+
+    private static List<String> buildSources(String versionName) {
+        List<String> urls = new ArrayList<>();
+        String version = versionName == null ? "" : versionName.trim();
+        if (!version.isEmpty()) {
+            String tag = (version.startsWith("v") || version.startsWith("V")) ? version : "v" + version;
+            urls.add("https://github.com/" + REPO + "/releases/download/" + tag + "/" + ASSET_NAME);
+        }
+        urls.add("https://github.com/" + REPO + "/releases/latest/download/" + ASSET_NAME);
+        return urls;
+    }
+
+    private static File download(
+        Activity activity,
+        String url,
+        final ProgressBar progress,
+        final TextView status,
+        final Handler main,
+        final boolean[] cancelled
+    ) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("User-Agent", "Sts2MobileLauncher-Tablet-HD");
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                throw new IOException("HTTP " + code);
+            }
+            final long total = conn.getContentLengthLong();
+
+            File dir = new File(activity.getCacheDir(), "shared/updates");
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IOException("无法创建下载目录");
+            }
+            File out = new File(dir, "sts2hd-update.apk");
+            if (out.exists() && !out.delete()) {
+                throw new IOException("无法覆盖旧安装包");
+            }
+
+            InputStream in = conn.getInputStream();
+            FileOutputStream fos = new FileOutputStream(out);
+            byte[] buffer = new byte[16384];
+            long done = 0L;
+            long lastUiMs = 0L;
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                if (cancelled[0]) {
+                    throw new IOException("已取消");
+                }
+                fos.write(buffer, 0, read);
+                done += read;
+                long now = System.currentTimeMillis();
+                if (now - lastUiMs > 250L) {
+                    lastUiMs = now;
+                    final long doneSnapshot = done;
+                    main.post(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (progress == null || status == null) {
+                                return;
+                            }
+                            if (total > 0L) {
+                                int pct = (int) Math.min(100L, doneSnapshot * 100L / total);
+                                progress.setIndeterminate(false);
+                                progress.setProgress(pct);
+                                status.setText(
+                                    TabletUiHelper.tr(
+                                        progress.getContext(),
+                                        "正在下载… " + pct + "%（" + Formatter.formatShortFileSize(progress.getContext(), total) + "）",
+                                        "正在下載… " + pct + "%（" + Formatter.formatShortFileSize(progress.getContext(), total) + "）",
+                                        "Downloading… " + pct + "% (" + Formatter.formatShortFileSize(progress.getContext(), total) + ")"
+                                    )
+                                );
+                            } else {
+                                status.setText(
+                                    TabletUiHelper.tr(
+                                        progress.getContext(),
+                                        "正在下载… " + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot),
+                                        "正在下載… " + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot),
+                                        "Downloading… " + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot)
+                                    )
+                                );
+                            }
+                        }
+                    });
+                }
+            }
+            fos.flush();
+            fos.close();
+            in.close();
+
+            if (out.length() < MIN_APK_BYTES) {
+                throw new IOException("安装包不完整");
+            }
+            if (!looksLikeApk(out)) {
+                throw new IOException("下载内容不是 APK");
+            }
+            return out;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    private static boolean looksLikeApk(File file) {
+        java.io.FileInputStream in = null;
+        try {
+            in = new java.io.FileInputStream(file);
+            int first = in.read();
+            int second = in.read();
+            return first == 'P' && second == 'K';
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private static String resolveApkFromReleasePage() {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(RELEASES_LATEST).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("User-Agent", "Sts2MobileLauncher-Tablet-HD");
+            if (conn.getResponseCode() != 200) {
+                return null;
+            }
+            String html = readAll(conn.getInputStream());
+            Matcher matcher = APK_LINK.matcher(html);
+            while (matcher.find()) {
+                String href = matcher.group(1).replace("&amp;", "&");
+                if (href.startsWith("http://") || href.startsWith("https://")) {
+                    return href;
+                }
+                if (href.startsWith("/")) {
+                    return "https://github.com" + href;
+                }
+                return "https://github.com/" + REPO + "/" + href;
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+        return null;
+    }
+
+    private static String readAll(InputStream stream) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = stream.read(buffer)) > 0) {
+            sb.append(new String(buffer, 0, read, "UTF-8"));
+        }
+        stream.close();
+        return sb.toString();
+    }
+
+    private static void installApk(Activity activity, File apk) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            boolean allowed;
+            try {
+                allowed = activity.getPackageManager().canRequestPackageInstalls();
+            } catch (Exception e) {
+                allowed = true;
+            }
+            if (!allowed) {
+                try {
+                    Intent settingsIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + activity.getPackageName())
+                    );
+                    activity.startActivity(settingsIntent);
+                } catch (Exception ignored) {
+                }
+                Toast.makeText(
+                    activity,
+                    TabletUiHelper.tr(
+                        activity,
+                        "请允许本应用安装未知应用，然后重新点击下载",
+                        "請允許本應用安裝未知應用，然後重新點擊下載",
+                        "Allow installing unknown apps, then tap download again"
+                    ),
+                    Toast.LENGTH_LONG
+                ).show();
+                return;
+            }
+        }
+        try {
+            Uri uri = FileProvider.getUriForFile(
+                activity,
+                activity.getPackageName() + ".fileprovider",
+                apk
+            );
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            openBrowser(activity);
+        } catch (Exception e) {
+            showFailure(activity, e.getMessage());
+        }
+    }
+
+    private static void openBrowser(Activity activity) {
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_LATEST)));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void showFailure(final Activity activity, String detail) {
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        new MaterialAlertDialogBuilder(activity)
+            .setTitle(TabletUiHelper.tr(activity, "下载失败", "下載失敗", "Download failed"))
+            .setMessage(
+                TabletUiHelper.tr(
+                    activity,
+                    "无法从 GitHub 下载更新包。\n" + detail + "\n\n可改用浏览器打开 Release 页面手动下载。",
+                    "無法從 GitHub 下載更新包。\n" + detail + "\n\n可改用瀏覽器開啟 Release 頁面手動下載。",
+                    "Unable to download the update from GitHub.\n" + detail + "\n\nOpen the release page in a browser instead."
+                )
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(
+                TabletUiHelper.tr(activity, "打开浏览器", "開啟瀏覽器", "Open browser"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        openBrowser(activity);
+                    }
+                }
+            )
+            .show();
+    }
+}

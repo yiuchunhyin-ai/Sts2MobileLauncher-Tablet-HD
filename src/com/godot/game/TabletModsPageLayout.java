@@ -199,6 +199,26 @@ public final class TabletModsPageLayout {
         return switchPill;
     }
 
+    /** 竖屏模组页：把「允许加载 MOD」标签与开关包成与横屏一致的胶囊。 */
+    public static void wrapPortraitSwitchPill(LinearLayout row, View label, View switchView) {
+        if (row == null || label == null || switchView == null) {
+            return;
+        }
+        Context context = row.getContext();
+        if (ExtraSettingsUi.isWideLayout(context) || row.findViewWithTag("tablet_switch_pill") != null) {
+            return;
+        }
+        row.removeView(label);
+        row.removeView(switchView);
+        LinearLayout pill = buildMasterSwitchPill(context, java.util.Arrays.asList(label, switchView), 14f);
+        pill.setTag("tablet_switch_pill");
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ExtraSettingsUi.dp(context, 42)
+        );
+        row.addView(pill, lp);
+    }
+
     public static void configureWideRecyclerView(Context context, RecyclerView recyclerView, ModsPage page) {
         int spanCount = 2;
         GridLayoutManager glm = new GridLayoutManager(context, spanCount);
