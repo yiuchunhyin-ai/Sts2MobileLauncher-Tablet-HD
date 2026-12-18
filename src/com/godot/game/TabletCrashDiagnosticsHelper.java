@@ -20,6 +20,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
+import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -311,6 +312,8 @@ public final class TabletCrashDiagnosticsHelper {
         final String launchWarning
     ) {
         final Handler mainHandler = new Handler(Looper.getMainLooper());
+        // 点击后立即给出进度反馈，避免日志较多时“点了没反应”
+        final AlertDialog progress = showProgressDialog(ctx);
         Executors.newSingleThreadExecutor().execute(new Runnable() {
             @Override
             public void run() {
@@ -330,6 +333,7 @@ public final class TabletCrashDiagnosticsHelper {
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
+                            dismissQuietly(progress);
                             showDiagnosticsDialog(ctx, actions, repo, launchWarning, report, backupId);
                         }
                     });
@@ -338,12 +342,44 @@ public final class TabletCrashDiagnosticsHelper {
                     mainHandler.post(new Runnable() {
                         @Override
                         public void run() {
+                            dismissQuietly(progress);
                             showDiagnosticsError(ctx, t);
                         }
                     });
                 }
             }
         });
+    }
+
+    private static AlertDialog showProgressDialog(Context ctx) {
+        if (!isContextAlive(ctx)) {
+            return null;
+        }
+        try {
+            return new MaterialAlertDialogBuilder(ctx)
+                .setTitle(TabletUiHelper.tr(ctx, "正在扫描日志…", "正在掃描日誌…", "Scanning logs…"))
+                .setMessage(TabletUiHelper.tr(
+                    ctx,
+                    "日志较多时可能需要几秒，请稍候。",
+                    "日誌較多時可能需要幾秒，請稍候。",
+                    "This may take a few seconds when logs are large."
+                ))
+                .setCancelable(false)
+                .show();
+        } catch (Throwable t) {
+            android.util.Log.w("TabletCrashDiag", "progress dialog failed", t);
+            return null;
+        }
+    }
+
+    private static void dismissQuietly(AlertDialog dialog) {
+        if (dialog == null) {
+            return;
+        }
+        try {
+            dialog.dismiss();
+        } catch (Throwable ignored) {
+        }
     }
 
     private static void showDiagnosticsError(Context ctx, Throwable t) {
@@ -487,19 +523,41 @@ public final class TabletCrashDiagnosticsHelper {
         for (int fIdx = 0; fIdx < files.size() && fIdx < 3; fIdx++) {
             File f = files.get(fIdx);
             if (f == null || !f.isFile() || f.length() <= 0) continue;
-            List<String> ring = new ArrayList<>();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    ring.add(line);
-                    if (ring.size() > perFileCap) {
-                        ring.remove(0);
-                    }
-                }
-                collected.addAll(ring);
-            } catch (Exception ignored) {
-            }
+            collected.addAll(readTailLines(f, perFileCap));
         }
         return collected;
+    }
+
+    /** 只读取文件末尾一段，避免大日志（几十 MB）整文件遍历导致诊断长时间无响应。 */
+    private static List<String> readTailLines(File file, int maxLines) {
+        final int maxBytes = 768 * 1024;
+        List<String> lines = new ArrayList<>();
+        try (RandomAccessFile raf = new RandomAccessFile(file, "r")) {
+            long len = raf.length();
+            long start = Math.max(0L, len - maxBytes);
+            int size = (int) (len - start);
+            if (size <= 0) {
+                return lines;
+            }
+            raf.seek(start);
+            byte[] buf = new byte[size];
+            raf.readFully(buf);
+            String text = new String(buf, StandardCharsets.UTF_8);
+            String[] parts = text.split("\n");
+            int from = Math.max(0, parts.length - maxLines);
+            for (int i = from; i < parts.length; i++) {
+                String line = parts[i];
+                if (line.endsWith("\r")) {
+                    line = line.substring(0, line.length() - 1);
+                }
+                // 起始位置落在行中间时，首个残行丢弃
+                if (i == from && start > 0) {
+                    continue;
+                }
+                lines.add(line);
+            }
+        } catch (Exception ignored) {
+        }
+        return lines;
     }
 }

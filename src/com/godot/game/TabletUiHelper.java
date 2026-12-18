@@ -2,6 +2,7 @@ package com.godot.game;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.text.Html;
@@ -23,6 +24,43 @@ import java.util.regex.Pattern;
 
 public final class TabletUiHelper {
     private TabletUiHelper() {
+    }
+
+    private static final String TAG_BACK_TO_MORE = "sts2_back_to_more";
+
+    /** 设置/关于页顶部的「‹ 更多」返回入口：点击回到「更多」页。重复调用不会重复添加。 */
+    public static void insertBackToMoreChip(final Context context, final LinearLayout container) {
+        if (!(context instanceof GameSettingsActivity) || container == null) {
+            return;
+        }
+        if (container.findViewWithTag(TAG_BACK_TO_MORE) != null) {
+            return;
+        }
+        TextView chip = new TextView(context);
+        chip.setTag(TAG_BACK_TO_MORE);
+        chip.setText(tr(context, "‹ 更多", "‹ 更多", "‹ More"));
+        chip.setTextSize(13f);
+        chip.setTextColor(ExtraSettingsUi.COLOR_PRIMARY);
+        chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chip.setGravity(Gravity.CENTER_VERTICAL);
+        chip.setSingleLine(true);
+        int padH = ExtraSettingsUi.dp(context, 10);
+        int padV = ExtraSettingsUi.dp(context, 6);
+        chip.setPadding(padH, padV, padH, padV);
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        chip.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ((GameSettingsActivity) context).openMore();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        lp.setMarginEnd(ExtraSettingsUi.dp(context, 12));
+        container.addView(chip, 0, lp);
     }
 
     public static boolean isLargeTabletLandscape(Context context) {

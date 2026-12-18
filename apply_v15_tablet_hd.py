@@ -3952,6 +3952,10 @@ def patch_more_diagnostics_nav():
         methods = """.method public openSettings()V
     .locals 2
 
+    const/4 v1, 0x1
+
+    iput-boolean v1, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
+
     sget v0, Lcom/godot/game/R$id;->button_open_settings:I
 
     invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
@@ -3968,6 +3972,10 @@ def patch_more_diagnostics_nav():
 .method public openAbout()V
     .locals 2
 
+    const/4 v1, 0x1
+
+    iput-boolean v1, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
+
     sget v0, Lcom/godot/game/R$id;->button_about:I
 
     invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
@@ -3981,8 +3989,98 @@ def patch_more_diagnostics_nav():
     return-void
 .end method
 
+.method public openMore()V
+    .locals 2
+
+    const/4 v0, 0x0
+
+    iput-boolean v0, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
+
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+
+    invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
+
+    return-void
+.end method
+
 """
         ca = ca.replace('.method private openTab(I)V', methods + '.method private openTab(I)V', 1)
+
+    # 子页标记字段（设置/关于从「更多」进入时置位，返回键据此回到更多页）
+    if '.field private subPageFromMore:Z' not in ca:
+        ca = ca.replace(
+            '''.field private currentTabId:I''',
+            '''.field private currentTabId:I
+
+.field private subPageFromMore:Z''',
+            1,
+        )
+
+    # openTab：切到任何其它一级页时清除子页标记
+    if ':cond_sub_more_keep' not in ca:
+        ca = ca.replace(
+            '''    .locals 4
+    .param p1, "itemId"    # I
+
+    .line 409''',
+            '''    .locals 4
+    .param p1, "itemId"    # I
+
+    sget v2, Lcom/godot/game/R$id;->button_open_settings:I
+
+    if-ne p1, v2, :cond_sub_more_keep
+
+    sget v2, Lcom/godot/game/R$id;->button_about:I
+
+    if-ne p1, v2, :cond_sub_more_keep
+
+    const/4 v2, 0x0
+
+    iput-boolean v2, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
+
+    :cond_sub_more_keep
+
+    .line 409''',
+            1,
+        )
+
+    # onBackPressed：设置/关于页按返回 → 回到「更多」页
+    if ':cond_sub_back_normal' not in ca:
+        ca = ca.replace(
+            '''.method public onBackPressed()V
+    .locals 3
+
+    .line 3060''',
+            '''.method public onBackPressed()V
+    .locals 3
+
+    iget-boolean v0, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
+
+    if-eqz v0, :cond_sub_back_normal
+
+    const/4 v0, 0x0
+
+    iput-boolean v0, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
+
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+
+    invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
+
+    return-void
+
+    :cond_sub_back_normal
+
+    .line 3060''',
+            1,
+        )
 
     with open(p_activity, 'w', encoding='utf-8') as f:
         f.write(ca)
@@ -4373,28 +4471,7 @@ def patch_batch2_features(classes11):
     with open(ov_path, 'w', encoding='utf-8') as f:
         f.write(ov)
 
-    # 2. P1-2: GamePage Crash Diagnostics & Safe Mode hook
-    gp_path = os.path.join(classes11, 'GamePage.smali')
-    with open(gp_path, 'r', encoding='utf-8') as f:
-        gp = f.read()
-    gp = replace_once(
-        gp,
-        """    .line 138
-    :goto_0
-    new-instance v2, Lcom/godot/game/GamePage$$ExternalSyntheticLambda21;""",
-        """    .line 138
-    :goto_0
-    iget-object v2, p0, Lcom/godot/game/GamePage;->context:Landroid/content/Context;
-
-    iget-object v5, p0, Lcom/godot/game/GamePage;->actions:Lcom/godot/game/ExtraSettingsActions;
-
-    invoke-static {v2, v5, v3}, Lcom/godot/game/TabletCrashDiagnosticsHelper;->attachToGamePage(Landroid/content/Context;Lcom/godot/game/ExtraSettingsActions;Landroid/widget/LinearLayout;)V
-
-    new-instance v2, Lcom/godot/game/GamePage$$ExternalSyntheticLambda21;""",
-        'GamePage CrashDiagnostics & SafeMode',
-    )
-    with open(gp_path, 'w', encoding='utf-8') as f:
-        f.write(gp)
+    # 2. 游戏页不再挂「运行异常诊断」卡片：诊断入口统一收敛到「诊断」页（v1.3.4 起移除）
 
     # 3. O-2: WorkshopImageViewerActivity multi-image gallery overlay + reload helper
     iv_path = os.path.join(classes11, 'WorkshopImageViewerActivity.smali')

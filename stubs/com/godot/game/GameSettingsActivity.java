@@ -6,4 +6,5 @@ import android.app.Activity;
 public class GameSettingsActivity extends Activity {
     public void openSettings() {}
     public void openAbout() {}
+    public void openMore() {}
 }

@@ -106,12 +106,16 @@ public final class TabletAboutPageLayout {
             TabletUiHelper.addEqualGridRow(context, root, 14, 14, ritsuCard, modMgrCard);
             TabletUiHelper.addEqualGridRow(context, root, 14, 14, workshopCard, null);
         }
+        TabletUiHelper.insertBackToMoreChip(context, root);
     }
 
     /** 竖屏关于页：追加「原版启动器更新」卡片（与横屏同一实现）。 */
     public static void appendUpstreamUpdateCard(LinearLayout root) {
         if (root == null) {
             return;
+        }
+        if (!TabletUiHelper.isLargeTabletLandscape(root.getContext())) {
+            TabletUiHelper.insertBackToMoreChip(root.getContext(), root);
         }
         View card = buildUpstreamUpdateCard(root.getContext());
         ExtraSettingsUi.addCardSpacing(root, card);

@@ -24,6 +24,8 @@ public final class TabletSettingsPageLayout {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(hPad, 0, hPad, ExtraSettingsUi.dp(context, 8));
 
+        TabletUiHelper.insertBackToMoreChip(context, header);
+
         if (titleView instanceof TextView) {
             ((TextView) titleView).setTextSize(24f);
         }
@@ -37,6 +39,9 @@ public final class TabletSettingsPageLayout {
     }
 
     public static void populateGraphics(Context context, LinearLayout root, View presetCardView, View advancedCardView) {
+        if (!TabletUiHelper.isLargeTabletLandscape(context)) {
+            TabletUiHelper.insertBackToMoreChip(context, root);
+        }
         // 1. Re-layout presetCard side-by-side (Render Presets left + Display Presets right)
         if (presetCardView instanceof MaterialCardView) {
             LinearLayout inner = TabletUiHelper.getCardInnerLinear((MaterialCardView) presetCardView);
