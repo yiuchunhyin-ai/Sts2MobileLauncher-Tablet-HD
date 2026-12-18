@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.3.5-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.3.6-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.5">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.3.5-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.6">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.3.6-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,14 +23,14 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.3.5`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板横屏重新构建了完整的启动器工作台，同时完整保留竖屏使用体验。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.3.6`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板横屏重新构建了完整的启动器工作台，同时完整保留竖屏使用体验。
 
 - **横屏全面平板化**：游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多（设置与关于）均按平板大屏重新排布，不再是将手机单列布局简单拉伸。
 - **竖屏零回归**：平板双栏与宽屏网格仅在 `ExtraSettingsUi.isWideLayout(context)` 命中时启用；竖屏继续沿用单列导航与布局，同步兼容后台下载等核心能力。
 - **独立项目定位**：采用独立包名与手机原版同机共存，直接以手机原版为能力对比基准；本仓库同时托管全部扩展源码、构建脚本与升级指南。
 - **不包含游戏本体**：需要用户自行导入合法拥有的 PC 版游戏数据，仓库不分发任何商业游戏资源。
 
-> 当前版本：**`v1.3.5`**（`versionCode = 1018`）  
+> 当前版本：**`v1.3.6`**（`versionCode = 1019`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -70,7 +70,7 @@
 | 维度 | 手机原版（`com.megacrit.sts2re`） | **杀戮尖塔2 HD（本项目）** |
 | :--- | :--- | :--- |
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或大面积留白 | **专为平板大屏重构全模块横屏工作台**，并完整兼容竖屏模式 |
-| 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.5`** / `versionCode=1018`） |
+| 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.6`** / `versionCode=1019`） |
 | 更新源 | 跟随手机原版发布节奏 | 独立维护于本仓库，内置**API → Atom → latest 重定向**三级容错与直装更新器 |
 | 扩展能力 | 基础启动、本地 MOD 启禁与工坊前台单任务下载 | 新增**全局后台多线程工坊下载中心**、**工坊标签筛选 / 合集批量下载 / 评论区 / 多图画廊**、**Mod 方案分享与二分排障**、**局内浮动快捷键条**、**崩溃归因与安全模式**、**AI 日志助手**、**存档备注锁定**等 |
 
@@ -85,7 +85,7 @@
 3. **创意工坊与下载中心**：一级导航直接进入，横屏卡片双列、详情页**左介绍 / 右玩家评论**独立双栏滚动、多图截图横滑画廊；内置重构后的后台下载队列管理页与详情前置依赖状态联动。
 4. **版本管理**：等高 `43% / 57%` 主从双栏卡片，左侧清单、右侧常驻详情与操作面板独立滚动，顶部标签整行等宽，底部操作按钮紧凑单行均分。
 5. **诊断（一级入口）**：集中「运行异常诊断 & 安全模式」「查看日志」「日志助手（AI）」三大入口，日志扫描自动分段裁剪大文件响应迅速。
-6. **更多（设置 / 关于收拢页）**：一级导航精简固定为 **游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多** 六项（横屏侧边栏 + 竖屏底栏同步），设置（双栏分列 + 顶部实时搜索）与关于（双更新卡 + 三列链接网格）支持顶部入口与系统返回键直接回退。
+6. **更多（设置 / 关于收拢页）**：一级导航精简固定为 **游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多** 六项（横屏侧边栏 + 竖屏底栏同步），支持 6 项图标实时状态红点/数字角标；横屏左侧栏底部常驻 **「▶ 启动」快捷 FAB**，任意页面一键进游戏；设置与关于支持顶部入口与系统返回键直接回退。
 
 ### 二、相对手机原版新增与强化能力
 
@@ -108,7 +108,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.3.5](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.5)
+- **最新版本**：[Releases · v1.3.6](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.6)
 - **安装包**：`Slay-The-Spire-2-HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 
@@ -167,10 +167,10 @@
 
 ```powershell
 # 共存预览版（com.megacrit.sts2tab，可与原版/正式版同时安装）
-python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.3.5 --version-code 1018
+python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.3.6 --version-code 1019
 
 # 正式覆盖版（com.megacrit.sts2pad，与手机原版隔离）
-python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.3.5 --version-code 1018
+python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.3.6 --version-code 1019
 ```
 
 构建流程会自动完成：Java 编译 → `d8` → Smali 反汇编 → Smali 补丁注入 → 包名/应用名/版本替换 → `apktool b` 重打包 → `uber-apk-signer` 签名校验，最终输出到桌面。

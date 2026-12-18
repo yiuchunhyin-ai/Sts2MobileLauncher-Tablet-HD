@@ -336,6 +336,7 @@ def prepare_clean_target_dir():
         'apktool.yml',
         'smali_classes11/com/godot/game/BuildConfig.smali',
         'smali_classes11/com/godot/game/ExtraSettingsUpdateChecker.smali',
+        'smali_classes11/com/godot/game/ExtraSettingsRepository.smali',
     ]
     for rel in extra_clean_files:
         bak = os.path.join(ORIG_BACKUP, rel)
@@ -4729,6 +4730,12 @@ def patch_workshop_downloads_refactor(classes11):
         gs = f.read()
     gs = replace_once(
         gs,
+        '.field private bottomNavigationView:Lcom/google/android/material/bottomnavigation/BottomNavigationView;',
+        '.field public bottomNavigationView:Lcom/google/android/material/bottomnavigation/BottomNavigationView;',
+        'GameSettingsActivity.bottomNavigationView public',
+    )
+    gs = replace_once(
+        gs,
         '.field private navigationRailView:Lcom/google/android/material/navigationrail/NavigationRailView;',
         '.field public navigationRailView:Lcom/google/android/material/navigationrail/NavigationRailView;',
         'GameSettingsActivity.navigationRailView public',
@@ -4738,6 +4745,34 @@ def patch_workshop_downloads_refactor(classes11):
         '.field private currentTabId:I',
         '.field public currentTabId:I',
         'GameSettingsActivity.currentTabId public',
+    )
+    gs = replace_once(
+        gs,
+        """    .line 415
+    invoke-static {p0, p1}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V""",
+        """    .line 415
+    invoke-static {p0, p1}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletRailDownloadWidget;->refreshStatus(Lcom/godot/game/GameSettingsActivity;)V""",
+        'GameSettingsActivity.openTab refresh rail badges',
+    )
+    gs = replace_once(
+        gs,
+        """.method private synthetic lambda$requestUpdateCheck$170()V
+    .locals 0
+
+    .line 2821
+    invoke-direct {p0}, Lcom/godot/game/GameSettingsActivity;->showUpdateCheckAlreadyLatestMessage()V""",
+        """.method private synthetic lambda$requestUpdateCheck$170()V
+    .locals 1
+
+    .line 2821
+    const/4 v0, 0x0
+
+    invoke-static {p0, v0}, Lcom/godot/game/TabletRailDownloadWidget;->markCachedHdUpdate(Landroid/content/Context;Ljava/lang/String;)V
+
+    invoke-direct {p0}, Lcom/godot/game/GameSettingsActivity;->showUpdateCheckAlreadyLatestMessage()V""",
+        'GameSettingsActivity.alreadyLatest clear cached update badge',
     )
     gs = replace_once(
         gs,
@@ -4815,6 +4850,48 @@ def patch_workshop_downloads_refactor(classes11):
         gs = replace_once(gs, '.method public openSteamWorkshop()V', gs_bridges + '.method public openSteamWorkshop()V', 'GameSettingsActivity tablet download bridges')
     with open(gs_path, 'w', encoding='utf-8') as f:
         f.write(gs)
+
+    # 2b. ExtraSettingsRepository.smali: notify rail mod badges immediately when settings JSON is saved
+    repo_path = os.path.join(classes11, 'ExtraSettingsRepository.smali')
+    with open(repo_path, 'r', encoding='utf-8') as f:
+        repo_s = f.read()
+    if 'TabletRailDownloadWidget;->notifyLocalStateChanged()V' not in repo_s:
+        repo_s = replace_once(
+            repo_s,
+            """    .line 173
+    invoke-virtual {p0}, Lcom/godot/game/ExtraSettingsRepository;->getSettingsFile()Ljava/io/File;
+
+    move-result-object v0
+
+    const/4 v1, 0x2
+
+    invoke-virtual {p1, v1}, Lorg/json/JSONObject;->toString(I)Ljava/lang/String;
+
+    move-result-object v1
+
+    invoke-direct {p0, v0, v1}, Lcom/godot/game/ExtraSettingsRepository;->writeTextFile(Ljava/io/File;Ljava/lang/String;)V
+
+    .line 174""",
+            """    .line 173
+    invoke-virtual {p0}, Lcom/godot/game/ExtraSettingsRepository;->getSettingsFile()Ljava/io/File;
+
+    move-result-object v0
+
+    const/4 v1, 0x2
+
+    invoke-virtual {p1, v1}, Lorg/json/JSONObject;->toString(I)Ljava/lang/String;
+
+    move-result-object v1
+
+    invoke-direct {p0, v0, v1}, Lcom/godot/game/ExtraSettingsRepository;->writeTextFile(Ljava/io/File;Ljava/lang/String;)V
+
+    invoke-static {}, Lcom/godot/game/TabletRailDownloadWidget;->notifyLocalStateChanged()V
+
+    .line 174""",
+            'ExtraSettingsRepository.saveSettingsJson notify rail badges',
+        )
+        with open(repo_path, 'w', encoding='utf-8') as f:
+            f.write(repo_s)
 
     # 3. SteamWorkshopActivity.smali: decouple download lifecycle, delegate Downloads UI, expose bridge methods
     ws_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')

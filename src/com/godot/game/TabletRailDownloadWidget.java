@@ -1,33 +1,108 @@
 package com.godot.game;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import com.google.android.material.badge.BadgeDrawable;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.navigationrail.NavigationRailView;
+import java.util.List;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONObject;
 
 /**
- * Left-rail background Workshop download status pill & Mods-page live refresh bridge
- * for GameSettingsActivity.
+ * Left-rail status & quick-launch controller for GameSettingsActivity:
+ * 1) Background Workshop download pill
+ * 2) Sticky bottom "▶ Launch" FAB
+ * 3) Live status dots / count badges across all 6 navigation items (landscape rail + portrait bottom nav)
+ * 4) Debounced ModsPage auto-refresh on background Workshop import
  */
 public final class TabletRailDownloadWidget {
-    private static final String TAG_RAIL_WIDGET = "tablet_ws_rail_widget";
+    private static final String TAG_RAIL_FOOTER = "tablet_ws_rail_footer";
+    private static final String PREFS_STATUS = "tablet_rail_status";
+    private static final String KEY_HD_LATEST_TAG = "hd_latest_tag";
     private static final long MODS_REFRESH_DEBOUNCE_MS = 400L;
 
+    public static final class RailStatusSnapshot {
+        public final boolean payloadReady;
+        public final boolean gameReady;
+        public final int enabledModsCount;
+        public final boolean hasPendingCrash;
+        public final boolean hasLauncherUpdate;
+
+        public RailStatusSnapshot(
+            boolean payloadReady,
+            boolean gameReady,
+            int enabledModsCount,
+            boolean hasPendingCrash,
+            boolean hasLauncherUpdate
+        ) {
+            this.payloadReady = payloadReady;
+            this.gameReady = gameReady;
+            this.enabledModsCount = Math.max(0, enabledModsCount);
+            this.hasPendingCrash = hasPendingCrash;
+            this.hasLauncherUpdate = hasLauncherUpdate;
+        }
+    }
+
+    public static final class BadgeSpec {
+        public final boolean visible;
+        public final boolean showNumber;
+        public final int number;
+        public final int bgColor;
+        public final int textColor;
+
+        public BadgeSpec(boolean visible, boolean showNumber, int number, int bgColor, int textColor) {
+            this.visible = visible;
+            this.showNumber = showNumber;
+            this.number = number;
+            this.bgColor = bgColor;
+            this.textColor = textColor;
+        }
+
+        public static BadgeSpec hidden() {
+            return new BadgeSpec(false, false, 0, 0, 0);
+        }
+
+        public static BadgeSpec dot(int bgColor, int textColor) {
+            return new BadgeSpec(true, false, 0, bgColor, textColor);
+        }
+
+        public static BadgeSpec count(int number, int bgColor, int textColor) {
+            return new BadgeSpec(true, true, number, bgColor, textColor);
+        }
+    }
+
     private static final WeakHashMap<GameSettingsActivity, Holder> HOLDERS = new WeakHashMap<>();
+    private static final ExecutorService STATUS_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread t = new Thread(() -> {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
+            runnable.run();
+        }, "sts2-rail-status");
+        return t;
+    });
     private static volatile boolean openModsOnNextResume = false;
+    private static volatile RailStatusSnapshot lastStatusSnapshot = new RailStatusSnapshot(true, true, 0, false, false);
 
     private TabletRailDownloadWidget() {
     }
@@ -51,6 +126,7 @@ public final class TabletRailDownloadWidget {
         }
         h.bind();
         TabletWorkshopDownloadManager.getInstance(activity).noteResumedActivity(activity);
+        refreshStatus(activity);
     }
 
     public static void onPause(GameSettingsActivity activity) {
@@ -63,16 +139,170 @@ public final class TabletRailDownloadWidget {
         }
     }
 
+    public static void refreshStatus(final GameSettingsActivity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        final Context appContext = activity.getApplicationContext();
+        STATUS_EXECUTOR.execute(() -> {
+            final RailStatusSnapshot computed = collectStatusSnapshot(appContext);
+            lastStatusSnapshot = computed;
+            new Handler(Looper.getMainLooper()).post(() -> {
+                Holder h = HOLDERS.get(activity);
+                if (h != null && !activity.isFinishing() && !activity.isDestroyed()) {
+                    h.applyRailStatus(computed);
+                }
+            });
+        });
+    }
+
+    public static void notifyLocalStateChanged() {
+        final Handler main = new Handler(Looper.getMainLooper());
+        main.post(() -> {
+            for (GameSettingsActivity act : HOLDERS.keySet()) {
+                if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+                    refreshStatus(act);
+                }
+            }
+        });
+    }
+
+    public static void markCachedHdUpdate(Context context, String latestTag) {
+        if (context == null) {
+            return;
+        }
+        try {
+            SharedPreferences sp = context.getApplicationContext().getSharedPreferences(PREFS_STATUS, Context.MODE_PRIVATE);
+            if (TextUtils.isEmpty(latestTag)) {
+                sp.edit().remove(KEY_HD_LATEST_TAG).apply();
+            } else {
+                sp.edit().putString(KEY_HD_LATEST_TAG, latestTag.trim()).apply();
+            }
+        } catch (Exception ignored) {
+        }
+        notifyLocalStateChanged();
+    }
+
+    public static BadgeSpec computeBadgeSpec(
+        int menuOrder,
+        TabletWorkshopDownloadManager.ManagerSnapshot dlSnap,
+        RailStatusSnapshot status
+    ) {
+        switch (menuOrder) {
+            case 1: // Game
+                if (status != null && !status.gameReady) {
+                    return BadgeSpec.dot(ExtraSettingsUi.COLOR_WARNING, Color.BLACK);
+                }
+                return BadgeSpec.hidden();
+            case 2: // Mods
+                if (status != null && status.enabledModsCount > 0) {
+                    return BadgeSpec.count(status.enabledModsCount, ExtraSettingsUi.COLOR_PRIMARY, ExtraSettingsUi.COLOR_ON_PRIMARY);
+                }
+                return BadgeSpec.hidden();
+            case 3: // Workshop
+                if (dlSnap != null && dlSnap.badgeCount() > 0) {
+                    boolean attention = dlSnap.attentionCount() > 0;
+                    return BadgeSpec.count(
+                        dlSnap.badgeCount(),
+                        attention ? ExtraSettingsUi.COLOR_ERROR : ExtraSettingsUi.COLOR_PRIMARY,
+                        attention ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY
+                    );
+                }
+                return BadgeSpec.hidden();
+            case 4: // Versions
+                if (status != null && !status.payloadReady) {
+                    return BadgeSpec.dot(ExtraSettingsUi.COLOR_ERROR, Color.WHITE);
+                }
+                return BadgeSpec.hidden();
+            case 5: // Diagnostics
+                if (status != null && status.hasPendingCrash) {
+                    return BadgeSpec.dot(ExtraSettingsUi.COLOR_ERROR, Color.WHITE);
+                }
+                return BadgeSpec.hidden();
+            case 6: // More (Settings / About updates)
+                if (status != null && status.hasLauncherUpdate) {
+                    return BadgeSpec.dot(ExtraSettingsUi.COLOR_ERROR, Color.WHITE);
+                }
+                return BadgeSpec.hidden();
+            default:
+                return BadgeSpec.hidden();
+        }
+    }
+
+    private static RailStatusSnapshot collectStatusSnapshot(Context context) {
+        boolean payloadReady = false;
+        boolean profileReady = true;
+        try {
+            PayloadManager.Status pStatus = new PayloadManager(context).getStatus();
+            payloadReady = pStatus != null && pStatus.ready;
+        } catch (Exception ignored) {
+        }
+        try {
+            LaunchProfileManager.LaunchProfile prof = new LaunchProfileManager(context).getSelectedProfile();
+            if (prof != null) {
+                profileReady = prof.ready;
+            }
+        } catch (Exception ignored) {
+        }
+        boolean gameReady = payloadReady && profileReady;
+
+        int enabledMods = 0;
+        try {
+            ExtraSettingsRepository repo = new ExtraSettingsRepository(context);
+            JSONObject settings = repo.loadSettingsJson();
+            if (repo.isModLoadingEnabled(settings)) {
+                List<ExtraSettingsRepository.ModEntry> mods = repo.listInstalledModManifests();
+                if (mods != null) {
+                    for (ExtraSettingsRepository.ModEntry mod : mods) {
+                        if (mod != null && !repo.isModDisabled(settings, mod)) {
+                            enabledMods++;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+
+        boolean hasPendingCrash = false;
+        try {
+            String desc = StartupHealthTracker.describePendingLaunch(context);
+            hasPendingCrash = !TextUtils.isEmpty(desc) && !"none".equalsIgnoreCase(desc.trim());
+        } catch (Exception ignored) {
+        }
+
+        boolean hasLauncherUpdate = false;
+        try {
+            String cachedTag = context.getSharedPreferences(PREFS_STATUS, Context.MODE_PRIVATE)
+                .getString(KEY_HD_LATEST_TAG, "");
+            if (!TextUtils.isEmpty(cachedTag)) {
+                PackageInfo pi = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+                String currentVer = pi != null && pi.versionName != null ? pi.versionName : "0";
+                hasLauncherUpdate = TabletUpdateCheckerHelper.compareVersions(cachedTag, currentVer) > 0;
+            }
+        } catch (Exception ignored) {
+        }
+
+        return new RailStatusSnapshot(payloadReady, gameReady, enabledMods, hasPendingCrash, hasLauncherUpdate);
+    }
+
     private static final class Holder implements TabletWorkshopDownloadManager.DownloadObserver {
         final GameSettingsActivity activity;
         final TabletWorkshopDownloadManager manager;
         final Handler mainHandler = new Handler(Looper.getMainLooper());
         boolean bound = false;
 
+        TabletWorkshopDownloadManager.ManagerSnapshot latestDlSnap;
+        RailStatusSnapshot latestStatus = lastStatusSnapshot;
+
+        LinearLayout footerContainer;
         LinearLayout pillView;
         ProgressBar spinner;
         TextView labelView;
         TextView subView;
+
+        LinearLayout launchFab;
+        ImageView launchIcon;
+        TextView launchText;
 
         final Runnable refreshModsRunnable = new Runnable() {
             @Override
@@ -88,6 +318,7 @@ public final class TabletRailDownloadWidget {
         Holder(GameSettingsActivity activity) {
             this.activity = activity;
             this.manager = TabletWorkshopDownloadManager.getInstance(activity);
+            this.latestDlSnap = manager.getSnapshot();
         }
 
         void bind() {
@@ -95,7 +326,8 @@ public final class TabletRailDownloadWidget {
                 bound = true;
                 manager.addObserver(this);
             } else {
-                updateUi(manager.getSnapshot());
+                latestDlSnap = manager.getSnapshot();
+                renderAll();
             }
         }
 
@@ -109,7 +341,8 @@ public final class TabletRailDownloadWidget {
 
         @Override
         public void onDownloadSnapshotChanged(TabletWorkshopDownloadManager.ManagerSnapshot snapshot) {
-            updateUi(snapshot);
+            this.latestDlSnap = snapshot;
+            renderAll();
         }
 
         @Override
@@ -121,6 +354,7 @@ public final class TabletRailDownloadWidget {
                 mainHandler.removeCallbacks(refreshModsRunnable);
                 mainHandler.postDelayed(refreshModsRunnable, MODS_REFRESH_DEBOUNCE_MS);
             }
+            refreshStatus(activity);
             Toast.makeText(
                 activity,
                 TabletUiHelper.tr(
@@ -137,24 +371,114 @@ public final class TabletRailDownloadWidget {
         public void onDownloadMessage(String message) {
         }
 
-        private void updateUi(TabletWorkshopDownloadManager.ManagerSnapshot snap) {
-            if (snap == null || activity.isFinishing() || activity.isDestroyed()) {
+        void applyRailStatus(RailStatusSnapshot status) {
+            if (status == null || activity.isFinishing() || activity.isDestroyed()) {
+                return;
+            }
+            this.latestStatus = status;
+            renderAll();
+        }
+
+        private void renderAll() {
+            if (activity.isFinishing() || activity.isDestroyed()) {
                 return;
             }
             NavigationRailView rail = activity.navigationRailView;
-            if (rail == null) {
+            BottomNavigationView bottom = activity.bottomNavigationView;
+            if (rail != null) {
+                ensureRailHeightFitsFooter(rail);
+                ensureFooter(rail);
+                updateMenuBadges(rail);
+                updateDownloadPill();
+                updateLaunchFab();
+            }
+            if (bottom != null) {
+                updateMenuBadges(bottom);
+            }
+        }
+
+        private void ensureRailHeightFitsFooter(final NavigationRailView rail) {
+            int h = rail.getHeight();
+            if (h <= 0) {
+                rail.post(() -> {
+                    if (!activity.isFinishing() && !activity.isDestroyed() && rail.getHeight() > 0 && rail.getHeight() < ExtraSettingsUi.dp(activity, 560)) {
+                        rail.setItemMinimumHeight(ExtraSettingsUi.dp(activity, 54));
+                    }
+                });
+            } else if (h < ExtraSettingsUi.dp(activity, 560)) {
+                rail.setItemMinimumHeight(ExtraSettingsUi.dp(activity, 54));
+            }
+        }
+
+        private void updateMenuBadges(View navBar) {
+            Menu menu;
+            if (navBar instanceof NavigationRailView) {
+                menu = ((NavigationRailView) navBar).getMenu();
+            } else if (navBar instanceof BottomNavigationView) {
+                menu = ((BottomNavigationView) navBar).getMenu();
+            } else {
                 return;
             }
-            updateMenuBadge(rail, snap);
-            ensureBottomPill(rail);
+            if (menu == null) {
+                return;
+            }
+            for (int i = 0; i < menu.size(); i++) {
+                MenuItem mi = menu.getItem(i);
+                if (mi == null) {
+                    continue;
+                }
+                int id = mi.getItemId();
+                if (id == 0) {
+                    continue;
+                }
+                BadgeSpec spec = computeBadgeSpec(mi.getOrder(), latestDlSnap, latestStatus);
+                if (!spec.visible) {
+                    removeNavBadge(navBar, id);
+                    continue;
+                }
+                BadgeDrawable badge = getOrCreateNavBadge(navBar, id);
+                if (badge == null) {
+                    continue;
+                }
+                badge.setVisible(true);
+                if (spec.showNumber) {
+                    badge.setNumber(spec.number);
+                } else {
+                    badge.clearNumber();
+                }
+                badge.setBackgroundColor(spec.bgColor);
+                badge.setBadgeTextColor(spec.textColor);
+            }
+        }
+
+        private static BadgeDrawable getOrCreateNavBadge(View navBar, int itemId) {
+            if (navBar instanceof NavigationRailView) {
+                return ((NavigationRailView) navBar).getOrCreateBadge(itemId);
+            }
+            if (navBar instanceof BottomNavigationView) {
+                return ((BottomNavigationView) navBar).getOrCreateBadge(itemId);
+            }
+            return null;
+        }
+
+        private static void removeNavBadge(View navBar, int itemId) {
+            if (navBar instanceof NavigationRailView) {
+                ((NavigationRailView) navBar).removeBadge(itemId);
+            } else if (navBar instanceof BottomNavigationView) {
+                ((BottomNavigationView) navBar).removeBadge(itemId);
+            }
+        }
+
+        private void updateDownloadPill() {
             if (pillView == null) {
                 return;
             }
-            int count = snap.badgeCount();
-            if (count <= 0) {
+            TabletWorkshopDownloadManager.ManagerSnapshot snap = latestDlSnap;
+            if (snap == null || snap.badgeCount() <= 0) {
                 pillView.setVisibility(View.GONE);
                 return;
             }
+            int count = snap.badgeCount();
             pillView.setVisibility(View.VISIBLE);
             boolean hasAttention = snap.attentionCount() > 0;
             boolean active = snap.anyActiveWork;
@@ -194,67 +518,72 @@ public final class TabletRailDownloadWidget {
             subView.setTextColor(textColor);
         }
 
-        private void updateMenuBadge(NavigationRailView rail, TabletWorkshopDownloadManager.ManagerSnapshot snap) {
-            Menu menu = rail.getMenu();
-            if (menu == null) {
+        private void updateLaunchFab() {
+            if (launchFab == null) {
                 return;
             }
-            int workshopMenuId = 0;
-            for (int i = 0; i < menu.size(); i++) {
-                MenuItem mi = menu.getItem(i);
-                if (mi != null && mi.getOrder() == 3) {
-                    workshopMenuId = mi.getItemId();
-                    break;
-                }
-            }
-            if (workshopMenuId == 0) {
-                return;
-            }
-            int count = snap.badgeCount();
-            if (count <= 0) {
-                rail.removeBadge(workshopMenuId);
-                return;
-            }
-            BadgeDrawable badge = rail.getOrCreateBadge(workshopMenuId);
-            if (badge != null) {
-                badge.setVisible(true);
-                badge.setNumber(count);
-                badge.setBackgroundColor(snap.attentionCount() > 0 ? ExtraSettingsUi.COLOR_ERROR : ExtraSettingsUi.COLOR_PRIMARY);
-                badge.setBadgeTextColor(snap.attentionCount() > 0 ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY);
-            }
+            boolean ready = latestStatus == null || latestStatus.gameReady;
+            int bgColor = ready ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_SURFACE_VARIANT;
+            int strokeColor = ready ? 0 : ExtraSettingsUi.COLOR_OUTLINE;
+            int strokePx = ready ? 0 : ExtraSettingsUi.dp(activity, 1);
+            int fgColor = ready ? ExtraSettingsUi.COLOR_ON_PRIMARY : ExtraSettingsUi.COLOR_MUTED;
+            launchFab.setBackground(TabletUiHelper.makeRoundedBg(
+                bgColor,
+                strokeColor,
+                strokePx,
+                ExtraSettingsUi.dp(activity, 14)
+            ));
+            launchIcon.setImageTintList(ColorStateList.valueOf(fgColor));
+            launchText.setTextColor(fgColor);
+            launchText.setText(TabletUiHelper.tr(
+                activity,
+                ready ? "启动" : "未导入",
+                ready ? "啟動" : "未匯入",
+                ready ? "Play" : "Setup"
+            ));
         }
 
-        private void ensureBottomPill(NavigationRailView rail) {
-            if (pillView != null && pillView.getParent() == rail) {
+        private void ensureFooter(NavigationRailView rail) {
+            if (footerContainer != null && footerContainer.getParent() == rail) {
                 return;
             }
-            View existing = rail.findViewWithTag(TAG_RAIL_WIDGET);
+            View existing = rail.findViewWithTag(TAG_RAIL_FOOTER);
             if (existing instanceof LinearLayout) {
-                pillView = (LinearLayout) existing;
-                spinner = pillView.findViewWithTag("ws_rail_spin");
-                labelView = pillView.findViewWithTag("ws_rail_lbl");
-                subView = pillView.findViewWithTag("ws_rail_sub");
+                footerContainer = (LinearLayout) existing;
+                pillView = footerContainer.findViewWithTag("ws_rail_pill");
+                spinner = footerContainer.findViewWithTag("ws_rail_spin");
+                labelView = footerContainer.findViewWithTag("ws_rail_lbl");
+                subView = footerContainer.findViewWithTag("ws_rail_sub");
+                launchFab = footerContainer.findViewWithTag("ws_rail_launch_fab");
+                launchIcon = footerContainer.findViewWithTag("ws_rail_launch_icon");
+                launchText = footerContainer.findViewWithTag("ws_rail_launch_text");
                 return;
             }
+
+            footerContainer = ExtraSettingsUi.vertical(activity);
+            footerContainer.setTag(TAG_RAIL_FOOTER);
+            footerContainer.setGravity(Gravity.CENTER_HORIZONTAL);
+
             pillView = ExtraSettingsUi.vertical(activity);
-            pillView.setTag(TAG_RAIL_WIDGET);
+            pillView.setTag("ws_rail_pill");
             pillView.setGravity(Gravity.CENTER_HORIZONTAL);
             pillView.setPadding(
                 ExtraSettingsUi.dp(activity, 6),
-                ExtraSettingsUi.dp(activity, 8),
+                ExtraSettingsUi.dp(activity, 7),
                 ExtraSettingsUi.dp(activity, 6),
-                ExtraSettingsUi.dp(activity, 8)
+                ExtraSettingsUi.dp(activity, 7)
             );
             pillView.setClickable(true);
             pillView.setFocusable(true);
+            ExtraSettingsUi.applyRipple(pillView);
             pillView.setOnClickListener(v -> activity.tabletOpenWorkshopDownloads());
 
             spinner = new ProgressBar(activity);
             spinner.setTag("ws_rail_spin");
             spinner.setIndeterminate(true);
-            int sPx = ExtraSettingsUi.dp(activity, 18);
+            int sPx = ExtraSettingsUi.dp(activity, 16);
             LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(sPx, sPx);
-            spLp.bottomMargin = ExtraSettingsUi.dp(activity, 3);
+            spLp.bottomMargin = ExtraSettingsUi.dp(activity, 2);
             pillView.addView(spinner, spLp);
 
             labelView = ExtraSettingsUi.text(activity, "", 11.5f, ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER, Typeface.BOLD);
@@ -270,14 +599,47 @@ public final class TabletRailDownloadWidget {
             pillView.addView(subView);
 
             pillView.setVisibility(View.GONE);
+            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
+                ExtraSettingsUi.dp(activity, 78),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            pillLp.bottomMargin = ExtraSettingsUi.dp(activity, 6);
+            footerContainer.addView(pillView, pillLp);
 
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ExtraSettingsUi.dp(activity, 74),
+            launchFab = ExtraSettingsUi.horizontal(activity);
+            launchFab.setTag("ws_rail_launch_fab");
+            launchFab.setGravity(Gravity.CENTER);
+            launchFab.setClickable(true);
+            launchFab.setFocusable(true);
+            ExtraSettingsUi.applyRipple(launchFab);
+            launchFab.setOnClickListener(v -> activity.launchGame());
+
+            launchIcon = new ImageView(activity);
+            launchIcon.setTag("ws_rail_launch_icon");
+            launchIcon.setImageResource(R.drawable.ic_ms_play_arrow_24);
+            int iconPx = ExtraSettingsUi.dp(activity, 17);
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(iconPx, iconPx);
+            icLp.setMarginEnd(ExtraSettingsUi.dp(activity, 3));
+            launchFab.addView(launchIcon, icLp);
+
+            launchText = ExtraSettingsUi.text(activity, "启动", 12.5f, ExtraSettingsUi.COLOR_ON_PRIMARY, Typeface.BOLD);
+            launchText.setTag("ws_rail_launch_text");
+            launchText.setSingleLine(true);
+            launchFab.addView(launchText);
+
+            LinearLayout.LayoutParams fabLp = new LinearLayout.LayoutParams(
+                ExtraSettingsUi.dp(activity, 78),
+                ExtraSettingsUi.dp(activity, 40)
+            );
+            footerContainer.addView(launchFab, fabLp);
+
+            FrameLayout.LayoutParams footerLp = new FrameLayout.LayoutParams(
+                ExtraSettingsUi.dp(activity, 82),
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
             );
-            lp.bottomMargin = ExtraSettingsUi.dp(activity, 10);
-            rail.addView(pillView, lp);
+            footerLp.bottomMargin = ExtraSettingsUi.dp(activity, 8);
+            rail.addView(footerContainer, footerLp);
         }
     }
 }

@@ -30,6 +30,7 @@ public final class TabletUpdateDialog {
             return;
         }
         final String latest = latestVersion == null ? "" : latestVersion;
+        TabletRailDownloadWidget.markCachedHdUpdate(activity, latest);
         String current = currentVersion(activity);
         String prefix = TabletUiHelper.tr(
             activity,

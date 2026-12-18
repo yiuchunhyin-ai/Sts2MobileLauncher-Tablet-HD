@@ -304,6 +304,36 @@ public final class WorkshopDownloadTestHelper {
         if (TabletWorkshopDownloadsPage.filterLibraryEntries(lib, "30002").size() != 1) throw new AssertionError("lib id");
         if (TabletWorkshopDownloadsPage.filterLibraryEntries(lib, "relic").size() != 1) throw new AssertionError("lib title");
         if (TabletWorkshopDownloadsPage.filterLibraryEntries(lib, "font_cn").size() != 1) throw new AssertionError("lib modId");
+
+        // 6-item NavigationRail / BottomNav badge spec tests
+        TabletRailDownloadWidget.RailStatusSnapshot alertStatus = new TabletRailDownloadWidget.RailStatusSnapshot(
+            false, false, 7, true, true
+        );
+        TabletWorkshopDownloadManager.ManagerSnapshot dlSnap = new TabletWorkshopDownloadManager.ManagerSnapshot(
+            snaps, 1, 1, 1, 1, 1, 1, 0L, 40, 3
+        );
+        TabletRailDownloadWidget.BadgeSpec b1 = TabletRailDownloadWidget.computeBadgeSpec(1, dlSnap, alertStatus);
+        if (!b1.visible || b1.showNumber) throw new AssertionError("order 1 game unready dot");
+        TabletRailDownloadWidget.BadgeSpec b2 = TabletRailDownloadWidget.computeBadgeSpec(2, dlSnap, alertStatus);
+        if (!b2.visible || !b2.showNumber || b2.number != 7) throw new AssertionError("order 2 enabled mods count");
+        TabletRailDownloadWidget.BadgeSpec b3 = TabletRailDownloadWidget.computeBadgeSpec(3, dlSnap, alertStatus);
+        if (!b3.visible || !b3.showNumber || b3.number != 4) throw new AssertionError("order 3 workshop count");
+        TabletRailDownloadWidget.BadgeSpec b4 = TabletRailDownloadWidget.computeBadgeSpec(4, dlSnap, alertStatus);
+        if (!b4.visible || b4.showNumber) throw new AssertionError("order 4 payload missing dot");
+        TabletRailDownloadWidget.BadgeSpec b5 = TabletRailDownloadWidget.computeBadgeSpec(5, dlSnap, alertStatus);
+        if (!b5.visible || b5.showNumber) throw new AssertionError("order 5 pending crash dot");
+        TabletRailDownloadWidget.BadgeSpec b6 = TabletRailDownloadWidget.computeBadgeSpec(6, dlSnap, alertStatus);
+        if (!b6.visible || b6.showNumber) throw new AssertionError("order 6 update dot");
+
+        TabletRailDownloadWidget.RailStatusSnapshot cleanStatus = new TabletRailDownloadWidget.RailStatusSnapshot(
+            true, true, 0, false, false
+        );
+        if (TabletRailDownloadWidget.computeBadgeSpec(1, null, cleanStatus).visible) throw new AssertionError("clean 1");
+        if (TabletRailDownloadWidget.computeBadgeSpec(2, null, cleanStatus).visible) throw new AssertionError("clean 2");
+        if (TabletRailDownloadWidget.computeBadgeSpec(3, null, cleanStatus).visible) throw new AssertionError("clean 3");
+        if (TabletRailDownloadWidget.computeBadgeSpec(4, null, cleanStatus).visible) throw new AssertionError("clean 4");
+        if (TabletRailDownloadWidget.computeBadgeSpec(5, null, cleanStatus).visible) throw new AssertionError("clean 5");
+        if (TabletRailDownloadWidget.computeBadgeSpec(6, null, cleanStatus).visible) throw new AssertionError("clean 6");
     }
 }
 """,
@@ -484,6 +514,8 @@ subprocess.check_call([
     os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopLibrary.java'),
     os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopPreferences.java'),
     os.path.join(stubs_dir, 'com/godot/game/StartupHealthTracker.java'),
+    os.path.join(stubs_dir, 'com/godot/game/PayloadManager.java'),
+    os.path.join(stubs_dir, 'com/godot/game/LaunchProfileManager.java'),
     os.path.join(stubs_dir, 'com/godot/game/RuntimeLogFiles.java'),
     os.path.join(stubs_dir, 'com/godot/game/LocalSaveSnapshotManager.java'),
     os.path.join(stubs_dir, 'com/godot/game/WorkshopImageViewerActivity.java'),
@@ -493,6 +525,7 @@ subprocess.check_call([
     os.path.join(stubs_dir, 'androidx/recyclerview/widget/GridLayoutManager.java'),
     os.path.join(stubs_dir, 'androidx/recyclerview/widget/LinearLayoutManager.java'),
     os.path.join(stubs_dir, 'com/google/android/material/badge/BadgeDrawable.java'),
+    os.path.join(stubs_dir, 'com/google/android/material/bottomnavigation/BottomNavigationView.java'),
     os.path.join(stubs_dir, 'com/google/android/material/bottomsheet/BottomSheetBehavior.java'),
     os.path.join(stubs_dir, 'com/google/android/material/bottomsheet/BottomSheetDialog.java'),
     os.path.join(stubs_dir, 'com/google/android/material/button/MaterialButton.java'),
@@ -503,6 +536,7 @@ subprocess.check_call([
     os.path.join(stubs_dir, 'com/google/android/material/R.java'),
     os.path.join(src_dir, 'com/godot/game/GridSpacingItemDecoration.java'),
     os.path.join(src_dir, 'com/godot/game/TabletUiHelper.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletUpdateCheckerHelper.java'),
     os.path.join(src_dir, 'com/godot/game/WorkshopCommentModels.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadManager.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadService.java'),

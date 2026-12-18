@@ -61,6 +61,7 @@ public final class ExtraSettingsRepository {
     public JSONObject loadSettingsJson() { return new JSONObject(); }
     public List<ModEntry> listInstalledModManifests() { return Collections.emptyList(); }
     public List<ModEntry> listInstalledModManifestsUnder(File root) { return Collections.emptyList(); }
+    public boolean isModLoadingEnabled(JSONObject settings) { return false; }
     public boolean isModDisabled(JSONObject settings, ModEntry entry) { return false; }
     public boolean isModDisabled(JSONObject settings, String modId) { return false; }
     public void setModsEnabled(List<ModEntry> modEntries, boolean enabled) {}

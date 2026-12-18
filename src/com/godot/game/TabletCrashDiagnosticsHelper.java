@@ -132,6 +132,7 @@ public final class TabletCrashDiagnosticsHelper {
             launchWarningChecked = true;
             String warning = StartupHealthTracker.consumePendingLaunchWarning(context);
             if (!TextUtils.isEmpty(warning)) {
+                TabletRailDownloadWidget.notifyLocalStateChanged();
                 maybeOfferRollback(context, actions, warning);
             }
         }
