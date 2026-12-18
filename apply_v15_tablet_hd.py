@@ -3753,7 +3753,7 @@ def patch_workshop_nav():
   xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:icon="@drawable/ic_controller_24" android:id="@id/nav_game" android:orderInCategory="1" android:title="@string/tab_game" />
     <item android:icon="@drawable/ic_extension_24" android:id="@id/nav_mods" android:orderInCategory="2" android:title="@string/tab_mods" />
-    <item android:icon="@drawable/ic_ms_grid_view_24" android:id="@+id/nav_workshop" android:orderInCategory="3" android:title="@string/tab_workshop" />
+    <item android:icon="@drawable/ic_steam_24" android:id="@+id/nav_workshop" android:orderInCategory="3" android:title="@string/tab_workshop" />
     <item android:icon="@drawable/ic_layers_24" android:id="@id/nav_versions" android:orderInCategory="4" android:title="@string/tab_versions" />
     <item android:icon="@drawable/ic_settings_24" android:id="@id/nav_settings" android:orderInCategory="5" android:title="@string/tab_settings" />
     <item android:icon="@drawable/ic_info_24" android:id="@id/nav_about" android:orderInCategory="6" android:title="@string/tab_about" />
@@ -3830,6 +3830,33 @@ def patch_workshop_nav():
     c = replace_once(c, old_listener, new_listener, 'GameSettingsActivity workshop nav listener')
     with open(p, 'w', encoding='utf-8') as f:
         f.write(c)
+
+    # 模组页移除「创意工坊」chip，统一从导航栏「工坊」进入
+    p_mods = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'ModsPage.smali')
+    with open(p_mods, 'r', encoding='utf-8') as f:
+        cm = f.read()
+    old_chip = """    .line 331
+    sget v3, Lcom/godot/game/R$string;->workshop_open:I
+
+    sget v8, Lcom/godot/game/R$drawable;->ic_steam_24:I
+
+    new-instance v9, Lcom/godot/game/ModsPage$$ExternalSyntheticLambda36;
+
+    invoke-direct {v9, p0}, Lcom/godot/game/ModsPage$$ExternalSyntheticLambda36;-><init>(Lcom/godot/game/ModsPage;)V
+
+    invoke-direct {p0, v3, v8, v9}, Lcom/godot/game/ModsPage;->actionChip(IILjava/util/function/Consumer;)Lcom/google/android/material/button/MaterialButton;
+
+    move-result-object v3
+
+    invoke-virtual {v7, v3}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    .line 332
+    invoke-direct {p0, v7}, Lcom/godot/game/ModsPage;->addChipGap(Landroid/widget/LinearLayout;)V
+
+"""
+    cm = replace_once(cm, old_chip, '', 'ModsPage remove workshop chip')
+    with open(p_mods, 'w', encoding='utf-8') as f:
+        f.write(cm)
 
     pbn = os.path.join(TARGET_BASE, 'smali', 'com', 'google', 'android', 'material', 'bottomnavigation', 'BottomNavigationView.smali')
     with open(pbn, 'r', encoding='utf-8') as f:
