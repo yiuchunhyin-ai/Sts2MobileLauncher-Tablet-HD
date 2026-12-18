@@ -50,8 +50,13 @@ public final class TabletCrashDiagnosticsHelper {
         if (context == null || actions == null || content == null) {
             return;
         }
-        MaterialCardView card = ExtraSettingsUi.clickableCard(context);
+        MaterialCardView card = ExtraSettingsUi.card(context);
         card.setRadius(ExtraSettingsUi.dp(context, 14));
+        card.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
+        card.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
+        card.setStrokeColor(ExtraSettingsUi.COLOR_OUTLINE);
+        card.setClickable(true);
+        card.setFocusable(true);
         LinearLayout inner = ExtraSettingsUi.cardContent(context, card);
         LinearLayout row = ExtraSettingsUi.horizontal(context);
         row.setGravity(Gravity.CENTER_VERTICAL);

@@ -342,8 +342,13 @@ public final class TabletQuickKeysBarController {
         if (divider != null) {
             ExtraSettingsUi.addSmallSpacing(container, divider);
         }
-        com.google.android.material.card.MaterialCardView rowCard = ExtraSettingsUi.clickableCard(context);
-        rowCard.setRadius(ExtraSettingsUi.dp(context, 12));
+        com.google.android.material.card.MaterialCardView rowCard = ExtraSettingsUi.card(context);
+        rowCard.setRadius(ExtraSettingsUi.dp(context, 14));
+        rowCard.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
+        rowCard.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
+        rowCard.setStrokeColor(ExtraSettingsUi.COLOR_OUTLINE);
+        rowCard.setClickable(true);
+        rowCard.setFocusable(true);
         LinearLayout inner = ExtraSettingsUi.cardContent(context, rowCard);
 
         LinearLayout row = ExtraSettingsUi.horizontal(context);
