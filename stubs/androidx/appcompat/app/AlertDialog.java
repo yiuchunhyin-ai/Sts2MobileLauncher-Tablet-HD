@@ -23,6 +23,8 @@ public class AlertDialog extends Dialog implements DialogInterface {
         public Builder setNegativeButton(int textId, OnClickListener listener) { return this; }
         public Builder setNeutralButton(CharSequence text, OnClickListener listener) { return this; }
         public Builder setNeutralButton(int textId, OnClickListener listener) { return this; }
+        public Builder setItems(CharSequence[] items, OnClickListener listener) { return this; }
+        public Builder setItems(int itemsId, OnClickListener listener) { return this; }
         public AlertDialog create() { return null; }
         public AlertDialog show() { return null; }
     }

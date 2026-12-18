@@ -3745,6 +3745,73 @@ def patch_v105_features():
     print("Update download and settings search patched.")
 
 
+def patch_llm_log_analysis():
+    """日志助手：配置弹窗增加“获取模型列表”；HTTP 错误带出响应正文。"""
+    p_activity = os.path.join(TARGET_BASE, 'smali_classes12', 'com', 'godot', 'game', 'loganalysis', 'LogAnalysisActivity.smali')
+    with open(p_activity, 'r', encoding='utf-8') as f:
+        ca = f.read()
+    if 'TabletLlmModelFetcher' not in ca:
+        old_model = """    .line 277
+    .local v15, "model":Lcom/google/android/material/textfield/TextInputEditText;
+    sget v0, Lcom/godot/game/R$string;->log_analysis_effort:I"""
+        new_model = """    .line 277
+    .local v15, "model":Lcom/google/android/material/textfield/TextInputEditText;
+    invoke-static {v9, v10, v13, v14, v15}, Lcom/godot/game/TabletLlmModelFetcher;->attach(Landroid/app/Activity;Landroid/widget/LinearLayout;Lcom/google/android/material/textfield/TextInputEditText;Lcom/google/android/material/textfield/TextInputEditText;Lcom/google/android/material/textfield/TextInputEditText;)V
+
+    sget v0, Lcom/godot/game/R$string;->log_analysis_effort:I"""
+        ca = replace_once(ca, old_model, new_model, 'LogAnalysisActivity model fetch button')
+        with open(p_activity, 'w', encoding='utf-8') as f:
+            f.write(ca)
+
+    p_client = os.path.join(TARGET_BASE, 'smali_classes14', 'com', 'godot', 'game', 'llm', 'OpenAiClient.smali')
+    with open(p_client, 'r', encoding='utf-8') as f:
+        cc = f.read()
+    if 'TabletLlmErrorHelper' not in cc:
+        old_error = r"""    :cond_7
+    new-instance v2, Lcom/godot/game/llm/OpenAiClient$ReplyException;
+
+    new-instance v5, Ljava/lang/StringBuilder;
+
+    invoke-direct {v5}, Ljava/lang/StringBuilder;-><init>()V
+
+    const-string v6, "\u670d\u52a1\u8fd4\u56de HTTP "
+
+    invoke-virtual {v5, v6}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    move-result-object v5
+
+    invoke-virtual {v4}, Lokhttp3/Response;->code()I
+
+    move-result v6
+
+    invoke-virtual {v5, v6}, Ljava/lang/StringBuilder;->append(I)Ljava/lang/StringBuilder;
+
+    move-result-object v5
+
+    const-string v6, "\uff1b\u8bf7\u68c0\u67e5\u5730\u5740\u3001\u5bc6\u94a5\u3001\u6a21\u578b\u548c\u5de5\u5177\u652f\u6301"
+
+    invoke-virtual {v5, v6}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+
+    move-result-object v5
+
+    invoke-virtual {v5}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+
+    move-result-object v5
+
+    invoke-direct {v2, v5}, Lcom/godot/game/llm/OpenAiClient$ReplyException;-><init>(Ljava/lang/String;)V"""
+        new_error = """    :cond_7
+    new-instance v2, Lcom/godot/game/llm/OpenAiClient$ReplyException;
+
+    invoke-static {v4}, Lcom/godot/game/TabletLlmErrorHelper;->httpError(Lokhttp3/Response;)Ljava/lang/String;
+
+    move-result-object v5
+
+    invoke-direct {v2, v5}, Lcom/godot/game/llm/OpenAiClient$ReplyException;-><init>(Ljava/lang/String;)V"""
+        cc = replace_once(cc, old_error, new_error, 'OpenAiClient error body')
+        with open(p_client, 'w', encoding='utf-8') as f:
+            f.write(cc)
+
+
 def patch_workshop_nav():
     print("\n=== 11g. Workshop nav entry (rail + bottom nav) ===")
     menu_path = os.path.join(TARGET_BASE, 'res', 'menu', 'menu_extra_settings_nav.xml')
@@ -4365,6 +4432,7 @@ def main():
     patch_nav_rail_inset()
     patch_v105_features()
     patch_workshop_nav()
+    patch_llm_log_analysis()
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 
