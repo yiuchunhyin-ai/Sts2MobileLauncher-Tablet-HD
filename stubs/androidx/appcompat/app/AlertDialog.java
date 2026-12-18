@@ -25,6 +25,8 @@ public class AlertDialog extends Dialog implements DialogInterface {
         public Builder setNeutralButton(int textId, OnClickListener listener) { return this; }
         public Builder setItems(CharSequence[] items, OnClickListener listener) { return this; }
         public Builder setItems(int itemsId, OnClickListener listener) { return this; }
+        public Builder setSingleChoiceItems(CharSequence[] items, int checkedItem, OnClickListener listener) { return this; }
+        public Builder setOnDismissListener(OnDismissListener listener) { return this; }
         public AlertDialog create() { return null; }
         public AlertDialog show() { return null; }
     }

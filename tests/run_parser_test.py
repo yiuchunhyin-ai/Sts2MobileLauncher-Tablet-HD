@@ -25,7 +25,29 @@ write(
 )
 write(
     'android/text/TextUtils.java',
-    'package android.text; public class TextUtils { public enum TruncateAt { START, MIDDLE, END, MARQUEE } public static boolean isEmpty(CharSequence s) { return s == null || s.length() == 0; } }',
+    """package android.text;
+public class TextUtils {
+    public enum TruncateAt { START, MIDDLE, END, MARQUEE }
+    public static boolean isEmpty(CharSequence s) { return s == null || s.length() == 0; }
+    public static boolean equals(CharSequence a, CharSequence b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return a.toString().equals(b.toString());
+    }
+    public static String join(CharSequence delimiter, Iterable<?> tokens) {
+        if (tokens == null) return "";
+        StringBuilder sb = new StringBuilder();
+        String d = delimiter != null ? delimiter.toString() : "";
+        boolean first = true;
+        for (Object t : tokens) {
+            if (!first) sb.append(d);
+            sb.append(String.valueOf(t));
+            first = false;
+        }
+        return sb.toString();
+    }
+}
+""",
 )
 write(
     'android/util/Base64.java',
@@ -156,7 +178,18 @@ public class JSONObject {
     }
     public JSONObject put(String k, Object v) { map.put(k, v); return this; }
     public JSONObject put(String k, int v) { map.put(k, v); return this; }
+    public JSONObject put(String k, boolean v) { map.put(k, v); return this; }
     public int optInt(String k, int d) { Object o = map.get(k); try { return o != null ? Integer.parseInt(o.toString()) : d; } catch (Exception e) { return d; } }
+    public boolean optBoolean(String k, boolean d) {
+        Object o = map.get(k);
+        if (o instanceof Boolean) return (Boolean) o;
+        if (o != null) {
+            String s = o.toString().trim().toLowerCase(Locale.ROOT);
+            if ("true".equals(s)) return true;
+            if ("false".equals(s)) return false;
+        }
+        return d;
+    }
     public String optString(String k, String d) { Object o = map.get(k); return o != null ? o.toString() : d; }
     public JSONArray optJSONArray(String k) { Object o = map.get(k); return o instanceof JSONArray ? (JSONArray) o : null; }
     public String toString() {
@@ -175,6 +208,106 @@ public class JSONObject {
 """,
 )
 
+write(
+    'WorkshopDownloadTestHelper.java',
+    """package com.godot.game;
+
+import java.util.Arrays;
+import java.util.List;
+
+public final class WorkshopDownloadTestHelper {
+    private static TabletWorkshopDownloadManager.TaskSnapshot snap(
+        String id,
+        String title,
+        TabletWorkshopDownloadManager.TaskState state
+    ) {
+        return new TabletWorkshopDownloadManager.TaskSnapshot(
+            id,
+            title,
+            "Author",
+            "",
+            "public",
+            "steamcmd",
+            false,
+            state,
+            50,
+            false,
+            512L,
+            1024L,
+            1024L,
+            10L,
+            "",
+            "",
+            "",
+            "",
+            0,
+            1000L,
+            state == TabletWorkshopDownloadManager.TaskState.NEEDS_CONFLICT_ACTION ? 1 : 0
+        );
+    }
+
+    public static void runAll() {
+        if (TabletWorkshopDownloadManager.clampConcurrent(0) != 1) throw new AssertionError("clamp min");
+        if (TabletWorkshopDownloadManager.clampConcurrent(3) != 3) throw new AssertionError("clamp mid");
+        if (TabletWorkshopDownloadManager.clampConcurrent(99) != 5) throw new AssertionError("clamp max");
+        if (!"".equals(TabletWorkshopDownloadManager.sanitizeBranch(null))) throw new AssertionError("sanitize null");
+        if (!"beta".equals(TabletWorkshopDownloadManager.sanitizeBranch(" beta "))) throw new AssertionError("sanitize trim");
+
+        if (!"0 B".equals(TabletWorkshopDownloadManager.formatBytes(0L))) throw new AssertionError("bytes 0");
+        if (!"512 B".equals(TabletWorkshopDownloadManager.formatBytes(512L))) throw new AssertionError("bytes 512");
+        if (!"1.5 KB".equals(TabletWorkshopDownloadManager.formatBytes(1536L))) throw new AssertionError("bytes KB");
+        if (!"1.5 MB".equals(TabletWorkshopDownloadManager.formatBytes(1572864L))) throw new AssertionError("bytes MB");
+        if (!"2.00 GB".equals(TabletWorkshopDownloadManager.formatBytes(2147483648L))) throw new AssertionError("bytes GB");
+
+        if (!"".equals(TabletWorkshopDownloadManager.formatSpeed(0L))) throw new AssertionError("speed 0");
+        if (!"2.0 MB/s".equals(TabletWorkshopDownloadManager.formatSpeed(2097152L))) throw new AssertionError("speed MB/s");
+
+        if (!"".equals(TabletWorkshopDownloadManager.formatEta(-1L))) throw new AssertionError("eta neg");
+        if (!"45s".equals(TabletWorkshopDownloadManager.formatEta(45L))) throw new AssertionError("eta sec");
+        if (!"2m5s".equals(TabletWorkshopDownloadManager.formatEta(125L))) throw new AssertionError("eta min");
+        if (!"1h1m".equals(TabletWorkshopDownloadManager.formatEta(3660L))) throw new AssertionError("eta hour");
+
+        if (!TabletWorkshopDownloadManager.TaskState.RESOLVING_BRANCH.isRunning()) throw new AssertionError("resolving running");
+        if (!TabletWorkshopDownloadManager.TaskState.RESOLVING_BRANCH.isActiveInQueue()) throw new AssertionError("resolving active");
+
+        List<TabletWorkshopDownloadManager.TaskSnapshot> snaps = Arrays.asList(
+            snap("101", "Mod A", TabletWorkshopDownloadManager.TaskState.DOWNLOADING),
+            snap("102", "Mod B", TabletWorkshopDownloadManager.TaskState.QUEUED),
+            snap("103", "Mod C", TabletWorkshopDownloadManager.TaskState.PAUSED),
+            snap("104", "Mod D", TabletWorkshopDownloadManager.TaskState.FAILED),
+            snap("105", "Mod E", TabletWorkshopDownloadManager.TaskState.NEEDS_CONFLICT_ACTION),
+            snap("106", "Mod F", TabletWorkshopDownloadManager.TaskState.COMPLETED)
+        );
+        if (TabletWorkshopDownloadsPage.filterTasks(snaps, TabletWorkshopDownloadsPage.FILTER_QUEUE).size() != 6) {
+            throw new AssertionError("FILTER_QUEUE size");
+        }
+        List<TabletWorkshopDownloadManager.TaskSnapshot> attention = TabletWorkshopDownloadsPage.filterTasks(
+            snaps,
+            TabletWorkshopDownloadsPage.FILTER_ATTENTION
+        );
+        if (attention.size() != 3) {
+            throw new AssertionError("FILTER_ATTENTION expected 3 got " + attention.size());
+        }
+
+        SteamWorkshopLibrary.Entry e1 = new SteamWorkshopLibrary.Entry();
+        e1.publishedFileId = "30001";
+        e1.title = "Spire Relic Pack";
+        e1.importedModIds = Arrays.asList("spire_relics");
+
+        SteamWorkshopLibrary.Entry e2 = new SteamWorkshopLibrary.Entry();
+        e2.publishedFileId = "30002";
+        e2.title = "Chinese Font Fix";
+        e2.importedModIds = Arrays.asList("font_cn");
+
+        List<SteamWorkshopLibrary.Entry> lib = Arrays.asList(e1, e2);
+        if (TabletWorkshopDownloadsPage.filterLibraryEntries(lib, "").size() != 2) throw new AssertionError("lib all");
+        if (TabletWorkshopDownloadsPage.filterLibraryEntries(lib, "30002").size() != 1) throw new AssertionError("lib id");
+        if (TabletWorkshopDownloadsPage.filterLibraryEntries(lib, "relic").size() != 1) throw new AssertionError("lib title");
+        if (TabletWorkshopDownloadsPage.filterLibraryEntries(lib, "font_cn").size() != 1) throw new AssertionError("lib modId");
+    }
+}
+""",
+)
 write(
     'TestRunner.java',
     """import com.godot.game.ExtraSettingsRepository;
@@ -299,7 +432,9 @@ public class TestRunner {
         List<String> pruned = TabletSnapshotHelper.selectPruneFileIds(snaps, 1, pinned);
         assertTrue(pruned.size() == 1 && "snap_2.zip".equals(pruned.get(0)), "Unexpected prune targets: " + pruned);
 
-        System.out.println("ALL_BATCH1_AND_BATCH2_TESTS_OK: desc_len=" + desc.length() + ", col=" + colItems.size() + ", bisect_steps=" + steps + ", pruned=" + pruned);
+        com.godot.game.WorkshopDownloadTestHelper.runAll();
+
+        System.out.println("ALL_BATCH1_AND_BATCH2_AND_WORKSHOP_DL_TESTS_OK: desc_len=" + desc.length() + ", col=" + colItems.size() + ", bisect_steps=" + steps + ", pruned=" + pruned);
     }
 
     private static void assertTrue(boolean cond, String msg) {
@@ -334,13 +469,20 @@ subprocess.check_call([
     os.path.join(stubs_dir, 'okhttp3/ResponseBody.java'),
     os.path.join(stubs_dir, 'androidx/appcompat/app/AlertDialog.java'),
     os.path.join(stubs_dir, 'com/google/android/material/dialog/MaterialAlertDialogBuilder.java'),
+    os.path.join(stubs_dir, 'kotlin/Unit.java'),
+    os.path.join(stubs_dir, 'kotlin/jvm/functions/Function1.java'),
     os.path.join(stubs_dir, 'com/godot/game/ExtraSettingsActions.java'),
     os.path.join(stubs_dir, 'com/godot/game/ExtraSettingsRepository.java'),
     os.path.join(stubs_dir, 'com/godot/game/ExtraSettingsUi.java'),
+    os.path.join(stubs_dir, 'com/godot/game/GameSettingsActivity.java'),
     os.path.join(stubs_dir, 'com/godot/game/MaterialSymbols.java'),
     os.path.join(stubs_dir, 'com/godot/game/ModsPage.java'),
     os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopActivity.java'),
     os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopCatalog.java'),
+    os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopDownloadCleaner.java'),
+    os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopDownloader.java'),
+    os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopLibrary.java'),
+    os.path.join(stubs_dir, 'com/godot/game/SteamWorkshopPreferences.java'),
     os.path.join(stubs_dir, 'com/godot/game/StartupHealthTracker.java'),
     os.path.join(stubs_dir, 'com/godot/game/RuntimeLogFiles.java'),
     os.path.join(stubs_dir, 'com/godot/game/LocalSaveSnapshotManager.java'),
@@ -350,18 +492,30 @@ subprocess.check_call([
     os.path.join(stubs_dir, 'androidx/recyclerview/widget/RecyclerView.java'),
     os.path.join(stubs_dir, 'androidx/recyclerview/widget/GridLayoutManager.java'),
     os.path.join(stubs_dir, 'androidx/recyclerview/widget/LinearLayoutManager.java'),
+    os.path.join(stubs_dir, 'com/google/android/material/badge/BadgeDrawable.java'),
     os.path.join(stubs_dir, 'com/google/android/material/bottomsheet/BottomSheetBehavior.java'),
     os.path.join(stubs_dir, 'com/google/android/material/bottomsheet/BottomSheetDialog.java'),
+    os.path.join(stubs_dir, 'com/google/android/material/button/MaterialButton.java'),
     os.path.join(stubs_dir, 'com/google/android/material/card/MaterialCardView.java'),
+    os.path.join(stubs_dir, 'com/google/android/material/navigationrail/NavigationRailView.java'),
+    os.path.join(stubs_dir, 'com/google/android/material/textfield/TextInputEditText.java'),
     os.path.join(stubs_dir, 'androidx/cardview/widget/CardView.java'),
     os.path.join(stubs_dir, 'com/google/android/material/R.java'),
+    os.path.join(src_dir, 'com/godot/game/GridSpacingItemDecoration.java'),
     os.path.join(src_dir, 'com/godot/game/TabletUiHelper.java'),
     os.path.join(src_dir, 'com/godot/game/WorkshopCommentModels.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadManager.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadService.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadsPage.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopCollectionHelper.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletWorkshopDetailLayout.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletWorkshopRotationHelper.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletRailDownloadWidget.java'),
     os.path.join(src_dir, 'com/godot/game/TabletModAssistantHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletCrashDiagnosticsHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletImageGalleryHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletSnapshotHelper.java'),
+    os.path.join(scratch, 'WorkshopDownloadTestHelper.java'),
     os.path.join(scratch, 'TestRunner.java'),
 ])
 subprocess.check_call(['java', '-cp', f'{out_dir};{android_jar}', 'TestRunner'])

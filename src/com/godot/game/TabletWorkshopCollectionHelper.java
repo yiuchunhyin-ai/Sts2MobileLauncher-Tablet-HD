@@ -507,17 +507,21 @@ public final class TabletWorkshopCollectionHelper {
             .setPositiveButton(TabletUiHelper.tr(activity, "批量加入队列", "批次加入佇列", "Download Selected"), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    int queued = 0;
+                    List<CollectionItem> selected = new ArrayList<>();
                     for (int i = 0; i < items.size(); i++) {
                         if (checked[i]) {
-                            activity.tabletEnqueueDownloadById(items.get(i).publishedFileId);
-                            queued++;
+                            selected.add(items.get(i));
                         }
+                    }
+                    int queued = TabletWorkshopDownloadManager.getInstance(activity)
+                        .enqueueCollectionBatch(selected, activity.tabletResolvePreferredBranch());
+                    if (queued > 0) {
+                        TabletWorkshopDownloadsPage.maybeRequestNotificationPermission(activity);
                     }
                     activity.tabletShowToast(TabletUiHelper.tr(
                         activity,
-                        "已将 " + queued + " 个 MOD 加入下载队列",
-                        "已將 " + queued + " 個 MOD 加入下載佇列",
+                        "已将 " + queued + " 个 MOD 加入后台下载队列",
+                        "已將 " + queued + " 個 MOD 加入背景下載佇列",
                         "Queued " + queued + " Workshop items"
                     ));
                 }
@@ -679,6 +683,7 @@ public final class TabletWorkshopCollectionHelper {
         if (savedInstanceState == null) {
             selectedTag = "";
             activity.tabletRequestFirstPage("", false);
+            handleOpenDownloadsIntent(activity, activity.getIntent());
             return;
         }
         String savedTag = savedInstanceState.getString(STATE_TAG, "");
@@ -699,6 +704,23 @@ public final class TabletWorkshopCollectionHelper {
                 public void run() {
                     if (!activity.destroyed) {
                         activity.tabletOpenItemById(detailId);
+                    }
+                }
+            });
+        }
+    }
+
+    public static void handleOpenDownloadsIntent(final SteamWorkshopActivity activity, android.content.Intent intent) {
+        if (activity == null || intent == null) {
+            return;
+        }
+        if (intent.getBooleanExtra(TabletWorkshopDownloadService.EXTRA_OPEN_DOWNLOADS, false)) {
+            intent.removeExtra(TabletWorkshopDownloadService.EXTRA_OPEN_DOWNLOADS);
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!activity.destroyed) {
+                        activity.tabletShowDownloads();
                     }
                 }
             });

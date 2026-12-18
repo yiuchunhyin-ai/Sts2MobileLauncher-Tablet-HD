@@ -41,14 +41,21 @@ public final class ExtraSettingsUi {
     public static LinearLayout cardContent(Context context, MaterialCardView card) { return null; }
     public static void addCardSpacing(LinearLayout parent, View child) {}
     public static void addSmallSpacing(LinearLayout parent, View child) {}
+    public static void applyRipple(View view) {}
     public static View divider(Context context) { return null; }
     public static TextView title(Context context, int stringRes) { return null; }
+    public static TextView sectionTitle(Context context, int stringRes) { return null; }
     public static TextView sectionTitle(Context context, String value) { return null; }
+    public static TextView body(Context context, int stringRes) { return null; }
     public static TextView body(Context context, String value) { return null; }
     public static TextView caption(Context context, String value) { return null; }
     public static TextView text(Context context, String value, float sp, int color, int style) { return null; }
     public static ImageView icon(Context context, int iconRes, int tint, int sizeDp) { return null; }
     public static MaterialButton iconButton(Context context, int iconRes) { return null; }
+    public static MaterialButton filledButton(Context context, int textRes, int iconRes) { return null; }
+    public static MaterialButton outlineButton(Context context, int textRes, int iconRes) { return null; }
+    public static MaterialButton tonalButton(Context context, int textRes, int iconRes) { return null; }
+    public static MaterialButton textButton(Context context, String label, int iconRes) { return null; }
     public static View iconCircle(Context context, int iconRes, int circleColor, int iconTint) { return null; }
     public static LinearLayout iconTitleRow(Context context, int iconRes, int titleRes, int subtitleRes, View trailing) { return null; }
 }

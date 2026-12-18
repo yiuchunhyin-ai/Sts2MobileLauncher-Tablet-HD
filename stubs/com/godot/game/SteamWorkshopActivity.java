@@ -3,10 +3,13 @@ package com.godot.game;
 import android.app.Activity;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import java.util.Collections;
+import java.util.List;
 
 public class SteamWorkshopActivity extends Activity {
     public static final class WorkshopImageLoader {
         void load(String url, ImageView target) {}
+        void clear(ImageView target) {}
     }
 
     public SteamWorkshopCatalog catalog;
@@ -18,9 +21,11 @@ public class SteamWorkshopActivity extends Activity {
     public SteamWorkshopCatalog.Detail lastDetailResult;
     public volatile int detailGeneration;
     public volatile boolean destroyed;
+    public volatile boolean libraryReady;
     public androidx.recyclerview.widget.RecyclerView searchList;
     public com.google.android.material.textfield.TextInputEditText searchInput;
     public SteamWorkshopCatalog.SearchResult lastSearchResult;
+    public android.widget.LinearLayout detailActions;
 
     public void tabletOpenWorkshopUrl(String url) {}
     public void tabletRunBg(String name, Runnable task) {}
@@ -37,4 +42,23 @@ public class SteamWorkshopActivity extends Activity {
     public void tabletShowSettings() {}
     public void tabletUpdateTopSpinner() {}
     public void tabletRefreshLocalControls() {}
+
+    public List<SteamWorkshopLibrary.Entry> tabletGetLibraryEntries() { return Collections.emptyList(); }
+    public SteamWorkshopLibrary.Entry tabletFindLibraryEntry(String publishedFileId) { return null; }
+    public boolean tabletIsLibraryEntryInstalled(SteamWorkshopLibrary.Entry entry) { return false; }
+    public int tabletGetUpdatableCount() { return 0; }
+    public android.view.View tabletBuildLibraryEntryCard(SteamWorkshopLibrary.Entry entry) { return null; }
+    public void tabletUpdateAllDownloaded() {}
+    public void tabletCheckTrackedUpdates() {}
+    public void tabletRequestLibraryRefresh() {}
+    public void tabletShowConflictDialog(
+        ExtraSettingsRepository.PreparedModImport prepared,
+        List<ExtraSettingsRepository.ModImportConflict> conflicts,
+        Runnable onCancel,
+        Runnable onReplace
+    ) {}
+    public void tabletShowError(Exception error) {}
+    public void tabletOpenModsPage() {}
+    public String tabletResolvePreferredBranch() { return ""; }
+    public android.view.View tabletBuildAppBar(boolean backMode, int titleRes, Runnable navigation, boolean showSearch) { return null; }
 }

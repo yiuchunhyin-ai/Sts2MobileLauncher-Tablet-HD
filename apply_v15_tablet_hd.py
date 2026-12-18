@@ -4430,6 +4430,10 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
         assert b'Lcom/godot/game/TabletCrashDiagnosticsHelper;' in c11
         assert b'Lcom/godot/game/TabletImageGalleryHelper;' in c11
         assert b'Lcom/godot/game/TabletSnapshotHelper;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopDownloadManager;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopDownloadService;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopDownloadsPage;' in c11
+        assert b'Lcom/godot/game/TabletRailDownloadWidget;' in c11
         print(f"DEX & Manifest verified: {len(names)} entries, classes11.dex={len(c11):,} bytes")
 
     dst = os.path.join(DESKTOP, desktop_name)
@@ -4696,6 +4700,789 @@ def patch_batch2_features(classes11):
     print("Batch 2 features patched cleanly.")
 
 
+def patch_workshop_downloads_refactor(classes11):
+    print("\n=== 11h. Workshop Background Download Manager, Service & Downloads Center ===")
+
+    # 1. AndroidManifest.xml: register TabletWorkshopDownloadService + singleTop on SteamWorkshopActivity
+    manifest_path = os.path.join(TARGET_BASE, 'AndroidManifest.xml')
+    with open(manifest_path, 'r', encoding='utf-8') as f:
+        manifest = f.read()
+    if 'TabletWorkshopDownloadService' not in manifest:
+        anchor_svc = '<service android:exported="false" android:foregroundServiceType="dataSync" android:name="com.godot.game.steam.auth.SteamAuthForegroundService" android:stopWithTask="false"/>'
+        new_svc = anchor_svc + '\n        <service android:exported="false" android:foregroundServiceType="dataSync" android:name="com.godot.game.TabletWorkshopDownloadService" android:stopWithTask="false"/>'
+        manifest = replace_once(manifest, anchor_svc, new_svc, 'AndroidManifest TabletWorkshopDownloadService')
+    ws_act_needle = 'android:name="com.godot.game.SteamWorkshopActivity"'
+    assert ws_act_needle in manifest
+    if 'android:launchMode=' not in manifest[manifest.find(ws_act_needle):manifest.find(ws_act_needle) + 300]:
+        manifest = replace_once(
+            manifest,
+            ws_act_needle,
+            ws_act_needle + ' android:launchMode="singleTop"',
+            'AndroidManifest SteamWorkshopActivity singleTop',
+        )
+    with open(manifest_path, 'w', encoding='utf-8') as f:
+        f.write(manifest)
+
+    # 2. GameSettingsActivity.smali: expose rail/tab fields, attach left-rail observer, add bridge methods
+    gs_path = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gs_path, 'r', encoding='utf-8') as f:
+        gs = f.read()
+    gs = replace_once(
+        gs,
+        '.field private navigationRailView:Lcom/google/android/material/navigationrail/NavigationRailView;',
+        '.field public navigationRailView:Lcom/google/android/material/navigationrail/NavigationRailView;',
+        'GameSettingsActivity.navigationRailView public',
+    )
+    gs = replace_once(
+        gs,
+        '.field private currentTabId:I',
+        '.field public currentTabId:I',
+        'GameSettingsActivity.currentTabId public',
+    )
+    gs = replace_once(
+        gs,
+        """    .line 176
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V""",
+        """    .line 176
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletRailDownloadWidget;->onResume(Lcom/godot/game/GameSettingsActivity;)V""",
+        'GameSettingsActivity.onResume TabletRailDownloadWidget',
+    )
+    gs = replace_once(
+        gs,
+        """    .line 196
+    :cond_0
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onPause()V""",
+        """    .line 196
+    :cond_0
+    invoke-static {p0}, Lcom/godot/game/TabletRailDownloadWidget;->onPause(Lcom/godot/game/GameSettingsActivity;)V
+
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onPause()V""",
+        'GameSettingsActivity.onPause TabletRailDownloadWidget',
+    )
+    if '.method public tabletOpenModsTab()V' not in gs:
+        gs_bridges = """.method public tabletOpenModsTab()V
+    .locals 1
+
+    const/4 v0, 0x0
+
+    iput-boolean v0, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
+
+    sget v0, Lcom/godot/game/R$id;->nav_mods:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
+
+    return-void
+.end method
+
+.method public tabletOpenWorkshopDownloads()V
+    .locals 3
+
+    :try_start_0
+    new-instance v0, Landroid/content/Intent;
+
+    const-class v1, Lcom/godot/game/SteamWorkshopActivity;
+
+    invoke-direct {v0, p0, v1}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
+
+    const-string v1, "open_downloads"
+
+    const/4 v2, 0x1
+
+    invoke-virtual {v0, v1, v2}, Landroid/content/Intent;->putExtra(Ljava/lang/String;Z)Landroid/content/Intent;
+
+    const/high16 v1, 0x24000000
+
+    invoke-virtual {v0, v1}, Landroid/content/Intent;->addFlags(I)Landroid/content/Intent;
+
+    invoke-virtual {p0, v0}, Lcom/godot/game/GameSettingsActivity;->startActivity(Landroid/content/Intent;)V
+    :try_end_0
+    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
+
+    goto :goto_0
+
+    :catch_0
+    move-exception v0
+
+    invoke-virtual {p0, v0}, Lcom/godot/game/GameSettingsActivity;->showError(Ljava/lang/Exception;)V
+
+    :goto_0
+    return-void
+.end method
+
+"""
+        gs = replace_once(gs, '.method public openSteamWorkshop()V', gs_bridges + '.method public openSteamWorkshop()V', 'GameSettingsActivity tablet download bridges')
+    with open(gs_path, 'w', encoding='utf-8') as f:
+        f.write(gs)
+
+    # 3. SteamWorkshopActivity.smali: decouple download lifecycle, delegate Downloads UI, expose bridge methods
+    ws_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(ws_path, 'r', encoding='utf-8') as f:
+        ws = f.read()
+
+    ws = replace_once(
+        ws,
+        '.field private detailActions:Landroid/widget/LinearLayout;',
+        '.field public detailActions:Landroid/widget/LinearLayout;',
+        'SteamWorkshopActivity.detailActions public',
+    )
+    ws = replace_once(
+        ws,
+        '.field private volatile libraryReady:Z',
+        '.field public volatile libraryReady:Z',
+        'SteamWorkshopActivity.libraryReady public',
+    )
+
+    # onCreate: attach ActivityObserver + add onNewIntent
+    ws = replace_once(
+        ws,
+        """    .line 200
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopCollectionHelper;->restoreOrLoadInitial(Lcom/godot/game/SteamWorkshopActivity;Landroid/os/Bundle;)V
+
+    .line 201
+    return-void
+.end method""",
+        """    .line 200
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopCollectionHelper;->restoreOrLoadInitial(Lcom/godot/game/SteamWorkshopActivity;Landroid/os/Bundle;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->attachActivity(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    .line 201
+    return-void
+.end method
+
+.method protected onNewIntent(Landroid/content/Intent;)V
+    .locals 0
+    .param p1, "intent"    # Landroid/content/Intent;
+
+    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onNewIntent(Landroid/content/Intent;)V
+
+    invoke-virtual {p0, p1}, Lcom/godot/game/SteamWorkshopActivity;->setIntent(Landroid/content/Intent;)V
+
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopCollectionHelper;->handleOpenDownloadsIntent(Lcom/godot/game/SteamWorkshopActivity;Landroid/content/Intent;)V
+
+    return-void
+.end method""",
+        'SteamWorkshopActivity onCreate attach + onNewIntent',
+    )
+
+    # onBackPressed: notify user when exiting with active background downloads
+    ws = replace_once(
+        ws,
+        """    .line 460
+    :cond_2
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onBackPressed()V""",
+        """    .line 460
+    :cond_2
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->onWorkshopActivityBackPressed(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onBackPressed()V""",
+        'SteamWorkshopActivity onBackPressed background toast',
+    )
+
+    # onDestroy: detach UI observers ONLY (keep TabletWorkshopDownloadManager running!)
+    old_ondestroy_cancel = """    .line 431
+    const/4 v0, 0x1
+
+    iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->destroyed:Z
+
+    .line 432
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->cancelReadiness:Ljava/lang/Runnable;
+
+    if-eqz v1, :cond_0
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->cancelReadiness:Ljava/lang/Runnable;
+
+    invoke-interface {v1}, Ljava/lang/Runnable;->run()V
+
+    .line 433
+    :cond_0
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->downloadTasks:Ljava/util/Map;
+
+    invoke-interface {v1}, Ljava/util/Map;->values()Ljava/util/Collection;
+
+    move-result-object v1
+
+    invoke-interface {v1}, Ljava/util/Collection;->iterator()Ljava/util/Iterator;
+
+    move-result-object v1
+
+    :goto_0
+    invoke-interface {v1}, Ljava/util/Iterator;->hasNext()Z
+
+    move-result v2
+
+    if-eqz v2, :cond_1
+
+    invoke-interface {v1}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+
+    move-result-object v2
+
+    check-cast v2, Lcom/godot/game/SteamWorkshopActivity$DownloadTask;
+
+    .local v2, "task":Lcom/godot/game/SteamWorkshopActivity$DownloadTask;
+    invoke-virtual {v2}, Lcom/godot/game/SteamWorkshopActivity$DownloadTask;->cancel()V
+
+    .end local v2    # "task":Lcom/godot/game/SteamWorkshopActivity$DownloadTask;
+    goto :goto_0
+
+    .line 434
+    :cond_1
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->modImportDialog:Landroidx/appcompat/app/AlertDialog;
+
+    if-eqz v1, :cond_2
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->modImportDialog:Landroidx/appcompat/app/AlertDialog;
+
+    invoke-virtual {v1}, Landroidx/appcompat/app/AlertDialog;->dismiss()V
+
+    .line 435
+    :cond_2
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->pendingImportQueue:Ljava/util/ArrayDeque;
+
+    invoke-virtual {v1}, Ljava/util/ArrayDeque;->iterator()Ljava/util/Iterator;
+
+    move-result-object v1
+
+    :goto_1
+    invoke-interface {v1}, Ljava/util/Iterator;->hasNext()Z
+
+    move-result v2
+
+    if-eqz v2, :cond_3
+
+    invoke-interface {v1}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+
+    move-result-object v2
+
+    check-cast v2, Lcom/godot/game/SteamWorkshopActivity$PendingImport;
+
+    .local v2, "pending":Lcom/godot/game/SteamWorkshopActivity$PendingImport;
+    iget-object v3, v2, Lcom/godot/game/SteamWorkshopActivity$PendingImport;->prepared:Lcom/godot/game/ExtraSettingsRepository$PreparedModImport;
+
+    invoke-direct {p0, v3}, Lcom/godot/game/SteamWorkshopActivity;->discardWorkshopImport(Lcom/godot/game/ExtraSettingsRepository$PreparedModImport;)V
+
+    .end local v2    # "pending":Lcom/godot/game/SteamWorkshopActivity$PendingImport;
+    goto :goto_1
+
+    .line 436
+    :cond_3
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->pendingImportQueue:Ljava/util/ArrayDeque;
+
+    invoke-virtual {v1}, Ljava/util/ArrayDeque;->clear()V
+
+    .line 437
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->activeImport:Lcom/godot/game/SteamWorkshopActivity$PendingImport;
+
+    if-eqz v1, :cond_4
+
+    iget-boolean v1, p0, Lcom/godot/game/SteamWorkshopActivity;->importCommitRunning:Z
+
+    if-nez v1, :cond_4
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->activeImport:Lcom/godot/game/SteamWorkshopActivity$PendingImport;
+
+    iget-object v1, v1, Lcom/godot/game/SteamWorkshopActivity$PendingImport;->prepared:Lcom/godot/game/ExtraSettingsRepository$PreparedModImport;
+
+    invoke-direct {p0, v1}, Lcom/godot/game/SteamWorkshopActivity;->discardWorkshopImport(Lcom/godot/game/ExtraSettingsRepository$PreparedModImport;)V
+
+    .line 438
+    :cond_4"""
+    new_ondestroy_keep = """    .line 431
+    const/4 v0, 0x1
+
+    iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->destroyed:Z
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->onActivityDestroyed(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    .line 432
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->cancelReadiness:Ljava/lang/Runnable;
+
+    if-eqz v1, :cond_0
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->cancelReadiness:Ljava/lang/Runnable;
+
+    invoke-interface {v1}, Ljava/lang/Runnable;->run()V
+
+    .line 434
+    :cond_0
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->modImportDialog:Landroidx/appcompat/app/AlertDialog;
+
+    if-eqz v1, :cond_4
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->modImportDialog:Landroidx/appcompat/app/AlertDialog;
+
+    invoke-virtual {v1}, Landroidx/appcompat/app/AlertDialog;->dismiss()V
+
+    .line 438
+    :cond_4"""
+    ws = replace_once(ws, old_ondestroy_cancel, new_ondestroy_keep, 'SteamWorkshopActivity.onDestroy preserve downloads')
+
+    # buildAppBar: attach live downloads badge on the downloads icon button
+    ws = replace_once(
+        ws,
+        """    .line 609
+    invoke-virtual {v4, v3}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    .line 610""",
+        """    .line 609
+    invoke-virtual {v4, v3}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    invoke-static {p0, v4, v3}, Lcom/godot/game/TabletWorkshopDownloadsPage;->attachHeaderDownloadsBadge(Lcom/godot/game/SteamWorkshopActivity;Landroid/widget/LinearLayout;Lcom/google/android/material/button/MaterialButton;)V
+
+    .line 610""",
+        'SteamWorkshopActivity.buildAppBar header downloads badge',
+    )
+
+    # buildDownloadsScreen: delegate to TabletWorkshopDownloadsPage
+    bds_start = ws.find('.method private buildDownloadsScreen()Landroid/view/View;')
+    assert bds_start != -1
+    bds_end = ws.find('.end method', bds_start) + len('.end method')
+    new_bds = """.method private buildDownloadsScreen()Landroid/view/View;
+    .locals 1
+
+    new-instance v0, Lcom/godot/game/SteamWorkshopActivity$$ExternalSyntheticLambda11;
+
+    invoke-direct {v0, p0}, Lcom/godot/game/SteamWorkshopActivity$$ExternalSyntheticLambda11;-><init>(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->buildDownloadsScreen(Lcom/godot/game/SteamWorkshopActivity;Ljava/lang/Runnable;)Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0
+.end method"""
+    ws = ws[:bds_start] + new_bds + ws[bds_end:]
+
+    # renderDownloads: delegate to TabletWorkshopDownloadsPage.refresh
+    rd_start = ws.find('.method private renderDownloads()V')
+    assert rd_start != -1
+    rd_end = ws.find('.end method', rd_start) + len('.end method')
+    new_rd = """.method private renderDownloads()V
+    .locals 0
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->refresh(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    return-void
+.end method"""
+    ws = ws[:rd_start] + new_rd + ws[rd_end:]
+
+    # refreshDownloadUi & refreshLocalControls: allow renderDownloads without downloadsAdapter
+    ws = replace_once(
+        ws,
+        """    const/4 v2, 0x2
+
+    if-ne v1, v2, :cond_5
+
+    iget-object v2, p0, Lcom/godot/game/SteamWorkshopActivity;->downloadsAdapter:Lcom/godot/game/SteamWorkshopActivity$DownloadedLibraryAdapter;
+
+    if-eqz v2, :cond_5
+
+    .line 3030
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->renderDownloads()V""",
+        """    const/4 v2, 0x2
+
+    if-ne v1, v2, :cond_5
+
+    .line 3030
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->renderDownloads()V""",
+        'SteamWorkshopActivity.refreshDownloadUi downloads page hook',
+    )
+    ws = replace_once(
+        ws,
+        """    if-nez v0, :cond_0
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->downloadsAdapter:Lcom/godot/game/SteamWorkshopActivity$DownloadedLibraryAdapter;
+
+    const/4 v1, 0x0
+
+    invoke-virtual {v0, v1}, Lcom/godot/game/SteamWorkshopActivity$DownloadedLibraryAdapter;->submitRows(Ljava/util/List;)V""",
+        """    if-nez v0, :cond_0
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->downloadsAdapter:Lcom/godot/game/SteamWorkshopActivity$DownloadedLibraryAdapter;
+
+    if-eqz v0, :cond_0
+
+    const/4 v1, 0x0
+
+    invoke-virtual {v0, v1}, Lcom/godot/game/SteamWorkshopActivity$DownloadedLibraryAdapter;->submitRows(Ljava/util/List;)V""",
+        'SteamWorkshopActivity.refreshLocalControls null guard',
+    )
+
+    # buildDownloadControl: check TabletWorkshopDownloadsPage first
+    ws = replace_once(
+        ws,
+        """    .line 1627
+    .end local v0    # "loading":Landroid/widget/ProgressBar;
+    :cond_0
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->downloadTasks:Ljava/util/Map;""",
+        """    .line 1627
+    .end local v0    # "loading":Landroid/widget/ProgressBar;
+    :cond_0
+    invoke-static {p0, p1, p2}, Lcom/godot/game/TabletWorkshopDownloadsPage;->buildItemDownloadControl(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$Item;Z)Landroid/view/View;
+
+    move-result-object v0
+
+    if-eqz v0, :cond_tablet_dl_ctrl_fallback
+
+    return-object v0
+
+    :cond_tablet_dl_ctrl_fallback
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->downloadTasks:Ljava/util/Map;""",
+        'SteamWorkshopActivity.buildDownloadControl manager state',
+    )
+
+    # startDownloadAndImport: hand off to TabletWorkshopDownloadManager
+    sdi_start = ws.find('.method private startDownloadAndImport(Lcom/godot/game/SteamWorkshopCatalog$Item;Lcom/godot/game/SteamWorkshopDownloader$BranchOption;Z)V')
+    assert sdi_start != -1
+    sdi_end = ws.find('.end method', sdi_start) + len('.end method')
+    new_sdi = """.method private startDownloadAndImport(Lcom/godot/game/SteamWorkshopCatalog$Item;Lcom/godot/game/SteamWorkshopDownloader$BranchOption;Z)V
+    .locals 1
+    .param p1, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+    .param p2, "selectedOption"    # Lcom/godot/game/SteamWorkshopDownloader$BranchOption;
+    .param p3, "updateExisting"    # Z
+
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->libraryReady:Z
+
+    if-nez v0, :cond_0
+
+    return-void
+
+    :cond_0
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->maybeRequestNotificationPermission(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadManager;->getInstance(Landroid/content/Context;)Lcom/godot/game/TabletWorkshopDownloadManager;
+
+    move-result-object v0
+
+    invoke-virtual {v0, p1, p2, p3}, Lcom/godot/game/TabletWorkshopDownloadManager;->enqueueResolved(Lcom/godot/game/SteamWorkshopCatalog$Item;Lcom/godot/game/SteamWorkshopDownloader$BranchOption;Z)V
+
+    return-void
+.end method"""
+    ws = ws[:sdi_start] + new_sdi + ws[sdi_end:]
+
+    # downloadAndImport(Item, boolean): immediately enter TabletWorkshopDownloadManager (0ms sync)
+    dai_start = ws.find('.method private downloadAndImport(Lcom/godot/game/SteamWorkshopCatalog$Item;Z)V')
+    assert dai_start != -1
+    dai_end = ws.find('.end method', dai_start) + len('.end method')
+    new_dai = """.method private downloadAndImport(Lcom/godot/game/SteamWorkshopCatalog$Item;Z)V
+    .locals 1
+    .param p1, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+    .param p2, "checkPrerequisites"    # Z
+
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->libraryReady:Z
+
+    if-nez v0, :cond_0
+
+    return-void
+
+    :cond_0
+    invoke-static {p0, p1, p2}, Lcom/godot/game/TabletWorkshopDownloadsPage;->handleDownloadClick(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$Item;Z)V
+
+    return-void
+.end method"""
+    ws = ws[:dai_start] + new_dai + ws[dai_end:]
+
+    # downloadWorkshopUpdate: immediately enter TabletWorkshopDownloadManager (0ms sync)
+    dwu_start = ws.find('.method private downloadWorkshopUpdate(Lcom/godot/game/SteamWorkshopLibrary$Entry;Lcom/godot/game/SteamWorkshopCatalog$Item;)V')
+    assert dwu_start != -1
+    dwu_end = ws.find('.end method', dwu_start) + len('.end method')
+    new_dwu = """.method private downloadWorkshopUpdate(Lcom/godot/game/SteamWorkshopLibrary$Entry;Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+    .locals 1
+    .param p1, "entry"    # Lcom/godot/game/SteamWorkshopLibrary$Entry;
+    .param p2, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->libraryReady:Z
+
+    if-eqz v0, :cond_0
+
+    if-eqz p2, :cond_0
+
+    invoke-static {p0, p1, p2}, Lcom/godot/game/TabletWorkshopDownloadsPage;->handleUpdateClick(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopLibrary$Entry;Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+
+    :cond_0
+    return-void
+.end method"""
+    ws = ws[:dwu_start] + new_dwu + ws[dwu_end:]
+
+    # queueRequiredDownloads: route through TabletWorkshopDownloadsPage
+    qrd_start = ws.find('.method private queueRequiredDownloads(Ljava/util/List;Lcom/godot/game/SteamWorkshopCatalog$Item;)V')
+    assert qrd_start != -1
+    qrd_end = ws.find('.end method', qrd_start) + len('.end method')
+    new_qrd = """.method private queueRequiredDownloads(Ljava/util/List;Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+    .locals 0
+    .param p1, "missing"    # Ljava/util/List;
+    .param p2, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+
+    invoke-static {p0, p1, p2}, Lcom/godot/game/TabletWorkshopDownloadsPage;->handleQueueRequiredDownloads(Lcom/godot/game/SteamWorkshopActivity;Ljava/util/List;Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+
+    return-void
+.end method"""
+    ws = ws[:qrd_start] + new_qrd + ws[qrd_end:]
+
+    # cancelDownload: forward to TabletWorkshopDownloadManager
+    cd_start = ws.find('.method private cancelDownload(Ljava/lang/String;)V')
+    assert cd_start != -1
+    cd_end = ws.find('.end method', cd_start) + len('.end method')
+    new_cd = """.method private cancelDownload(Ljava/lang/String;)V
+    .locals 1
+    .param p1, "publishedFileId"    # Ljava/lang/String;
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadManager;->getInstance(Landroid/content/Context;)Lcom/godot/game/TabletWorkshopDownloadManager;
+
+    move-result-object v0
+
+    invoke-virtual {v0, p1}, Lcom/godot/game/TabletWorkshopDownloadManager;->cancelTask(Ljava/lang/String;)V
+
+    return-void
+.end method"""
+    ws = ws[:cd_start] + new_cd + ws[cd_end:]
+
+    # updateAllDownloaded: route through TabletWorkshopDownloadsPage.enqueueAllUpdatable
+    uad_start = ws.find('.method private updateAllDownloaded()V')
+    assert uad_start != -1
+    uad_end = ws.find('.end method', uad_start) + len('.end method')
+    new_uad = """.method private updateAllDownloaded()V
+    .locals 2
+
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->libraryReady:Z
+
+    if-nez v0, :cond_0
+
+    return-void
+
+    :cond_0
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->librarySnapshot:Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;
+
+    iget-object v0, v0, Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;->entries:Ljava/util/List;
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->updatableEntries(Ljava/util/List;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-interface {v0}, Ljava/util/List;->isEmpty()Z
+
+    move-result v1
+
+    if-eqz v1, :cond_1
+
+    return-void
+
+    :cond_1
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->enqueueAllUpdatable(Lcom/godot/game/SteamWorkshopActivity;Ljava/util/List;)V
+
+    return-void
+.end method"""
+    ws = ws[:uad_start] + new_uad + ws[uad_end:]
+
+    # buildRequiredItemRow: delegate to TabletWorkshopDetailLayout
+    bri_start = ws.find('.method private buildRequiredItemRow(Lcom/godot/game/SteamWorkshopCatalog$RequiredItem;)Landroid/view/View;')
+    assert bri_start != -1
+    bri_end = ws.find('.end method', bri_start) + len('.end method')
+    new_bri = """.method private buildRequiredItemRow(Lcom/godot/game/SteamWorkshopCatalog$RequiredItem;)Landroid/view/View;
+    .locals 1
+    .param p1, "required"    # Lcom/godot/game/SteamWorkshopCatalog$RequiredItem;
+
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopDetailLayout;->buildRequiredItemRow(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$RequiredItem;)Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0
+.end method"""
+    ws = ws[:bri_start] + new_bri + ws[bri_end:]
+
+    # Public bridge methods for TabletWorkshopDownloadsPage & TabletWorkshopCollectionHelper
+    ws_bridges = """.method public tabletGetLibraryEntries()Ljava/util/List;
+    .locals 1
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->librarySnapshot:Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;
+
+    if-eqz v0, :cond_empty
+
+    iget-object v0, v0, Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;->entries:Ljava/util/List;
+
+    if-eqz v0, :cond_empty
+
+    return-object v0
+
+    :cond_empty
+    invoke-static {}, Ljava/util/Collections;->emptyList()Ljava/util/List;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletFindLibraryEntry(Ljava/lang/String;)Lcom/godot/game/SteamWorkshopLibrary$Entry;
+    .locals 1
+    .param p1, "publishedFileId"    # Ljava/lang/String;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/SteamWorkshopActivity;->findLibraryEntry(Ljava/lang/String;)Lcom/godot/game/SteamWorkshopLibrary$Entry;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletIsLibraryEntryInstalled(Lcom/godot/game/SteamWorkshopLibrary$Entry;)Z
+    .locals 1
+    .param p1, "entry"    # Lcom/godot/game/SteamWorkshopLibrary$Entry;
+
+    if-eqz p1, :cond_false
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->librarySnapshot:Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;
+
+    if-eqz v0, :cond_false
+
+    invoke-virtual {v0, p1}, Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;->installedMods(Lcom/godot/game/SteamWorkshopLibrary$Entry;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-interface {v0}, Ljava/util/List;->isEmpty()Z
+
+    move-result v0
+
+    xor-int/lit8 v0, v0, 0x1
+
+    return v0
+
+    :cond_false
+    const/4 v0, 0x0
+
+    return v0
+.end method
+
+.method public tabletGetUpdatableCount()I
+    .locals 1
+
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->libraryReady:Z
+
+    if-eqz v0, :cond_zero
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->librarySnapshot:Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;
+
+    if-eqz v0, :cond_zero
+
+    iget-object v0, v0, Lcom/godot/game/SteamWorkshopActivity$WorkshopLibrarySnapshot;->entries:Ljava/util/List;
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->updatableEntries(Ljava/util/List;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-interface {v0}, Ljava/util/List;->size()I
+
+    move-result v0
+
+    return v0
+
+    :cond_zero
+    const/4 v0, 0x0
+
+    return v0
+.end method
+
+.method public tabletBuildLibraryEntryCard(Lcom/godot/game/SteamWorkshopLibrary$Entry;)Landroid/view/View;
+    .locals 1
+    .param p1, "entry"    # Lcom/godot/game/SteamWorkshopLibrary$Entry;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/SteamWorkshopActivity;->buildLibraryEntryCard(Lcom/godot/game/SteamWorkshopLibrary$Entry;)Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletUpdateAllDownloaded()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->updateAllDownloaded()V
+
+    return-void
+.end method
+
+.method public tabletCheckTrackedUpdates()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->checkTrackedUpdates()V
+
+    return-void
+.end method
+
+.method public tabletRequestLibraryRefresh()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->requestLibraryRefresh()V
+
+    return-void
+.end method
+
+.method public tabletShowConflictDialog(Lcom/godot/game/ExtraSettingsRepository$PreparedModImport;Ljava/util/List;Ljava/lang/Runnable;Ljava/lang/Runnable;)V
+    .locals 6
+
+    move-object v0, p0
+
+    move-object v1, p1
+
+    move-object v2, p2
+
+    move-object v3, p3
+
+    move-object v4, p4
+
+    move-object v5, p3
+
+    invoke-direct/range {v0 .. v5}, Lcom/godot/game/SteamWorkshopActivity;->showModImportConflictDialog(Lcom/godot/game/ExtraSettingsRepository$PreparedModImport;Ljava/util/List;Ljava/lang/Runnable;Ljava/lang/Runnable;Ljava/lang/Runnable;)V
+
+    return-void
+.end method
+
+.method public tabletShowError(Ljava/lang/Exception;)V
+    .locals 0
+    .param p1, "error"    # Ljava/lang/Exception;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/SteamWorkshopActivity;->showError(Ljava/lang/Exception;)V
+
+    return-void
+.end method
+
+.method public tabletOpenModsPage()V
+    .locals 0
+
+    invoke-static {}, Lcom/godot/game/TabletRailDownloadWidget;->requestOpenModsOnResume()V
+
+    invoke-virtual {p0}, Lcom/godot/game/SteamWorkshopActivity;->finish()V
+
+    return-void
+.end method
+
+.method public tabletResolvePreferredBranch()Ljava/lang/String;
+    .locals 1
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->resolvePreferredWorkshopDownloadBranch()Ljava/lang/String;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletBuildAppBar(ZILjava/lang/Runnable;Z)Landroid/view/View;
+    .locals 1
+
+    invoke-direct {p0, p1, p2, p3, p4}, Lcom/godot/game/SteamWorkshopActivity;->buildAppBar(ZILjava/lang/Runnable;Z)Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+"""
+    ws = replace_once(ws, '.method public tabletBuildContent()Landroid/view/View;', ws_bridges + '.method public tabletBuildContent()Landroid/view/View;', 'SteamWorkshopActivity extra tablet bridges')
+
+    with open(ws_path, 'w', encoding='utf-8') as f:
+        f.write(ws)
+    print("Workshop background download manager, service & UI hooks patched.")
+
+
 def main():
     global ORIG_UNPACKED, ORIG_BACKUP
     parser = argparse.ArgumentParser()
@@ -4754,6 +5541,7 @@ def main():
     patch_workshop_nav()
     patch_more_diagnostics_nav()
     patch_llm_log_analysis()
+    patch_workshop_downloads_refactor(classes11)
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

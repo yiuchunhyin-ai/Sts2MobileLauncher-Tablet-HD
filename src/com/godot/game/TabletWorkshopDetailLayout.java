@@ -47,6 +47,88 @@ public final class TabletWorkshopDetailLayout {
         }
     }
 
+    public static View buildRequiredItemRow(
+        final SteamWorkshopActivity activity,
+        final SteamWorkshopCatalog.RequiredItem required
+    ) {
+        LinearLayout row = ExtraSettingsUi.horizontal(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int pad = ExtraSettingsUi.dp(activity, 8);
+        row.setPadding(pad, pad, pad, pad);
+        row.setBackground(TabletUiHelper.makeRoundedBg(
+            ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+            0,
+            0,
+            ExtraSettingsUi.dp(activity, 12)
+        ));
+        ExtraSettingsUi.applyRipple(row);
+
+        ImageView thumb = new ImageView(activity);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackground(TabletUiHelper.makeRoundedBg(
+            ExtraSettingsUi.COLOR_SURFACE_CONTAINER,
+            0,
+            0,
+            ExtraSettingsUi.dp(activity, 8)
+        ));
+        int thumbPx = ExtraSettingsUi.dp(activity, 42);
+        row.addView(thumb, new LinearLayout.LayoutParams(thumbPx, thumbPx));
+        if (activity.imageLoader != null && !TextUtils.isEmpty(required.getPreviewUrl())) {
+            activity.imageLoader.load(required.getPreviewUrl(), thumb);
+        }
+
+        LinearLayout texts = ExtraSettingsUi.vertical(activity);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.setMarginStart(ExtraSettingsUi.dp(activity, 12));
+        row.addView(texts, tLp);
+
+        TextView title = ExtraSettingsUi.text(activity, required.getTitle(), 14f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.BOLD);
+        title.setMaxLines(1);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(title);
+        texts.addView(ExtraSettingsUi.caption(activity, "#" + required.getPublishedFileId()));
+
+        String reqId = required.getPublishedFileId();
+        SteamWorkshopLibrary.Entry installedEntry = activity.tabletFindLibraryEntry(reqId);
+        boolean installed = installedEntry != null && activity.tabletIsLibraryEntryInstalled(installedEntry);
+        boolean busy = TabletWorkshopDownloadManager.getInstance(activity).isItemBusy(reqId);
+
+        String badgeText;
+        int badgeBg;
+        int badgeFg;
+        if (installed) {
+            badgeText = TabletUiHelper.tr(activity, "已安装", "已安裝", "Installed");
+            badgeBg = ExtraSettingsUi.COLOR_PRIMARY_CONTAINER;
+            badgeFg = ExtraSettingsUi.COLOR_PRIMARY;
+        } else if (busy) {
+            badgeText = TabletUiHelper.tr(activity, "队列中", "佇列中", "Queued");
+            badgeBg = ExtraSettingsUi.COLOR_PRIMARY_CONTAINER;
+            badgeFg = ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER;
+        } else {
+            badgeText = TabletUiHelper.tr(activity, "未安装 · 查看", "未安裝 · 查看", "Missing · Open");
+            badgeBg = Color.argb(45, 255, 179, 0);
+            badgeFg = ExtraSettingsUi.COLOR_WARNING;
+        }
+
+        TextView badge = ExtraSettingsUi.text(activity, badgeText, 11f, badgeFg, Typeface.BOLD);
+        badge.setSingleLine(true);
+        badge.setPadding(ExtraSettingsUi.dp(activity, 8), ExtraSettingsUi.dp(activity, 4), ExtraSettingsUi.dp(activity, 8), ExtraSettingsUi.dp(activity, 4));
+        badge.setBackground(TabletUiHelper.makeRoundedBg(badgeBg, 0, 0, ExtraSettingsUi.dp(activity, 999)));
+        row.addView(badge);
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (!TextUtils.isEmpty(reqId)) {
+                    activity.tabletOpenItemById(reqId);
+                } else {
+                    activity.tabletOpenWorkshopUrl(required.getWorkshopUrl());
+                }
+            }
+        });
+        return row;
+    }
+
     public static void applyDetailLayout(
         SteamWorkshopActivity activity,
         LinearLayout detailContainer,

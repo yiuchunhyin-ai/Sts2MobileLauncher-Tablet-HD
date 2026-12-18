@@ -13,19 +13,32 @@ public class RecyclerView extends ViewGroup {
     public LayoutManager getLayoutManager() { return null; }
     public void setAdapter(Adapter<?> adapter) {}
     public Adapter<?> getAdapter() { return null; }
+    public void setItemAnimator(ItemAnimator animator) {}
     public void addItemDecoration(ItemDecoration decor) {}
     public void removeItemDecorationAt(int index) {}
     public int getItemDecorationCount() { return 0; }
     public int getChildAdapterPosition(View view) { return -1; }
+    public ViewHolder getChildViewHolder(View child) { return null; }
     public void scrollToPosition(int position) {}
 
     public static abstract class LayoutManager {}
     public static class State {}
+    public static abstract class ItemAnimator {}
     public static abstract class ItemDecoration {
         public void getItemOffsets(Rect outRect, View view, RecyclerView parent, State state) {}
     }
+    public static abstract class ViewHolder {
+        public final View itemView;
+        public ViewHolder(View itemView) { this.itemView = itemView; }
+    }
     public static abstract class Adapter<VH> {
+        public VH onCreateViewHolder(ViewGroup parent, int viewType) { return null; }
+        public void onBindViewHolder(VH holder, int position) {}
         public int getItemCount() { return 0; }
         public int getItemViewType(int position) { return 0; }
+        public long getItemId(int position) { return -1L; }
+        public void setHasStableIds(boolean hasStableIds) {}
+        public final void notifyDataSetChanged() {}
+        public final void notifyItemChanged(int position) {}
     }
 }

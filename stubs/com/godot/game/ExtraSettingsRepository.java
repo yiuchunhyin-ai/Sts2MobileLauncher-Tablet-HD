@@ -1,6 +1,8 @@
 package com.godot.game;
 
 import android.content.Context;
+import java.io.File;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import org.json.JSONObject;
@@ -18,6 +20,8 @@ public final class ExtraSettingsRepository {
         public String authors;
         public String description;
         public List<String> dependencies;
+        public File manifestFile;
+        public String relativePath;
     }
 
     public static final class ModProfile {
@@ -31,13 +35,55 @@ public final class ExtraSettingsRepository {
         public List<ModProfile> profiles;
     }
 
+    public static final class PreparedModImport {
+        public String displayName;
+        public boolean fullPackage;
+        public List<ModEntry> incomingEntries;
+        public String normalizedName;
+        public File stagingRoot;
+        public String getFileNotice() { return ""; }
+    }
+
+    public static final class ModImportConflict {
+        public List<ModEntry> existingEntries;
+        public ModEntry incomingEntry;
+        public String modId;
+    }
+
+    public static final class WorkshopModImportResult {
+        public String fileNotice;
+        public String importedName;
+        public File installRoot;
+        public List<ModEntry> installedEntries;
+    }
+
     public ExtraSettingsRepository(Context context) {}
     public JSONObject loadSettingsJson() { return new JSONObject(); }
-    public List<ModEntry> listInstalledModManifests() { return null; }
+    public List<ModEntry> listInstalledModManifests() { return Collections.emptyList(); }
+    public List<ModEntry> listInstalledModManifestsUnder(File root) { return Collections.emptyList(); }
     public boolean isModDisabled(JSONObject settings, ModEntry entry) { return false; }
     public boolean isModDisabled(JSONObject settings, String modId) { return false; }
     public void setModsEnabled(List<ModEntry> modEntries, boolean enabled) {}
     public ModProfile createModProfileFromCurrent(String name) { return null; }
     public void applyModProfile(String profileId) {}
     public ModProfileState loadModProfileState() { return null; }
+
+    public PreparedModImport prepareDownloadedModDirectory(File dir, String title) { return null; }
+    public List<ModImportConflict> findCurrentImportConflicts(PreparedModImport prepared) { return Collections.emptyList(); }
+    public List<ModImportConflict> findCurrentWorkshopImportConflicts(
+        PreparedModImport prepared,
+        String groupName,
+        String publishedFileId,
+        String branch
+    ) { return Collections.emptyList(); }
+    public WorkshopModImportResult commitPreparedWorkshopModImport(
+        PreparedModImport prepared,
+        String groupName,
+        String publishedFileId,
+        String branch,
+        boolean replaceExistingConflicts
+    ) { return null; }
+    public void finalizeWorkshopModImport(WorkshopModImportResult result) {}
+    public void rollbackWorkshopModImport(WorkshopModImportResult result) {}
+    public void discardPreparedModImport(PreparedModImport prepared) {}
 }

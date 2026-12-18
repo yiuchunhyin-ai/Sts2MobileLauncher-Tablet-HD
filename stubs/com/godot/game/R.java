@@ -1,6 +1,14 @@
 package com.godot.game;
 
 public final class R {
+    public static final class id {
+        public static int nav_game;
+        public static int nav_mods;
+        public static int nav_versions;
+        public static int nav_settings;
+        public static int nav_about;
+    }
+
     public static final class string {
         public static int tab_game;
         public static int tab_mods;
@@ -18,6 +26,16 @@ public final class R {
         public static int settings_input_details_subtitle;
         public static int settings_system_title;
         public static int settings_system_subtitle;
+        public static int workshop_downloads_title;
+        public static int workshop_settings_title;
+        public static int workshop_download_and_import;
+        public static int workshop_redownload;
+        public static int workshop_download_again;
+        public static int workshop_view_details;
+    }
+
+    public static final class style {
+        public static int Theme_Sts2ExtraSettings;
     }
 
     public static final class drawable {
@@ -38,10 +56,26 @@ public final class R {
         public static int ic_build_24;
         public static int ic_bolt_24;
         public static int ic_settings_24;
+        public static int ic_close_24;
+        public static int ic_delete_24;
+        public static int ic_download_24;
+        public static int ic_check_circle_24;
+        public static int ic_error_outline_24;
+        public static int ic_search_24;
+        public static int ic_open_in_new_24;
+        public static int ic_extension_24;
         public static int ic_ms_bug_report_24;
         public static int ic_ms_description_24;
         public static int ic_ms_auto_awesome_24;
         public static int ic_ms_chevron_right_24;
         public static int ic_ms_more_horiz_24;
+        public static int ic_ms_play_arrow_24;
+        public static int ic_ms_refresh_24;
+        public static int ic_ms_restart_alt_24;
+        public static int ic_ms_speed_24;
+        public static int ic_ms_block_24;
+        public static int ic_expand_less_24;
+        public static int ic_expand_more_24;
+        public static int ic_folder_24;
     }
 }
