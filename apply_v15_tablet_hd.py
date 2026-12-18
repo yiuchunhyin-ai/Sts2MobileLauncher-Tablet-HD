@@ -3858,6 +3858,89 @@ def patch_workshop_nav():
     with open(p_mods, 'w', encoding='utf-8') as f:
         f.write(cm)
 
+    # 工坊顶栏：搜索按钮从标题左侧移到右侧下载/设置按钮组
+    p_ws = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'SteamWorkshopActivity.smali')
+    with open(p_ws, 'r', encoding='utf-8') as f:
+        cw = f.read()
+    old_search = """    .line 585
+    if-eqz p4, :cond_3
+
+    .line 586
+    sget v7, Lcom/godot/game/R$drawable;->ic_search_24:I
+
+    invoke-static {p0, v7}, Lcom/godot/game/ExtraSettingsUi;->iconButton(Landroid/content/Context;I)Lcom/google/android/material/button/MaterialButton;
+
+    move-result-object v7
+
+    .line 587
+    .local v7, "search":Lcom/google/android/material/button/MaterialButton;
+    sget v8, Lcom/godot/game/R$string;->workshop_search:I
+
+    invoke-virtual {p0, v8}, Lcom/godot/game/SteamWorkshopActivity;->getString(I)Ljava/lang/String;
+
+    move-result-object v8
+
+    invoke-virtual {v7, v8}, Lcom/google/android/material/button/MaterialButton;->setContentDescription(Ljava/lang/CharSequence;)V
+
+    .line 588
+    new-instance v8, Lcom/godot/game/SteamWorkshopActivity$$ExternalSyntheticLambda8;
+
+    invoke-direct {v8, p0}, Lcom/godot/game/SteamWorkshopActivity$$ExternalSyntheticLambda8;-><init>(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-virtual {v7, v8}, Lcom/google/android/material/button/MaterialButton;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+
+    .line 589
+    invoke-virtual {v4, v7}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    .line 590
+    iput-object v7, p0, Lcom/godot/game/SteamWorkshopActivity;->workshopListSearchButton:Lcom/google/android/material/button/MaterialButton;
+
+    .line 593
+    .end local v7    # "search":Lcom/google/android/material/button/MaterialButton;
+    :cond_3
+"""
+    cw = replace_once(cw, old_search, '', 'SteamWorkshopActivity remove left search button')
+    old_settings_add = """    .line 613
+    invoke-virtual {v4, v8}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    .line 614
+    .end local v1    # "steam":Lcom/google/android/material/button/MaterialButton;"""
+    new_settings_add = """    .line 613
+    invoke-virtual {v4, v8}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    if-eqz p4, :cond_tablet_ws_search_done
+
+    sget v7, Lcom/godot/game/R$drawable;->ic_search_24:I
+
+    invoke-static {p0, v7}, Lcom/godot/game/ExtraSettingsUi;->iconButton(Landroid/content/Context;I)Lcom/google/android/material/button/MaterialButton;
+
+    move-result-object v7
+
+    sget v9, Lcom/godot/game/R$string;->workshop_search:I
+
+    invoke-virtual {p0, v9}, Lcom/godot/game/SteamWorkshopActivity;->getString(I)Ljava/lang/String;
+
+    move-result-object v9
+
+    invoke-virtual {v7, v9}, Lcom/google/android/material/button/MaterialButton;->setContentDescription(Ljava/lang/CharSequence;)V
+
+    new-instance v9, Lcom/godot/game/SteamWorkshopActivity$$ExternalSyntheticLambda8;
+
+    invoke-direct {v9, p0}, Lcom/godot/game/SteamWorkshopActivity$$ExternalSyntheticLambda8;-><init>(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-virtual {v7, v9}, Lcom/google/android/material/button/MaterialButton;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+
+    invoke-virtual {v4, v7}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    iput-object v7, p0, Lcom/godot/game/SteamWorkshopActivity;->workshopListSearchButton:Lcom/google/android/material/button/MaterialButton;
+
+    :cond_tablet_ws_search_done
+    .line 614
+    .end local v1    # "steam":Lcom/google/android/material/button/MaterialButton;"""
+    cw = replace_once(cw, old_settings_add, new_settings_add, 'SteamWorkshopActivity move search button right')
+    with open(p_ws, 'w', encoding='utf-8') as f:
+        f.write(cw)
+
     pbn = os.path.join(TARGET_BASE, 'smali', 'com', 'google', 'android', 'material', 'bottomnavigation', 'BottomNavigationView.smali')
     with open(pbn, 'r', encoding='utf-8') as f:
         cb = f.read()

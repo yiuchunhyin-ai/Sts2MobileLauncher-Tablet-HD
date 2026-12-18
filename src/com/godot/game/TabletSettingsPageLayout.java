@@ -163,15 +163,19 @@ public final class TabletSettingsPageLayout {
                 int[] virtIndices = {6, 7, 8, 9};
                 addItemsByIndices(touchInner, children, touchIndices);
                 addItemsByIndices(virtInner, children, virtIndices);
-                for (int i = 10; i < children.size(); i++) {
-                    ExtraSettingsUi.addSmallSpacing(virtInner, children.get(i));
-                }
 
                 TabletUiHelper.clampSettingsCardItems(touchCard, 2);
                 TabletUiHelper.clampSettingsCardItems(virtCard, 2);
                 TabletUiHelper.stretchCardToFill(touchCard, false);
                 TabletUiHelper.stretchCardToFill(virtCard, false);
                 TabletUiHelper.addColumnRow(context, root, touchCard, virtCard, 1f, 1f, 16);
+                // 快捷键盘条等追加项放到两列卡片下方通栏展示，避免被等高分栏裁成空白占位
+                for (int i = 10; i < children.size(); i++) {
+                    View extra = children.get(i);
+                    if (extra instanceof MaterialCardView) {
+                        ExtraSettingsUi.addCardSpacing(root, extra);
+                    }
+                }
                 return;
             }
         }
