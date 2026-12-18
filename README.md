@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="112" alt="杀戮尖塔2 HD 平板版图标">
+  <img src="docs/images/icon.png" width="112" alt="杀戮尖塔2 HD 图标">
 </p>
 
-<h1 align="center">杀戮尖塔2 HD 平板版</h1>
+<h1 align="center">杀戮尖塔2 HD</h1>
 
 <p align="center">
   <b>Slay the Spire 2 HD Tablet</b><br>
@@ -51,13 +51,23 @@
 
 **创意工坊详情页 · 左侧详情 / 右侧玩家评论独立双栏滚动**
 
-[![创意工坊详情](docs/images/shot-v132-7.jpg)](docs/images/shot-v132-7.jpg)
+[![创意工坊详情](docs/images/shot-v133-detail.jpg)](docs/images/shot-v133-detail.jpg)
+
+**竖屏模式 · 底部导航同样 6 项（游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多）**
+
+| 游戏首页 | 模组管理 | 版本管理 |
+| :---: | :---: | :---: |
+| [![竖屏游戏首页](docs/images/shot-v133-p1.jpg)](docs/images/shot-v133-p1.jpg) | [![竖屏模组管理](docs/images/shot-v133-p2.jpg)](docs/images/shot-v133-p2.jpg) | [![竖屏版本管理](docs/images/shot-v133-p3.jpg)](docs/images/shot-v133-p3.jpg) |
+
+| 设置 | 关于 | 诊断 | 更多 |
+| :---: | :---: | :---: | :---: |
+| [![竖屏设置](docs/images/shot-v133-p4.jpg)](docs/images/shot-v133-p4.jpg) | [![竖屏关于](docs/images/shot-v133-p5.jpg)](docs/images/shot-v133-p5.jpg) | [![竖屏诊断](docs/images/shot-v133-p6.jpg)](docs/images/shot-v133-p6.jpg) | [![竖屏更多](docs/images/shot-v133-p7.jpg)](docs/images/shot-v133-p7.jpg) |
 
 ---
 
 ## 与手机原版的核心区别
 
-| 维度 | 手机原版（`com.megacrit.sts2re`） | **杀戮尖塔2 HD 平板版（本项目）** |
+| 维度 | 手机原版（`com.megacrit.sts2re`） | **杀戮尖塔2 HD（本项目）** |
 | :--- | :--- | :--- |
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或大面积留白 | **专为平板大屏重构全模块横屏工作台**，并完整保留与同步修复竖屏模式 |
 | 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.3`** / `versionCode=1016`） |
