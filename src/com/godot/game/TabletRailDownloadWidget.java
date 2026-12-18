@@ -49,6 +49,7 @@ public final class TabletRailDownloadWidget {
         public final int enabledModsCount;
         public final boolean hasPendingCrash;
         public final boolean hasLauncherUpdate;
+        public final int workshopUpdatableCount;
 
         public RailStatusSnapshot(
             boolean payloadReady,
@@ -57,11 +58,23 @@ public final class TabletRailDownloadWidget {
             boolean hasPendingCrash,
             boolean hasLauncherUpdate
         ) {
+            this(payloadReady, gameReady, enabledModsCount, hasPendingCrash, hasLauncherUpdate, 0);
+        }
+
+        public RailStatusSnapshot(
+            boolean payloadReady,
+            boolean gameReady,
+            int enabledModsCount,
+            boolean hasPendingCrash,
+            boolean hasLauncherUpdate,
+            int workshopUpdatableCount
+        ) {
             this.payloadReady = payloadReady;
             this.gameReady = gameReady;
             this.enabledModsCount = Math.max(0, enabledModsCount);
             this.hasPendingCrash = hasPendingCrash;
             this.hasLauncherUpdate = hasLauncherUpdate;
+            this.workshopUpdatableCount = Math.max(0, workshopUpdatableCount);
         }
     }
 
@@ -208,6 +221,14 @@ public final class TabletRailDownloadWidget {
                         attention ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY
                     );
                 }
+                // 空闲（无下载任务）时显示可更新的 MOD 数（已扣除屏蔽项）
+                if (status != null && status.workshopUpdatableCount > 0) {
+                    return BadgeSpec.count(
+                        status.workshopUpdatableCount,
+                        ExtraSettingsUi.COLOR_PRIMARY,
+                        ExtraSettingsUi.COLOR_ON_PRIMARY
+                    );
+                }
                 return BadgeSpec.hidden();
             case 4: // Versions
                 if (status != null && !status.payloadReady) {
@@ -282,7 +303,13 @@ public final class TabletRailDownloadWidget {
         } catch (Exception ignored) {
         }
 
-        return new RailStatusSnapshot(payloadReady, gameReady, enabledMods, hasPendingCrash, hasLauncherUpdate);
+        int workshopUpdatable = 0;
+        try {
+            workshopUpdatable = WorkshopUpdateBlockStore.countUpdatableExcludingBlocked(context);
+        } catch (Exception ignored) {
+        }
+
+        return new RailStatusSnapshot(payloadReady, gameReady, enabledMods, hasPendingCrash, hasLauncherUpdate, workshopUpdatable);
     }
 
     private static final class Holder implements TabletWorkshopDownloadManager.DownloadObserver {

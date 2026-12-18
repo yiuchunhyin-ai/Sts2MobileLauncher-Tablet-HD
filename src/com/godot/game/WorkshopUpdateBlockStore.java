@@ -1,0 +1,119 @@
+package com.godot.game;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * 创意工坊「屏蔽更新」持久化存储。
+ * 屏蔽只影响自动检查/一键全部更新/可更新计数/导航角标，不拦截详情页手动下载。
+ */
+public final class WorkshopUpdateBlockStore {
+    private static final String PREFS_NAME = "sts2_workshop_update_block";
+    private static final String KEY_BLOCKED_IDS = "blocked_ids";
+    private static final String STATUS_AVAILABLE = "available";
+
+    private WorkshopUpdateBlockStore() {
+    }
+
+    private static SharedPreferences prefs(Context context) {
+        return context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+    }
+
+    public static Set<String> getBlockedIds(Context context) {
+        if (context == null) {
+            return Collections.emptySet();
+        }
+        try {
+            Set<String> raw = prefs(context).getStringSet(KEY_BLOCKED_IDS, null);
+            if (raw == null || raw.isEmpty()) {
+                return Collections.emptySet();
+            }
+            return new LinkedHashSet<String>(raw);
+        } catch (Exception ignored) {
+            return Collections.emptySet();
+        }
+    }
+
+    public static int count(Context context) {
+        return getBlockedIds(context).size();
+    }
+
+    public static boolean isBlocked(Context context, String publishedFileId) {
+        if (context == null || publishedFileId == null) {
+            return false;
+        }
+        String id = publishedFileId.trim();
+        if (id.isEmpty()) {
+            return false;
+        }
+        return getBlockedIds(context).contains(id);
+    }
+
+    public static void setBlocked(Context context, String publishedFileId, boolean blocked) {
+        if (context == null || publishedFileId == null) {
+            return;
+        }
+        String id = publishedFileId.trim();
+        if (id.isEmpty()) {
+            return;
+        }
+        Set<String> copy = new HashSet<String>(getBlockedIds(context));
+        boolean changed = blocked ? copy.add(id) : copy.remove(id);
+        if (!changed) {
+            return;
+        }
+        prefs(context).edit().putStringSet(KEY_BLOCKED_IDS, copy).apply();
+    }
+
+    public static void clearAll(Context context) {
+        if (context == null) {
+            return;
+        }
+        try {
+            prefs(context).edit().remove(KEY_BLOCKED_IDS).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static boolean hasAvailableUpdate(SteamWorkshopLibrary.Entry entry) {
+        return entry != null && STATUS_AVAILABLE.equals(entry.updateStatus);
+    }
+
+    /** 可更新且未被屏蔽。 */
+    public static boolean isUpdatableExcludingBlocked(Context context, SteamWorkshopLibrary.Entry entry) {
+        return hasAvailableUpdate(entry) && !isBlocked(context, entry.publishedFileId);
+    }
+
+    /** 从本地工坊库读取可更新 MOD 数量（扣除已屏蔽），供导航角标使用。 */
+    public static int countUpdatableExcludingBlocked(Context context) {
+        if (context == null) {
+            return 0;
+        }
+        try {
+            List<SteamWorkshopLibrary.Entry> entries = new SteamWorkshopLibrary(context).listEntries();
+            if (entries == null || entries.isEmpty()) {
+                return 0;
+            }
+            Set<String> blocked = getBlockedIds(context);
+            int count = 0;
+            for (SteamWorkshopLibrary.Entry entry : entries) {
+                if (entry == null || !STATUS_AVAILABLE.equals(entry.updateStatus)) {
+                    continue;
+                }
+                String id = entry.publishedFileId != null ? entry.publishedFileId.trim() : "";
+                if (!id.isEmpty() && blocked.contains(id)) {
+                    continue;
+                }
+                count++;
+            }
+            return count;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+}

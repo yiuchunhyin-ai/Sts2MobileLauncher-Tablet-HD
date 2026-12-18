@@ -334,6 +334,15 @@ public final class WorkshopDownloadTestHelper {
         if (TabletRailDownloadWidget.computeBadgeSpec(4, null, cleanStatus).visible) throw new AssertionError("clean 4");
         if (TabletRailDownloadWidget.computeBadgeSpec(5, null, cleanStatus).visible) throw new AssertionError("clean 5");
         if (TabletRailDownloadWidget.computeBadgeSpec(6, null, cleanStatus).visible) throw new AssertionError("clean 6");
+
+        // Workshop badge: idle shows updatable count; active downloads take priority
+        TabletRailDownloadWidget.RailStatusSnapshot updStatus = new TabletRailDownloadWidget.RailStatusSnapshot(
+            true, true, 0, false, false, 3
+        );
+        TabletRailDownloadWidget.BadgeSpec updIdle = TabletRailDownloadWidget.computeBadgeSpec(3, null, updStatus);
+        if (!updIdle.visible || !updIdle.showNumber || updIdle.number != 3) throw new AssertionError("order 3 idle updatable count");
+        TabletRailDownloadWidget.BadgeSpec updBusy = TabletRailDownloadWidget.computeBadgeSpec(3, dlSnap, updStatus);
+        if (!updBusy.visible || !updBusy.showNumber || updBusy.number != 4) throw new AssertionError("order 3 download badge priority");
     }
 }
 """,
@@ -541,6 +550,7 @@ subprocess.check_call([
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadManager.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadService.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopDownloadsPage.java'),
+    os.path.join(src_dir, 'com/godot/game/WorkshopUpdateBlockStore.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopCollectionHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopDetailLayout.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopRotationHelper.java'),

@@ -5555,8 +5555,64 @@ def patch_workshop_downloads_refactor(classes11):
 """
     ws = replace_once(ws, '.method public tabletBuildContent()Landroid/view/View;', ws_bridges + '.method public tabletBuildContent()Landroid/view/View;', 'SteamWorkshopActivity extra tablet bridges')
 
+    # 屏蔽更新的 MOD 不参与可更新统计与一键全部更新（详情页手动下载仍允许）
+    old_upd_loop = """    sget-object v4, Lcom/godot/game/SteamWorkshopActivity$WorkshopInstallState;->INSTALLED:Lcom/godot/game/SteamWorkshopActivity$WorkshopInstallState;
+
+    if-ne v3, v4, :cond_0
+
+    .line 2039
+    invoke-interface {v0, v2}, Ljava/util/List;->add(Ljava/lang/Object;)Z"""
+    new_upd_loop = """    sget-object v4, Lcom/godot/game/SteamWorkshopActivity$WorkshopInstallState;->INSTALLED:Lcom/godot/game/SteamWorkshopActivity$WorkshopInstallState;
+
+    if-ne v3, v4, :cond_0
+
+    iget-object v3, v2, Lcom/godot/game/SteamWorkshopLibrary$Entry;->publishedFileId:Ljava/lang/String;
+
+    invoke-static {p0, v3}, Lcom/godot/game/WorkshopUpdateBlockStore;->isBlocked(Landroid/content/Context;Ljava/lang/String;)Z
+
+    move-result v3
+
+    if-eqz v3, :cond_add_blocked_upd
+
+    goto :cond_0
+
+    :cond_add_blocked_upd
+    .line 2039
+    invoke-interface {v0, v2}, Ljava/util/List;->add(Ljava/lang/Object;)Z"""
+    if 'WorkshopUpdateBlockStore' not in ws:
+        ws = replace_once(ws, old_upd_loop, new_upd_loop, 'updatableEntries skip blocked')
+
     with open(ws_path, 'w', encoding='utf-8') as f:
         f.write(ws)
+
+    # 检查更新汇总的可更新数扣除已屏蔽项
+    lib_path = os.path.join(classes11, 'SteamWorkshopLibrary.smali')
+    with open(lib_path, 'r', encoding='utf-8') as f:
+        lib = f.read()
+    old_avail = """    .line 282
+    add-int/lit8 v17, v17, 0x1
+
+    goto :goto_1"""
+    new_avail = """    .line 282
+    iget-object v5, v1, Lcom/godot/game/SteamWorkshopLibrary;->context:Landroid/content/Context;
+
+    iget-object v13, v11, Lcom/godot/game/SteamWorkshopLibrary$Entry;->publishedFileId:Ljava/lang/String;
+
+    invoke-static {v5, v13}, Lcom/godot/game/WorkshopUpdateBlockStore;->isBlocked(Landroid/content/Context;Ljava/lang/String;)Z
+
+    move-result v5
+
+    if-nez v5, :cond_skip_blocked_avail
+
+    add-int/lit8 v17, v17, 0x1
+
+    :cond_skip_blocked_avail
+    goto :goto_1"""
+    if 'WorkshopUpdateBlockStore' not in lib:
+        lib = replace_once(lib, old_avail, new_avail, 'updateCheckResults exclude blocked')
+        with open(lib_path, 'w', encoding='utf-8') as f:
+            f.write(lib)
+
     print("Workshop background download manager, service & UI hooks patched.")
 
 
