@@ -139,9 +139,9 @@ public final class TabletAboutPageLayout {
             TabletUiHelper.tr(context, "原版启动器更新", "原版啟動器更新", "Upstream launcher update"),
             TabletUiHelper.tr(
                 context,
-                "手机原版 ModinMobileSTS · 当前基线 v0.1.15",
-                "手機原版 ModinMobileSTS · 目前基線 v0.1.15",
-                "Original ModinMobileSTS build · based on v0.1.15"
+                "手机原版基线 v0.1.15",
+                "手機原版基線 v0.1.15",
+                "Mobile baseline v0.1.15"
             ),
             check
         );

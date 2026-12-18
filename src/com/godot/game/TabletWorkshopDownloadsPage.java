@@ -878,10 +878,19 @@ public final class TabletWorkshopDownloadsPage {
             this.manager = TabletWorkshopDownloadManager.getInstance(activity);
             this.latestSnap = manager.getSnapshot();
             this.libraryQuery = savedLibraryQuery != null ? savedLibraryQuery : "";
-            if (savedFilter >= 0) {
-                this.activeFilter = savedFilter;
+            if (hasPendingOrActiveWork(latestSnap)) {
+                int attnCount = latestSnap.attentionCount() + latestSnap.pausedCount;
+                if (savedFilter == FILTER_ATTENTION && attnCount > 0) {
+                    this.activeFilter = FILTER_ATTENTION;
+                } else if (savedFilter == FILTER_ALL) {
+                    this.activeFilter = FILTER_ALL;
+                } else {
+                    this.activeFilter = FILTER_QUEUE;
+                }
+            } else if (savedFilter == FILTER_ALL) {
+                this.activeFilter = FILTER_ALL;
             } else {
-                this.activeFilter = hasPendingOrActiveWork(latestSnap) ? FILTER_QUEUE : FILTER_LIBRARY;
+                this.activeFilter = FILTER_LIBRARY;
             }
             buildBody();
         }

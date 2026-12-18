@@ -3477,7 +3477,7 @@ def patch_about_strings():
         'res/values-zh/strings.xml': [
             (
                 '<string name="author_wsdx233_desc">此启动器作者，可以到B站我的动态查看更新，或者到Github查看此启动器源码</string>',
-                '<string name="author_wsdx233_desc">本平板版基于 Wsdx233 原版启动器改造更新，专为平板横屏重构；可点击下方查看原作者 B 站动态或原版源码</string>',
+                '<string name="author_wsdx233_desc">原版启动器作者 · 本平板版基于其改造优化</string>',
             ),
             (
                 '<string name="update_check_title">检查启动器更新</string>',
@@ -3485,13 +3485,13 @@ def patch_about_strings():
             ),
             (
                 '<string name="update_check_desc">启动时检查更新</string>',
-                '<string name="update_check_desc">本改造版（Tablet HD）更新</string>',
+                '<string name="update_check_desc">平板 HD 版更新检查</string>',
             ),
         ],
         'res/values-b+zh+Hant/strings.xml': [
             (
                 '<string name="author_wsdx233_desc">此啟動器作者，可以到B站我的動態檢視更新，或者到Github檢視此啟動器原始碼</string>',
-                '<string name="author_wsdx233_desc">本平板版基於 Wsdx233 原版啟動器改造更新，專為平板橫屏重構；可點擊下方查看原作者 B 站動態或原版原始碼</string>',
+                '<string name="author_wsdx233_desc">原版啟動器作者 · 本平板版基於其改造最佳化</string>',
             ),
             (
                 '<string name="update_check_title">檢查啟動器更新</string>',
@@ -3499,13 +3499,13 @@ def patch_about_strings():
             ),
             (
                 '<string name="update_check_desc">啟動時檢查更新</string>',
-                '<string name="update_check_desc">本改造版（Tablet HD）更新</string>',
+                '<string name="update_check_desc">平板 HD 版更新檢查</string>',
             ),
         ],
         'res/values/strings.xml': [
             (
                 '<string name="author_wsdx233_desc">Main author of this mobile port.</string>',
-                '<string name="author_wsdx233_desc">Original author of the mobile launcher. This tablet build is a modified fork based on the original project.</string>',
+                '<string name="author_wsdx233_desc">Original launcher author · Tablet fork based on his work</string>',
             ),
             (
                 '<string name="update_check_title">Check for launcher updates</string>',
@@ -3513,7 +3513,7 @@ def patch_about_strings():
             ),
             (
                 '<string name="update_check_desc">Automatically checks the GitHub releases of ModinMobileSTS/Sts2MobileLauncher when Extra Settings opens.</string>',
-                '<string name="update_check_desc">Tablet HD build updates</string>',
+                '<string name="update_check_desc">Check Tablet HD updates</string>',
             ),
         ],
     }
