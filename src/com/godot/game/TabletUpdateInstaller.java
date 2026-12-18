@@ -2,6 +2,7 @@ package com.godot.game;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.net.Uri;
@@ -10,6 +11,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.format.Formatter;
+import android.util.Log;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -298,7 +300,16 @@ public final class TabletUpdateInstaller {
         return sb.toString();
     }
 
-    private static void installApk(Activity activity, File apk) {
+    private static void installApk(final Activity activity, final File apk) {
+        if (apk == null || !apk.exists() || apk.length() <= 0L) {
+            showInstallError(activity, "安装包不存在或为空", apk);
+            return;
+        }
+        Toast.makeText(
+            activity,
+            TabletUiHelper.tr(activity, "下载完成，正在调起安装…", "下載完成，正在調起安裝…", "Download complete, opening installer…"),
+            Toast.LENGTH_SHORT
+        ).show();
         if (Build.VERSION.SDK_INT >= 26) {
             boolean allowed;
             try {
@@ -307,27 +318,72 @@ public final class TabletUpdateInstaller {
                 allowed = true;
             }
             if (!allowed) {
-                try {
-                    Intent settingsIntent = new Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + activity.getPackageName())
-                    );
-                    activity.startActivity(settingsIntent);
-                } catch (Exception ignored) {
-                }
-                Toast.makeText(
-                    activity,
-                    TabletUiHelper.tr(
-                        activity,
-                        "请允许本应用安装未知应用，然后重新点击下载",
-                        "請允許本應用安裝未知應用，然後重新點擊下載",
-                        "Allow installing unknown apps, then tap download again"
-                    ),
-                    Toast.LENGTH_LONG
-                ).show();
+                showInstallPermissionDialog(activity, apk);
                 return;
             }
         }
+        launchInstaller(activity, apk);
+    }
+
+    private static void showInstallPermissionDialog(final Activity activity, final File apk) {
+        new MaterialAlertDialogBuilder(activity)
+            .setTitle(TabletUiHelper.tr(activity, "需要安装权限", "需要安裝權限", "Install permission required"))
+            .setMessage(
+                TabletUiHelper.tr(
+                    activity,
+                    "请允许「杀戮尖塔2 HD」安装未知应用，然后返回点击「重试安装」。",
+                    "請允許「殺戮尖塔2 HD」安裝未知應用，然後返回點擊「重試安裝」。",
+                    "Allow \"Slay the Spire 2 HD\" to install unknown apps, then tap Retry."
+                )
+            )
+            .setPositiveButton(
+                TabletUiHelper.tr(activity, "去设置", "前往設定", "Open settings"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        openUnknownSourcesSettings(activity);
+                    }
+                }
+            )
+            .setNeutralButton(
+                TabletUiHelper.tr(activity, "重试安装", "重試安裝", "Retry"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        installApk(activity, apk);
+                    }
+                }
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
+    }
+
+    private static void openUnknownSourcesSettings(Activity activity) {
+        try {
+            activity.startActivity(new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + activity.getPackageName())
+            ));
+            Toast.makeText(
+                activity,
+                TabletUiHelper.tr(
+                    activity,
+                    "授权后请返回，再次点击「应用内下载并安装」",
+                    "授權後請返回，再次點擊「應用內下載並安裝」",
+                    "After granting, return and tap Download and install again"
+                ),
+                Toast.LENGTH_LONG
+            ).show();
+        } catch (Exception e) {
+            Toast.makeText(
+                activity,
+                TabletUiHelper.tr(activity, "无法打开系统设置", "無法開啟系統設定", "Unable to open system settings"),
+                Toast.LENGTH_LONG
+            ).show();
+        }
+    }
+
+    private static void launchInstaller(final Activity activity, final File apk) {
         try {
             Uri uri = FileProvider.getUriForFile(
                 activity,
@@ -337,12 +393,72 @@ public final class TabletUpdateInstaller {
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(uri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.setClipData(ClipData.newRawUri("apk", uri));
             activity.startActivity(intent);
         } catch (ActivityNotFoundException e) {
-            openBrowser(activity);
+            launchInstallerFallback(activity, apk);
         } catch (Exception e) {
-            showFailure(activity, e.getMessage());
+            Log.e("TabletUpdateInstaller", "install intent failed", e);
+            showInstallError(activity, e.getMessage(), apk);
         }
+    }
+
+    private static void launchInstallerFallback(final Activity activity, final File apk) {
+        try {
+            Uri uri = FileProvider.getUriForFile(
+                activity,
+                activity.getPackageName() + ".fileprovider",
+                apk
+            );
+            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            intent.setData(uri);
+            intent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.setClipData(ClipData.newRawUri("apk", uri));
+            activity.startActivity(intent);
+        } catch (Exception e) {
+            Log.e("TabletUpdateInstaller", "fallback install intent failed", e);
+            showInstallError(activity, e.getMessage(), apk);
+        }
+    }
+
+    private static void showInstallError(final Activity activity, String detail, final File apk) {
+        if (activity == null || activity.isFinishing()) {
+            return;
+        }
+        new MaterialAlertDialogBuilder(activity)
+            .setTitle(TabletUiHelper.tr(activity, "无法调起安装", "無法調起安裝", "Unable to open installer"))
+            .setMessage(
+                TabletUiHelper.tr(
+                    activity,
+                    "安装包已下载，但系统安装器没有启动。\n" + (detail == null ? "" : detail)
+                        + "\n\n请允许「安装未知应用」后重试；若仍无反应，可手动安装。",
+                    "安裝包已下載，但系統安裝器沒有啟動。\n" + (detail == null ? "" : detail)
+                        + "\n\n請允許「安裝未知應用」後重試；若仍無反應，可手動安裝。",
+                    "The APK downloaded, but the system installer did not open.\n" + (detail == null ? "" : detail)
+                        + "\n\nAllow installing unknown apps and retry; if it still fails, install manually."
+                )
+            )
+            .setPositiveButton(
+                TabletUiHelper.tr(activity, "重试安装", "重試安裝", "Retry"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        installApk(activity, apk);
+                    }
+                }
+            )
+            .setNeutralButton(
+                TabletUiHelper.tr(activity, "打开 Release 页面", "開啟 Release 頁面", "Open release page"),
+                new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        openBrowser(activity);
+                    }
+                }
+            )
+            .setNegativeButton(TabletUiHelper.tr(activity, "关闭", "關閉", "Close"), null)
+            .show();
     }
 
     private static void openBrowser(Activity activity) {
