@@ -1,5 +1,6 @@
 package com.godot.game;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Typeface;
@@ -258,6 +259,13 @@ public final class TabletCrashDiagnosticsHelper {
     }
 
     /** 点击后立即给出反馈（避免“无反应”错觉），再进入后台诊断。 */
+    public static void openDiagnostics(final Activity activity, final ExtraSettingsActions actions) {
+        if (activity == null || actions == null) {
+            return;
+        }
+        startDiagnostics(activity, actions, null, null);
+    }
+
     private static void startDiagnostics(
         final Context context,
         final ExtraSettingsActions actions,

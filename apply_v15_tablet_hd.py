@@ -3745,6 +3745,252 @@ def patch_v105_features():
     print("Update download and settings search patched.")
 
 
+def patch_more_diagnostics_nav():
+    """一级导航：设置+关于收进「更多」，腾出「诊断」。"""
+    # 字符串
+    strings = {
+        'res/values/strings.xml': (
+            '<string name="tab_diagnostics">Diagnostics</string>\n'
+            '    <string name="tab_more">More</string>\n'
+        ),
+        'res/values-zh/strings.xml': (
+            '<string name="tab_diagnostics">诊断</string>\n'
+            '    <string name="tab_more">更多</string>\n'
+        ),
+        'res/values-b+zh+Hant/strings.xml': (
+            '<string name="tab_diagnostics">診斷</string>\n'
+            '    <string name="tab_more">更多</string>\n'
+        ),
+    }
+    for rel, block in strings.items():
+        p_str = os.path.join(TARGET_BASE, rel)
+        if not os.path.exists(p_str):
+            continue
+        with open(p_str, 'r', encoding='utf-8') as f:
+            cs = f.read()
+        if 'name="tab_diagnostics"' not in cs:
+            cs = cs.replace('</resources>', '    ' + block + '</resources>')
+            with open(p_str, 'w', encoding='utf-8') as f:
+                f.write(cs)
+
+    # 旧设置/关于页面使用隐藏 id，供「更多」页内部跳转
+    p_ids = os.path.join(TARGET_BASE, 'res', 'values', 'ids.xml')
+    with open(p_ids, 'r', encoding='utf-8') as f:
+        ci = f.read()
+    if 'name="nav_legacy_settings"' not in ci:
+        ci = ci.replace(
+            '</resources>',
+            '    <item type="id" name="nav_legacy_settings" />\n'
+            '    <item type="id" name="nav_legacy_about" />\n'
+            '</resources>'
+        )
+        with open(p_ids, 'w', encoding='utf-8') as f:
+            f.write(ci)
+
+    # 菜单：设置→诊断，关于→更多
+    p_menu = os.path.join(TARGET_BASE, 'res', 'menu', 'menu_extra_settings_nav.xml')
+    with open(p_menu, 'r', encoding='utf-8') as f:
+        cm = f.read()
+    cm = cm.replace(
+        '<item android:icon="@drawable/ic_settings_24" android:id="@id/nav_settings" android:orderInCategory="5" android:title="@string/tab_settings" />',
+        '<item android:icon="@drawable/ic_ms_bug_report_24" android:id="@id/nav_settings" android:orderInCategory="5" android:title="@string/tab_diagnostics" />'
+    )
+    cm = cm.replace(
+        '<item android:icon="@drawable/ic_info_24" android:id="@id/nav_about" android:orderInCategory="6" android:title="@string/tab_about" />',
+        '<item android:icon="@drawable/ic_ms_more_horiz_24" android:id="@id/nav_about" android:orderInCategory="6" android:title="@string/tab_more" />'
+    )
+    with open(p_menu, 'w', encoding='utf-8') as f:
+        f.write(cm)
+
+    # GameSettingsActivity：图标覆盖 + openTab + 内部打开设置/关于
+    p_activity = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game', 'GameSettingsActivity.smali')
+    with open(p_activity, 'r', encoding='utf-8') as f:
+        ca = f.read()
+
+    ca = ca.replace(
+        """    sget v3, Lcom/godot/game/R$id;->nav_settings:I
+
+    invoke-interface {v2, v3}, Landroid/view/Menu;->findItem(I)Landroid/view/MenuItem;
+
+    move-result-object v2
+
+    const-string v3, "settings\"""",
+        """    sget v3, Lcom/godot/game/R$id;->nav_settings:I
+
+    invoke-interface {v2, v3}, Landroid/view/Menu;->findItem(I)Landroid/view/MenuItem;
+
+    move-result-object v2
+
+    const-string v3, "bug_report\""""
+    )
+    ca = ca.replace(
+        """    sget v3, Lcom/godot/game/R$id;->nav_about:I
+
+    invoke-interface {v2, v3}, Landroid/view/Menu;->findItem(I)Landroid/view/MenuItem;
+
+    move-result-object v2
+
+    const-string v3, "info\"""",
+        """    sget v3, Lcom/godot/game/R$id;->nav_about:I
+
+    invoke-interface {v2, v3}, Landroid/view/Menu;->findItem(I)Landroid/view/MenuItem;
+
+    move-result-object v2
+
+    const-string v3, "more_horiz\""""
+    )
+
+    old_settings_case = """    :cond_4
+    sget v0, Lcom/godot/game/R$id;->nav_settings:I
+
+    if-ne p1, v0, :cond_5
+
+    .line 422
+    new-instance v0, Lcom/godot/game/SettingsPage;
+
+    iget-object v1, p0, Lcom/godot/game/GameSettingsActivity;->repository:Lcom/godot/game/ExtraSettingsRepository;
+
+    invoke-direct {v0, p0, v1, p0}, Lcom/godot/game/SettingsPage;-><init>(Landroid/content/Context;Lcom/godot/game/ExtraSettingsRepository;Lcom/godot/game/ExtraSettingsActions;)V
+
+    invoke-virtual {v0}, Lcom/godot/game/SettingsPage;->build()Landroid/view/View;
+
+    move-result-object v0
+
+    .restart local v0    # "page":Landroid/view/View;
+    goto :goto_0
+
+    .line 423
+    .end local v0    # "page":Landroid/view/View;
+    :cond_5
+"""
+    new_settings_case = """    :cond_4
+    sget v0, Lcom/godot/game/R$id;->nav_legacy_settings:I
+
+    if-ne p1, v0, :cond_4a
+
+    new-instance v0, Lcom/godot/game/SettingsPage;
+
+    iget-object v1, p0, Lcom/godot/game/GameSettingsActivity;->repository:Lcom/godot/game/ExtraSettingsRepository;
+
+    invoke-direct {v0, p0, v1, p0}, Lcom/godot/game/SettingsPage;-><init>(Landroid/content/Context;Lcom/godot/game/ExtraSettingsRepository;Lcom/godot/game/ExtraSettingsActions;)V
+
+    invoke-virtual {v0}, Lcom/godot/game/SettingsPage;->build()Landroid/view/View;
+
+    move-result-object v0
+
+    goto :goto_0
+
+    :cond_4a
+    sget v0, Lcom/godot/game/R$id;->nav_legacy_about:I
+
+    if-ne p1, v0, :cond_4b
+
+    new-instance v0, Lcom/godot/game/AboutPage;
+
+    invoke-direct {v0, p0, p0}, Lcom/godot/game/AboutPage;-><init>(Landroid/content/Context;Lcom/godot/game/ExtraSettingsActions;)V
+
+    invoke-virtual {v0}, Lcom/godot/game/AboutPage;->build()Landroid/view/View;
+
+    move-result-object v0
+
+    goto :goto_0
+
+    :cond_4b
+    sget v0, Lcom/godot/game/R$id;->nav_settings:I
+
+    if-ne p1, v0, :cond_5
+
+    invoke-static {p0, p0}, Lcom/godot/game/TabletDiagnosticsPage;->create(Lcom/godot/game/GameSettingsActivity;Lcom/godot/game/ExtraSettingsActions;)Landroid/view/View;
+
+    move-result-object v0
+
+    goto :goto_0
+
+    .line 423
+    .end local v0    # "page":Landroid/view/View;
+    :cond_5
+"""
+    ca = replace_once(ca, old_settings_case, new_settings_case, 'openTab legacy settings/about + diagnostics')
+
+    old_about_case = """    :cond_5
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    if-ne p1, v0, :cond_6
+
+    .line 424
+    new-instance v0, Lcom/godot/game/AboutPage;
+
+    invoke-direct {v0, p0, p0}, Lcom/godot/game/AboutPage;-><init>(Landroid/content/Context;Lcom/godot/game/ExtraSettingsActions;)V
+
+    invoke-virtual {v0}, Lcom/godot/game/AboutPage;->build()Landroid/view/View;
+
+    move-result-object v0
+
+    .restart local v0    # "page":Landroid/view/View;
+    goto :goto_0
+
+    .line 426
+    .end local v0    # "page":Landroid/view/View;
+    :cond_6
+"""
+    new_about_case = """    :cond_5
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    if-ne p1, v0, :cond_6
+
+    .line 424
+    invoke-static {p0, p0}, Lcom/godot/game/TabletMorePage;->create(Lcom/godot/game/GameSettingsActivity;)Landroid/view/View;
+
+    move-result-object v0
+
+    goto :goto_0
+
+    .line 426
+    .end local v0    # "page":Landroid/view/View;
+    :cond_6
+"""
+    ca = replace_once(ca, old_about_case, new_about_case, 'openTab more page')
+
+    if '.method public openSettings()V' not in ca:
+        methods = """.method public openSettings()V
+    .locals 2
+
+    sget v0, Lcom/godot/game/R$id;->nav_legacy_settings:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+
+    invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
+
+    return-void
+.end method
+
+.method public openAbout()V
+    .locals 2
+
+    sget v0, Lcom/godot/game/R$id;->nav_legacy_about:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+
+    invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
+
+    return-void
+.end method
+
+"""
+        ca = ca.replace('.method private openTab(I)V', methods + '.method private openTab(I)V', 1)
+
+    with open(p_activity, 'w', encoding='utf-8') as f:
+        f.write(ca)
+
+
 def patch_llm_log_analysis():
     """日志助手：配置弹窗增加“获取模型列表”；HTTP 错误带出响应正文。"""
     p_activity = os.path.join(TARGET_BASE, 'smali_classes12', 'com', 'godot', 'game', 'loganalysis', 'LogAnalysisActivity.smali')
@@ -4432,6 +4678,7 @@ def main():
     patch_nav_rail_inset()
     patch_v105_features()
     patch_workshop_nav()
+    patch_more_diagnostics_nav()
     patch_llm_log_analysis()
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 

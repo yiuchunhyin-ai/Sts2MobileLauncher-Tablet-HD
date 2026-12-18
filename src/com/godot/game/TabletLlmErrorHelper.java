@@ -16,6 +16,11 @@ public final class TabletLlmErrorHelper {
         } catch (Throwable ignored) {
         }
         body = snippet(body);
+        String lower = body.toLowerCase(java.util.Locale.ROOT);
+        if (code == 429 || lower.contains("quota_exceeded") || lower.contains("tpm") || lower.contains("rate limit")) {
+            return "模型服务额度/频率已用尽（HTTP " + code + "）：" + body
+                + "。请稍后再试、减少日志量，或更换模型/提高配额。";
+        }
         return "服务返回 HTTP " + code
             + (body.isEmpty() ? "" : "：" + body)
             + "；请检查地址、密钥、模型和工具支持";

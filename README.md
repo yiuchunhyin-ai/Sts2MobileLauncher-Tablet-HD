@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.2.0-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.3.0-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.2.0">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.2.0-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.0">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.3.0-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,14 +23,14 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.2.0`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板横屏重新构建了完整的启动器工作台，同时完整保留并同步修复竖屏模式。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.3.0`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板横屏重新构建了完整的启动器工作台，同时完整保留并同步修复竖屏模式。
 
 - **横屏全面平板化**：游戏 / 模组 / 版本 / 设置 / 关于 / 创意工坊均按平板重新排布，不再是把手机单列布局简单拉伸到 1180dp。
 - **竖屏零回归**：所有平板布局仅在 `ExtraSettingsUi.isWideLayout(context)` 命中时启用；竖屏继续走原版代码路径，并同步了开关样式与 BBCode 清理等修复。
 - **独立项目定位**：不依附于原版 HD 版本，直接以手机原版为能力对比基准；本仓库同时托管全部扩展源码、构建脚本与升级指南。
 - **不包含游戏本体**：需要用户自行导入合法拥有的 PC 版游戏数据，仓库不分发任何商业游戏资源。
 
-> 当前版本：**`v1.2.0`**（`versionCode = 1012`）  
+> 当前版本：**`v1.3.0`**（`versionCode = 1013`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -58,7 +58,7 @@
 | 维度 | 手机原版（`com.megacrit.sts2re`） | **杀戮尖塔2 HD 平板版（本项目）** |
 | :--- | :--- | :--- |
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或大面积留白 | **专为平板大屏重构全模块横屏工作台**，并完整保留与同步修复竖屏模式 |
-| 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.2.0`** / `versionCode=1012`） |
+| 包名 / 版本 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.0`** / `versionCode=1013`） |
 | 更新源 | 跟随手机原版发布节奏 | 独立维护于本仓库，内置**API → Atom → latest 重定向**三级容错更新检查 |
 | 扩展能力 | 基础启动、本地 MOD 启禁与工坊单条目浏览 | 新增**工坊标签筛选 / 合集批量下载 / 评论区 / 多图画廊**、**Mod 方案分享与二分排障**、**局内浮动快捷键条**、**崩溃归因与安全模式**、**存档备注锁定**等 |
 
@@ -109,6 +109,7 @@
 21. **设置与工坊页细节优化（v1.1.0）**：设置 → 操作页右侧卡片底部空白占位移除，快捷键盘条改为两列卡片下方通栏展示；工坊顶栏搜索按钮从左侧移到右侧下载/设置按钮组，横竖屏同步。
 22. **卡片样式统一（v1.1.1）**：设置 → 操作页「局内自定义浮动快捷键条」与游戏页「运行异常诊断 & 安全模式启动」改为与其他功能卡片一致的标准卡片背景 + 1dp 描边，圆角统一为 14dp。
 23. **日志助手模型获取与错误诊断（v1.2.0）**：配置模型服务新增「获取模型列表」，自动请求 `/models` 并选择回填 Model ID；HTTP 401/403 等错误会显示服务返回正文，不再只有状态码，便于判断是地址、Key 还是模型权限问题。
+24. **诊断一级入口与「更多」页（v1.3.0）**：一级导航调整为「游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多」；设置与关于收进「更多」页；「诊断」页集中提供异常诊断与安全模式、查看日志、日志助手（AI）。HTTP 429 配额耗尽会显示明确提示。
 
 ---
 
@@ -116,7 +117,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.2.0](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.2.0)
+- **最新版本**：[Releases · v1.3.0](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.0)
 - **安装包**：`杀戮尖塔2 HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 

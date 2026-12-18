@@ -37,5 +37,11 @@ public final class R {
         public static int ic_add_circle_24;
         public static int ic_build_24;
         public static int ic_bolt_24;
+        public static int ic_settings_24;
+        public static int ic_ms_bug_report_24;
+        public static int ic_ms_description_24;
+        public static int ic_ms_auto_awesome_24;
+        public static int ic_ms_chevron_right_24;
+        public static int ic_ms_more_horiz_24;
     }
 }
