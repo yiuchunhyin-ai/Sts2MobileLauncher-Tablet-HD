@@ -1337,6 +1337,30 @@ public final class TabletWorkshopDownloadManager {
         dispatchSnapshotNow(snap);
     }
 
+    public void clearCompletedTasks() {
+        clearTasksWithState(TaskState.COMPLETED);
+    }
+
+    public void clearFailedTasks() {
+        clearTasksWithState(TaskState.FAILED);
+    }
+
+    private void clearTasksWithState(TaskState target) {
+        ManagerSnapshot snap;
+        synchronized (lock) {
+            for (int i = orderedTasks.size() - 1; i >= 0; i--) {
+                TaskRecord rec = orderedTasks.get(i);
+                if (rec.state == target) {
+                    orderedTasks.remove(i);
+                    tasksById.remove(rec.publishedFileId);
+                }
+            }
+            persistTasksLocked();
+            snap = buildSnapshotLocked();
+        }
+        dispatchSnapshotNow(snap);
+    }
+
     public ConflictPayload getConflictPayload(String publishedFileId) {
         synchronized (lock) {
             TaskRecord rec = tasksById.get(publishedFileId);

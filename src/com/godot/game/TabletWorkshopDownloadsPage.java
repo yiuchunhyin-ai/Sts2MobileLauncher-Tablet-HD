@@ -741,6 +741,49 @@ public final class TabletWorkshopDownloadsPage {
         return out;
     }
 
+    private static java.util.Set<String> taskIdSet(TabletWorkshopDownloadManager.ManagerSnapshot snap) {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        if (snap != null && snap.tasks != null) {
+            for (TabletWorkshopDownloadManager.TaskSnapshot t : snap.tasks) {
+                if (t != null && t.publishedFileId != null) {
+                    String id = t.publishedFileId.trim();
+                    if (!id.isEmpty()) {
+                        ids.add(id);
+                    }
+                }
+            }
+        }
+        return ids;
+    }
+
+    /** 可更新 MOD 列表，排除下载管理里已有同 ID 任务的条目（任意任务状态），避免同一 MOD 重复出现在两处。 */
+    public static List<SteamWorkshopLibrary.Entry> collectUpdatablesExcludingTasks(
+        SteamWorkshopActivity activity,
+        TabletWorkshopDownloadManager.ManagerSnapshot snap
+    ) {
+        List<SteamWorkshopLibrary.Entry> all = collectUpdatables(activity);
+        java.util.Set<String> ids = taskIdSet(snap);
+        if (ids.isEmpty()) {
+            return all;
+        }
+        List<SteamWorkshopLibrary.Entry> out = new ArrayList<>();
+        for (SteamWorkshopLibrary.Entry entry : all) {
+            if (entry == null) {
+                continue;
+            }
+            String id = entry.publishedFileId != null ? entry.publishedFileId.trim() : "";
+            if (!id.isEmpty() && ids.contains(id)) {
+                continue;
+            }
+            out.add(entry);
+        }
+        return out;
+    }
+
+    public static int remainingUpdatableCount(SteamWorkshopActivity activity, TabletWorkshopDownloadManager.ManagerSnapshot snap) {
+        return collectUpdatablesExcludingTasks(activity, snap).size();
+    }
+
     /** 重新统计本地已安装工坊 MOD 的可更新数（扣除已屏蔽），并刷新工坊顶栏下载图标徽章。 */
     public static void refreshHeaderUpdateBadge(SteamWorkshopActivity activity) {
         if (activity == null || activity.destroyed) {
@@ -760,8 +803,7 @@ public final class TabletWorkshopDownloadsPage {
         if (badge == null || snap == null) {
             return;
         }
-        Integer cachedUpdatable = HEADER_UPDATE_COUNTS.get(activity);
-        int updatable = cachedUpdatable != null ? cachedUpdatable.intValue() : 0;
+        int updatable = remainingUpdatableCount(activity, snap);
         int count = unifiedBadgeCount(updatable, snap);
         if (count <= 0) {
             badge.setVisibility(View.GONE);
@@ -1186,7 +1228,7 @@ public final class TabletWorkshopDownloadsPage {
             if (drawerEntryWrapper == null || drawerEntryBadge == null) {
                 return;
             }
-            int count = unifiedBadgeCount(collectUpdatableEntries().size(), snap);
+            int count = unifiedBadgeCount(remainingUpdatableCount(activity, snap), snap);
             if (count <= 0) {
                 drawerEntryBadge.setVisibility(View.GONE);
                 return;
@@ -1962,7 +2004,7 @@ public final class TabletWorkshopDownloadsPage {
             } else if (activeTab == TAB_ATTENTION && a == 0 && q > 0) {
                 activeTab = TAB_QUEUE;
             } else if (activeTab == TAB_ATTENTION && a == 0 && q == 0) {
-                if (!collectUpdatables(activity).isEmpty()) {
+                if (!collectUpdatablesExcludingTasks(activity, latestSnap).isEmpty()) {
                     activeTab = TAB_QUEUE;
                 }
             }
@@ -2343,33 +2385,64 @@ public final class TabletWorkshopDownloadsPage {
             footerDivider.setBackgroundColor(Color.argb(24, 143, 150, 165));
             panel.addView(footerDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(activity, 1)));
 
-            LinearLayout footer = ExtraSettingsUi.horizontal(activity);
+            LinearLayout footer = ExtraSettingsUi.vertical(activity);
             footerWrapRef = footer;
             footer.setBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
-            footer.setGravity(Gravity.CENTER_VERTICAL);
             footer.setPadding(
                 ExtraSettingsUi.dp(activity, 16),
                 ExtraSettingsUi.dp(activity, 11),
                 ExtraSettingsUi.dp(activity, 16),
                 ExtraSettingsUi.dp(activity, 11)
             );
-            footer.setClickable(true);
-            footerCount = ExtraSettingsUi.text(activity, "", 12f, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Typeface.NORMAL);
-            footerCount.setSingleLine(true);
-            footerCount.setEllipsize(TextUtils.TruncateAt.END);
-            footer.addView(footerCount, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            TextView go = ExtraSettingsUi.text(
+
+            MaterialCardView libraryEntry = ExtraSettingsUi.card(activity);
+            libraryEntry.setRadius(ExtraSettingsUi.dp(activity, 14));
+            libraryEntry.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE_CONTAINER);
+            libraryEntry.setStrokeColor(Color.argb(45, 143, 150, 165));
+            libraryEntry.setStrokeWidth(ExtraSettingsUi.dp(activity, 1));
+            libraryEntry.setClickable(true);
+            libraryEntry.setFocusable(true);
+            libraryEntry.setContentDescription(TabletUiHelper.tr(activity, "打开已下载库", "開啟已下載庫", "Open downloaded library"));
+            libraryEntry.setOnClickListener(v -> openLibraryPage());
+            LinearLayout libContent = ExtraSettingsUi.cardContent(activity, libraryEntry);
+            libContent.setOrientation(LinearLayout.HORIZONTAL);
+            libContent.setGravity(Gravity.CENTER_VERTICAL);
+            libContent.setPadding(
+                ExtraSettingsUi.dp(activity, 12),
+                ExtraSettingsUi.dp(activity, 11),
+                ExtraSettingsUi.dp(activity, 12),
+                ExtraSettingsUi.dp(activity, 11)
+            );
+            ImageView libIcon = new ImageView(activity);
+            libIcon.setImageResource(R.drawable.ic_folder_24);
+            libIcon.setColorFilter(ExtraSettingsUi.COLOR_PRIMARY);
+            libContent.addView(libIcon, new LinearLayout.LayoutParams(ExtraSettingsUi.dp(activity, 24), ExtraSettingsUi.dp(activity, 24)));
+            LinearLayout libTexts = ExtraSettingsUi.vertical(activity);
+            LinearLayout.LayoutParams ltLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            ltLp.setMarginStart(ExtraSettingsUi.dp(activity, 10));
+            libContent.addView(libTexts, ltLp);
+            TextView libTitle = ExtraSettingsUi.text(
                 activity,
-                TabletUiHelper.tr(activity, "查看全部 ›", "查看全部 ›", "View all ›"),
-                12f,
-                ExtraSettingsUi.COLOR_PRIMARY,
+                TabletUiHelper.tr(activity, "已下载库", "已下載庫", "Downloaded Library"),
+                13.5f,
+                ExtraSettingsUi.COLOR_ON_SURFACE,
                 Typeface.BOLD
             );
-            go.setSingleLine(true);
-            LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            goLp.setMarginStart(ExtraSettingsUi.dp(activity, 8));
-            footer.addView(go, goLp);
-            footer.setOnClickListener(v -> openLibraryPage());
+            libTitle.setSingleLine(true);
+            libTexts.addView(libTitle);
+            footerCount = ExtraSettingsUi.text(activity, "", 11f, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Typeface.NORMAL);
+            footerCount.setSingleLine(true);
+            footerCount.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams fcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            fcLp.topMargin = ExtraSettingsUi.dp(activity, 1);
+            libTexts.addView(footerCount, fcLp);
+            ImageView libChevron = new ImageView(activity);
+            libChevron.setImageResource(R.drawable.ic_ms_chevron_right_24);
+            libChevron.setColorFilter(ExtraSettingsUi.COLOR_PRIMARY);
+            LinearLayout.LayoutParams chevLp = new LinearLayout.LayoutParams(ExtraSettingsUi.dp(activity, 22), ExtraSettingsUi.dp(activity, 22));
+            chevLp.setMarginStart(ExtraSettingsUi.dp(activity, 8));
+            libContent.addView(libChevron, chevLp);
+            footer.addView(libraryEntry, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             panel.addView(footer, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             attachHeaderSwipe(headerWrap, panel);
@@ -2475,7 +2548,7 @@ public final class TabletWorkshopDownloadsPage {
             latestSnap = snap;
             List<TabletWorkshopDownloadManager.TaskSnapshot> queue = filterTasks(snap.tasks, FILTER_QUEUE);
             List<TabletWorkshopDownloadManager.TaskSnapshot> attention = filterTasks(snap.tasks, FILTER_ATTENTION);
-            List<SteamWorkshopLibrary.Entry> updatableEntries = collectUpdatables(activity);
+            List<SteamWorkshopLibrary.Entry> updatableEntries = collectUpdatablesExcludingTasks(activity, snap);
             boolean hasAny = !queue.isEmpty() || !attention.isEmpty();
 
             // 没有任何任务时整块隐藏，不渲染「当前没有活跃下载任务」占位行
@@ -2516,9 +2589,9 @@ public final class TabletWorkshopDownloadsPage {
             }
             footerCount.setText(TabletUiHelper.tr(
                 activity,
-                "已下载库 · " + libCount + " 个已安装",
-                "已下載庫 · " + libCount + " 個已安裝",
-                "Installed Library · " + libCount
+                "已安装 " + libCount + " 个 MOD · 查看与管理",
+                "已安裝 " + libCount + " 個 MOD · 檢視與管理",
+                libCount + " mods installed · Manage"
             ));
 
             List<TabletWorkshopDownloadManager.TaskSnapshot> rows = activeTab == TAB_QUEUE ? queue : attention;
@@ -2553,35 +2626,50 @@ public final class TabletWorkshopDownloadsPage {
 
         private void updateBatchActions(final TabletWorkshopDownloadManager.ManagerSnapshot snap) {
             batchActionsRow.removeAllViews();
-            if (snap.anyActiveWork) {
-                addBatchAction(
-                    TabletUiHelper.tr(activity, "全部暂停", "全部暫停", "Pause All"),
-                    ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-                    ExtraSettingsUi.COLOR_ON_SURFACE,
-                    v -> manager.pauseAll()
-                );
+            if (activeTab == TAB_QUEUE) {
+                if (snap.anyActiveWork) {
+                    addBatchAction(
+                        TabletUiHelper.tr(activity, "全部暂停", "全部暫停", "Pause All"),
+                        ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+                        ExtraSettingsUi.COLOR_ON_SURFACE,
+                        v -> manager.pauseAll()
+                    );
+                }
+                if (snap.completedCount > 0) {
+                    addBatchAction(
+                        TabletUiHelper.tr(activity, "清理已完成 (" + snap.completedCount + ")", "清理已完成 (" + snap.completedCount + ")", "Clear Done (" + snap.completedCount + ")"),
+                        ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+                        ExtraSettingsUi.COLOR_ON_SURFACE,
+                        v -> manager.clearCompletedTasks()
+                    );
+                }
+            } else {
+                if (snap.pausedCount > 0) {
+                    addBatchAction(
+                        TabletUiHelper.tr(activity, "全部继续 (" + snap.pausedCount + ")", "全部繼續 (" + snap.pausedCount + ")", "Resume All (" + snap.pausedCount + ")"),
+                        ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
+                        ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER,
+                        v -> manager.resumeAllPaused()
+                    );
+                }
+                if (snap.failedCount > 0) {
+                    addBatchAction(
+                        TabletUiHelper.tr(activity, "全部重试 (" + snap.failedCount + ")", "全部重試 (" + snap.failedCount + ")", "Retry Failed (" + snap.failedCount + ")"),
+                        Color.argb(44, 244, 67, 54),
+                        ExtraSettingsUi.COLOR_ERROR,
+                        v -> manager.retryAllFailed()
+                    );
+                }
             }
-            if (snap.pausedCount > 0) {
-                addBatchAction(
-                    TabletUiHelper.tr(activity, "全部继续 (" + snap.pausedCount + ")", "全部繼續 (" + snap.pausedCount + ")", "Resume All (" + snap.pausedCount + ")"),
-                    ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
-                    ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER,
-                    v -> manager.resumeAllPaused()
-                );
+            boolean hasMore;
+            if (activeTab == TAB_QUEUE) {
+                hasMore = snap.anyActiveWork || snap.pausedCount > 0;
+            } else {
+                hasMore = snap.failedCount > 0;
             }
-            if (snap.failedCount > 0) {
-                addBatchAction(
-                    TabletUiHelper.tr(activity, "全部重试 (" + snap.failedCount + ")", "全部重試 (" + snap.failedCount + ")", "Retry Failed (" + snap.failedCount + ")"),
-                    Color.argb(44, 244, 67, 54),
-                    ExtraSettingsUi.COLOR_ERROR,
-                    v -> manager.retryAllFailed()
-                );
-            }
-            boolean canClear = snap.completedCount > 0 || snap.failedCount > 0;
-            boolean canCancel = snap.anyActiveWork || snap.pausedCount > 0;
             boolean hasBatchPills = batchActionsRow.getChildCount() > 0;
-            batchBlock.setVisibility((hasBatchPills || canClear || canCancel) ? View.VISIBLE : View.GONE);
-            moreBtn.setVisibility((canClear || canCancel) ? View.VISIBLE : View.GONE);
+            batchBlock.setVisibility((hasBatchPills || hasMore) ? View.VISIBLE : View.GONE);
+            moreBtn.setVisibility(hasMore ? View.VISIBLE : View.GONE);
         }
 
         private void addBatchAction(String label, int bgColor, int textColor, View.OnClickListener listener) {
@@ -2601,13 +2689,16 @@ public final class TabletWorkshopDownloadsPage {
             }
             List<String> labels = new ArrayList<>();
             final List<Runnable> actions = new ArrayList<>();
-            if (snap.completedCount > 0 || snap.failedCount > 0) {
-                labels.add(TabletUiHelper.tr(activity, "清理已完成/失败", "清理已完成/失敗", "Clear Done/Failed"));
-                actions.add(() -> manager.clearTerminalTasks());
-            }
-            if (snap.anyActiveWork || snap.pausedCount > 0) {
-                labels.add(TabletUiHelper.tr(activity, "全部取消", "全部取消", "Cancel All"));
-                actions.add(this::confirmCancelAll);
+            if (activeTab == TAB_QUEUE) {
+                if (snap.anyActiveWork || snap.pausedCount > 0) {
+                    labels.add(TabletUiHelper.tr(activity, "全部取消", "全部取消", "Cancel All"));
+                    actions.add(this::confirmCancelAll);
+                }
+            } else {
+                if (snap.failedCount > 0) {
+                    labels.add(TabletUiHelper.tr(activity, "清理失败记录 (" + snap.failedCount + ")", "清理失敗記錄 (" + snap.failedCount + ")", "Clear Failed (" + snap.failedCount + ")"));
+                    actions.add(() -> manager.clearFailedTasks());
+                }
             }
             if (labels.isEmpty()) {
                 return;
@@ -2775,17 +2866,60 @@ public final class TabletWorkshopDownloadsPage {
                 LinearLayout content = ExtraSettingsUi.cardContent(activity, card);
                 content.setPadding(
                     ExtraSettingsUi.dp(activity, 11),
-                    ExtraSettingsUi.dp(activity, 9),
+                    ExtraSettingsUi.dp(activity, 10),
                     ExtraSettingsUi.dp(activity, 11),
-                    ExtraSettingsUi.dp(activity, 9)
+                    ExtraSettingsUi.dp(activity, 10)
                 );
-                LinearLayout row = ExtraSettingsUi.horizontal(activity);
-                row.setGravity(Gravity.CENTER_VERTICAL);
+                LinearLayout top = ExtraSettingsUi.horizontal(activity);
+                top.setGravity(Gravity.CENTER_VERTICAL);
+
+                ImageView thumb = new ImageView(activity);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                thumb.setBackground(TabletUiHelper.makeRoundedBg(ExtraSettingsUi.COLOR_SURFACE_VARIANT, 0, 0, ExtraSettingsUi.dp(activity, 9)));
+                int thumbPx = ExtraSettingsUi.dp(activity, 44);
+                top.addView(thumb, new LinearLayout.LayoutParams(thumbPx, thumbPx));
+                if (activity.imageLoader != null && !TextUtils.isEmpty(entry.previewUrl)) {
+                    activity.imageLoader.load(entry.previewUrl, thumb);
+                }
+
+                LinearLayout meta = ExtraSettingsUi.vertical(activity);
+                LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                metaLp.setMarginStart(ExtraSettingsUi.dp(activity, 9));
+                top.addView(meta, metaLp);
+
                 String title = !TextUtils.isEmpty(entry.title) ? entry.title : ("Workshop #" + entry.publishedFileId);
-                TextView titleTv = ExtraSettingsUi.text(activity, title, 12.5f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.BOLD);
+                TextView titleTv = ExtraSettingsUi.text(activity, title, 13f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.BOLD);
                 titleTv.setSingleLine(true);
                 titleTv.setEllipsize(TextUtils.TruncateAt.END);
-                row.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                meta.addView(titleTv);
+
+                StringBuilder info = new StringBuilder();
+                info.append('#').append(entry.publishedFileId != null ? entry.publishedFileId : "");
+                String updateTime = formatUpdatableTime(entry.remoteUpdatedAtMs);
+                if (!TextUtils.isEmpty(updateTime)) {
+                    info.append(" · ").append(TabletUiHelper.tr(activity, "远端更新于 ", "遠端更新於 ", "Updated ")).append(updateTime);
+                }
+                TextView infoTv = ExtraSettingsUi.caption(activity, info.toString());
+                infoTv.setSingleLine(true);
+                infoTv.setEllipsize(TextUtils.TruncateAt.END);
+                meta.addView(infoTv);
+
+                StringBuilder extra = new StringBuilder();
+                if (entry.fileSizeBytes > 0) {
+                    extra.append(TabletUiHelper.tr(activity, "安装大小 ", "安裝大小 ", "Size ")).append(TabletWorkshopDownloadManager.formatBytes(entry.fileSizeBytes));
+                }
+                if (!TextUtils.isEmpty(entry.workshopBranch)) {
+                    if (extra.length() > 0) {
+                        extra.append(" · ");
+                    }
+                    extra.append(TabletUiHelper.tr(activity, "分支 ", "分支 ", "Branch ")).append(entry.workshopBranch);
+                }
+                if (extra.length() > 0) {
+                    TextView extraTv = ExtraSettingsUi.caption(activity, extra.toString());
+                    extraTv.setSingleLine(true);
+                    extraTv.setEllipsize(TextUtils.TruncateAt.END);
+                    meta.addView(extraTv);
+                }
 
                 TextView updateBtn = buildPillButton(
                     activity,
@@ -2802,9 +2936,20 @@ public final class TabletWorkshopDownloadsPage {
                 });
                 LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 ulp.setMarginStart(ExtraSettingsUi.dp(activity, 8));
-                row.addView(updateBtn, ulp);
-                content.addView(row);
+                top.addView(updateBtn, ulp);
+                content.addView(top);
                 return card;
+            }
+
+            private String formatUpdatableTime(long ms) {
+                if (ms <= 0L) {
+                    return "";
+                }
+                try {
+                    return new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(ms));
+                } catch (Throwable ignored) {
+                    return "";
+                }
             }
 
             private View buildEmptyState() {

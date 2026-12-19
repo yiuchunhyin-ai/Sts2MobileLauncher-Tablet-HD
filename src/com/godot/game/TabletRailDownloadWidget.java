@@ -301,7 +301,19 @@ public final class TabletRailDownloadWidget {
 
         int workshopUpdatable = 0;
         try {
-            workshopUpdatable = WorkshopUpdateBlockStore.countUpdatableExcludingBlocked(context);
+            java.util.Set<String> taskIds = new java.util.HashSet<>();
+            try {
+                TabletWorkshopDownloadManager.ManagerSnapshot ds = TabletWorkshopDownloadManager.getInstance(context).getSnapshot();
+                if (ds != null && ds.tasks != null) {
+                    for (TabletWorkshopDownloadManager.TaskSnapshot t : ds.tasks) {
+                        if (t != null && t.publishedFileId != null && !t.publishedFileId.trim().isEmpty()) {
+                            taskIds.add(t.publishedFileId.trim());
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            workshopUpdatable = WorkshopUpdateBlockStore.countUpdatableExcludingBlocked(context, taskIds);
         } catch (Exception ignored) {
         }
 

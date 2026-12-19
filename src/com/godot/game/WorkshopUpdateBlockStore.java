@@ -124,6 +124,47 @@ public final class WorkshopUpdateBlockStore {
         }
     }
 
+    /** 统计可更新数，并排除已在下载管理中的任务（任意状态）对应的 MOD，避免同一 MOD 重复计数/展示。 */
+    public static int countUpdatableExcludingBlocked(Context context, java.util.Set<String> excludedIds) {
+        if (context == null) {
+            return 0;
+        }
+        try {
+            SteamWorkshopLibrary library = new SteamWorkshopLibrary(context);
+            List<SteamWorkshopLibrary.Entry> entries = library.listEntries();
+            if (entries == null) {
+                return 0;
+            }
+            SteamWorkshopLibrary.Scope scope = library.getCurrentScope();
+            File scopeRoot = scope != null ? scope.rootDir : null;
+            Set<String> blocked = getBlockedIds(context);
+            int count = 0;
+            for (SteamWorkshopLibrary.Entry entry : entries) {
+                if (entry == null) {
+                    continue;
+                }
+                String status = entry.updateStatus != null ? entry.updateStatus : "";
+                if (!STATUS_AVAILABLE.equals(status)) {
+                    continue;
+                }
+                String id = entry.publishedFileId != null ? entry.publishedFileId.trim() : "";
+                if (!id.isEmpty() && blocked.contains(id)) {
+                    continue;
+                }
+                if (!isInstalledLocally(context, entry, scopeRoot)) {
+                    continue;
+                }
+                if (excludedIds != null && !id.isEmpty() && excludedIds.contains(id)) {
+                    continue;
+                }
+                count++;
+            }
+            return count;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
     /**
      * 用当前本地工坊库重算更新检查汇总：只统计当前作用域内实际安装到本地的 MOD，
      * 避免把订阅但未安装/其他作用域的记录算进「可更新 / 已最新」。
