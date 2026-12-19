@@ -42,6 +42,7 @@ public final class TabletWorkshopRotationHelper {
         SteamWorkshopCatalog.Detail savedDetail = activity.lastDetailResult;
 
         // 复用实例内已缓存的 lastSearchResult / lastDetailResult 等字段按新方向重建视图
+        boolean drawerWasOpen = TabletWorkshopDownloadsPage.isDownloadManagerOpen(activity);
         TabletWorkshopDownloadsPage.onActivityDestroyed(activity);
         View content = activity.tabletBuildContent();
         TabletWorkshopDownloadsPage.attachActivity(activity);
@@ -71,6 +72,9 @@ public final class TabletWorkshopRotationHelper {
             restoreList(activity, firstVisible);
         }
         activity.tabletRefreshLocalControls();
+        if (drawerWasOpen) {
+            TabletWorkshopDownloadsPage.showDownloadManager(activity);
+        }
     }
 
     private static void restoreList(final SteamWorkshopActivity activity, final int firstVisible) {

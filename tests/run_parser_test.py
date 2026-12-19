@@ -278,8 +278,8 @@ public final class WorkshopDownloadTestHelper {
             snap("105", "Mod E", TabletWorkshopDownloadManager.TaskState.NEEDS_CONFLICT_ACTION),
             snap("106", "Mod F", TabletWorkshopDownloadManager.TaskState.COMPLETED)
         );
-        if (TabletWorkshopDownloadsPage.filterTasks(snaps, TabletWorkshopDownloadsPage.FILTER_QUEUE).size() != 6) {
-            throw new AssertionError("FILTER_QUEUE size");
+        if (TabletWorkshopDownloadsPage.filterTasks(snaps, TabletWorkshopDownloadsPage.FILTER_QUEUE).size() != 3) {
+            throw new AssertionError("FILTER_QUEUE expected 3 got " + TabletWorkshopDownloadsPage.filterTasks(snaps, TabletWorkshopDownloadsPage.FILTER_QUEUE).size());
         }
         List<TabletWorkshopDownloadManager.TaskSnapshot> attention = TabletWorkshopDownloadsPage.filterTasks(
             snaps,

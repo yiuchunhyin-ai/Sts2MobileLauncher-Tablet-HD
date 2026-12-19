@@ -720,7 +720,7 @@ public final class TabletWorkshopCollectionHelper {
                 @Override
                 public void run() {
                     if (!activity.destroyed) {
-                        activity.tabletShowDownloads();
+                        TabletWorkshopDownloadsPage.showDownloadManager(activity);
                     }
                 }
             });

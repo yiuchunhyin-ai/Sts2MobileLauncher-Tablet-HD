@@ -4984,7 +4984,32 @@ def patch_workshop_downloads_refactor(classes11):
         'SteamWorkshopActivity onCreate attach + onNewIntent',
     )
 
-    # onBackPressed: notify user when exiting with active background downloads
+    # onBackPressed: intercept at the very start so the drawer closes first on every screen
+    ws = replace_once(
+        ws,
+        """.method public onBackPressed()V
+    .locals 3
+
+    .line 451
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->drawerOpen:Z""",
+        """.method public onBackPressed()V
+    .locals 3
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->handleBackPressed(Lcom/godot/game/SteamWorkshopActivity;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_ws_back_continue
+
+    return-void
+
+    :cond_ws_back_continue
+    .line 451
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->drawerOpen:Z""",
+        'SteamWorkshopActivity onBackPressed closes download drawer first',
+    )
+
+    # onBackPressed fallthrough (workshop list): notify user when exiting with active background downloads
     ws = replace_once(
         ws,
         """    .line 460
@@ -4996,6 +5021,50 @@ def patch_workshop_downloads_refactor(classes11):
 
     invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onBackPressed()V""",
         'SteamWorkshopActivity onBackPressed background toast',
+    )
+
+    # Workshop top bar download icon: open the right-side Download Manager drawer
+    ws = replace_once(
+        ws,
+        """.method private synthetic lambda$buildAppBar$19(Landroid/view/View;)V
+    .locals 0
+    .param p1, "v"    # Landroid/view/View;
+
+    .line 608
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->showDownloads()V
+
+    return-void
+.end method""",
+        """.method private synthetic lambda$buildAppBar$19(Landroid/view/View;)V
+    .locals 0
+    .param p1, "v"    # Landroid/view/View;
+
+    .line 608
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->showDownloadManager(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    return-void
+.end method""",
+        'SteamWorkshopActivity appbar download icon opens Download Manager drawer',
+    )
+
+    # Workshop side drawer "downloads" item: open the Download Manager drawer as well
+    ws = replace_once(
+        ws,
+        """    .line 851
+    const/4 v0, 0x0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->toggleDrawer(Z)V
+
+    .line 852
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->showDownloads()V""",
+        """    .line 851
+    const/4 v0, 0x0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->toggleDrawer(Z)V
+
+    .line 852
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->showDownloadManager(Lcom/godot/game/SteamWorkshopActivity;)V""",
+        'SteamWorkshopActivity side drawer downloads opens Download Manager drawer',
     )
 
     # onDestroy: detach UI observers ONLY (keep TabletWorkshopDownloadManager running!)
