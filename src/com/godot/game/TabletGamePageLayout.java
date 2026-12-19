@@ -35,47 +35,45 @@ public final class TabletGamePageLayout {
         TextView advTitle,
         View advGrid
     ) {
-        LinearLayout columns = ExtraSettingsUi.horizontal(context);
-        columns.setGravity(Gravity.TOP);
-        columns.setBaselineAligned(false);
+        // 方案B：启动卡片改为横向两栏（左侧版本信息+启动按钮，右侧纵向迷你统计），
+        // 卡片按内容自适应高度；下方不再塞大块状态卡，工具区改为左右两栏并排。
+        LinearLayout page = ExtraSettingsUi.vertical(context);
+        page.setBaselineAligned(false);
 
-        LinearLayout left = ExtraSettingsUi.vertical(context);
-        LinearLayout right = ExtraSettingsUi.vertical(context);
-
-        LinearLayout.LayoutParams leftParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.05f);
-        columns.addView(left, leftParams);
-
-        LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.0f);
-        rightParams.setMarginStart(ExtraSettingsUi.dp(context, 20));
-        columns.addView(right, rightParams);
-
-        // 方案C：Hero 卡片占满左列；原「模组状态 / 本地存档」收进卡片内做三列迷你统计，
-        // 中间空白由统计区填充，避免大块留白。
-        TabletUiHelper.stretchCardToFill(heroCard, true);
-        embedHeroStats(context, heroCard, statusRow);
-        // Hero 文案由 GamePage.updateHero() 在页面构建后写入，延迟到布局/文案就绪后再填充空白区域
+        restructureHeroForWide(context, heroCard, statusRow);
+        // Hero 文案由 GamePage.updateHero() 在页面构建后写入，延迟到布局/文案就绪后再补充无本体引导
         heroCard.postDelayed(new Runnable() {
             @Override
             public void run() {
                 fillHeroEmptyArea(context, heroCard, maintGrid);
             }
         }, 350);
-        LinearLayout.LayoutParams heroLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        left.addView(heroCard, heroLp);
+        page.addView(heroCard, matchWrap(context, 0));
         if (statusRow != null) {
             statusRow.setVisibility(View.GONE);
         }
 
-        // Right Column: Reformat ActionItemView tiles to horizontal icon+label cards for zero-scroll tablet fit
+        // 工具区：游戏维护与高级工具左右并排，每个分区内部仍是 2x2 横向图标卡片
         restyleActionGridForLandscape(context, maintGrid);
         restyleActionGridForLandscape(context, advGrid);
 
-        right.addView(maintTitle, matchWrap(context, 0));
-        right.addView(maintGrid, matchWrap(context, 10));
-        right.addView(advTitle, matchWrap(context, 18));
-        right.addView(advGrid, matchWrap(context, 10));
+        LinearLayout toolsRow = ExtraSettingsUi.horizontal(context);
+        toolsRow.setGravity(Gravity.TOP);
+        toolsRow.setBaselineAligned(false);
+        LinearLayout maintCol = ExtraSettingsUi.vertical(context);
+        LinearLayout advCol = ExtraSettingsUi.vertical(context);
+        maintCol.addView(maintTitle, matchWrap(context, 0));
+        maintCol.addView(maintGrid, matchWrap(context, 10));
+        advCol.addView(advTitle, matchWrap(context, 0));
+        advCol.addView(advGrid, matchWrap(context, 10));
+        LinearLayout.LayoutParams maintLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        toolsRow.addView(maintCol, maintLp);
+        LinearLayout.LayoutParams advLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        advLp.setMarginStart(ExtraSettingsUi.dp(context, 20));
+        toolsRow.addView(advCol, advLp);
 
-        content.addView(columns, matchWrap(context, 4));
+        page.addView(toolsRow, matchWrap(context, 18));
+        content.addView(page, matchWrap(context, 4));
         // 页面已挂到壳上，此时补齐顶部标题栏的状态栏内边距
         TabletUiHelper.padPageTopHeader(context, content, 4);
         centerDashboardInScrollViewport(context, content);
@@ -219,8 +217,8 @@ public final class TabletGamePageLayout {
         }
     }
 
-    private static void embedHeroStats(Context context, View heroCard, View statusRow) {
-        if (!(heroCard instanceof ViewGroup) || !(statusRow instanceof ViewGroup)) {
+    private static void restructureHeroForWide(Context context, View heroCard, View statusRow) {
+        if (!(heroCard instanceof ViewGroup)) {
             return;
         }
         ViewGroup cardGroup = (ViewGroup) heroCard;
@@ -228,22 +226,52 @@ public final class TabletGamePageLayout {
             return;
         }
         LinearLayout inner = (LinearLayout) cardGroup.getChildAt(0);
-        for (int i = 0; i < inner.getChildCount(); i++) {
-            if ("tablet_hero_stats".equals(inner.getChildAt(i).getTag())) {
-                return;
-            }
-        }
-        int spacerIndex = -1;
-        for (int i = 0; i < inner.getChildCount(); i++) {
-            if (isWeightedSpacer(inner.getChildAt(i))) {
-                spacerIndex = i;
-                break;
-            }
+        if ("tablet_hero_restructured".equals(inner.getTag())) {
+            return;
         }
 
-        ViewGroup sr = (ViewGroup) statusRow;
-        View modsSource = sr.getChildCount() > 0 ? sr.getChildAt(0) : null;
-        View savesSource = sr.getChildCount() > 1 ? sr.getChildAt(1) : null;
+        List<View> originals = new ArrayList<>();
+        for (int i = 0; i < inner.getChildCount(); i++) {
+            View child = inner.getChildAt(i);
+            if (isWeightedSpacer(child)) {
+                continue;
+            }
+            originals.add(child);
+        }
+        inner.removeAllViews();
+        inner.setOrientation(LinearLayout.HORIZONTAL);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        inner.setBaselineAligned(false);
+        inner.setTag("tablet_hero_restructured");
+
+        // 左栏：版本标题 + 运行环境副标题 + 启动按钮
+        LinearLayout leftCol = ExtraSettingsUi.vertical(context);
+        leftCol.setTag("tablet_hero_left_col");
+        leftCol.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < originals.size(); i++) {
+            View child = originals.get(i);
+            LinearLayout.LayoutParams lp;
+            ViewGroup.LayoutParams orig = child.getLayoutParams();
+            if (orig instanceof LinearLayout.LayoutParams) {
+                lp = (LinearLayout.LayoutParams) orig;
+            } else {
+                lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            }
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            if (lp.height == 0) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            }
+            lp.weight = 0f;
+            child.setLayoutParams(lp);
+            leftCol.addView(child);
+        }
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+        inner.addView(leftCol, leftLp);
+
+        // 右栏：纵向三行迷你统计（模组 / 本地存档 / 工坊更新）
+        ViewGroup sr = statusRow instanceof ViewGroup ? (ViewGroup) statusRow : null;
+        View modsSource = sr != null && sr.getChildCount() > 0 ? sr.getChildAt(0) : null;
+        View savesSource = sr != null && sr.getChildCount() > 1 ? sr.getChildAt(1) : null;
         TextView[] modsTexts = extractValueAndSubtitle(modsSource);
         TextView[] savesTexts = extractValueAndSubtitle(savesSource);
 
@@ -258,32 +286,7 @@ public final class TabletGamePageLayout {
             sync.savesSourceSub = savesTexts[1];
         }
 
-        LinearLayout panel = ExtraSettingsUi.horizontal(context);
-        panel.setGravity(Gravity.CENTER_VERTICAL);
-        panel.setPadding(
-            ExtraSettingsUi.dp(context, 4),
-            ExtraSettingsUi.dp(context, 12),
-            ExtraSettingsUi.dp(context, 4),
-            ExtraSettingsUi.dp(context, 12)
-        );
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x1AFFFFFF);
-        bg.setCornerRadius(ExtraSettingsUi.dp(context, 18));
-        bg.setStroke(ExtraSettingsUi.dp(context, 1), 0x26FFFFFF);
-        panel.setBackground(bg);
-        panel.setTag("tablet_hero_stats");
-
-        addStatColumn(context, panel, TabletUiHelper.tr(context, "模组", "模組", "MODs"),
-            sync, sync.modsSourceValue != null ? sync.modsSourceValue : null,
-            sync.modsSourceSub != null ? sync.modsSourceSub : null, modsSource, 0);
-        addStatDivider(context, panel);
-        addStatColumn(context, panel, TabletUiHelper.tr(context, "本地存档", "本機存檔", "Saves"),
-            sync, sync.savesSourceValue != null ? sync.savesSourceValue : null,
-            sync.savesSourceSub != null ? sync.savesSourceSub : null, savesSource, 1);
-        addStatDivider(context, panel);
-        addStatColumn(context, panel, TabletUiHelper.tr(context, "工坊更新", "工坊更新", "Workshop"),
-            sync, null, null, null, 2);
-
+        LinearLayout panel = buildHeroStatsPanel(context, modsSource, savesSource);
         sync.modsValue = (TextView) panel.findViewWithTag("tablet_hero_stat_mods_value");
         sync.modsSub = (TextView) panel.findViewWithTag("tablet_hero_stat_mods_sub");
         sync.savesValue = (TextView) panel.findViewWithTag("tablet_hero_stat_saves_value");
@@ -292,25 +295,9 @@ public final class TabletGamePageLayout {
         sync.workshopSub = (TextView) panel.findViewWithTag("tablet_hero_stat_workshop_sub");
         sync.lastWorkshopRefreshAt = 0L;
 
-        // 有版本信息时：迷你统计条居中悬在版本信息与启动按钮之间（上下等分留白），
-        // 用紧凑信息条替代原来的大块空白，而不是撑成一整块半透明大卡片。
-        int insertAt = spacerIndex >= 0 ? spacerIndex : Math.max(1, inner.getChildCount() - 1);
-        if (spacerIndex >= 0) {
-            inner.removeViewAt(spacerIndex);
-        }
-        View topSpace = new View(context);
-        topSpace.setTag("tablet_hero_stats_spacer");
-        inner.addView(topSpace, insertAt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        panelLp.topMargin = ExtraSettingsUi.dp(context, 10);
-        panelLp.bottomMargin = ExtraSettingsUi.dp(context, 10);
-        inner.addView(panel, insertAt + 1, panelLp);
-        View bottomSpace = new View(context);
-        bottomSpace.setTag("tablet_hero_stats_spacer");
-        inner.addView(bottomSpace, insertAt + 2, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        panelLp.setMarginStart(ExtraSettingsUi.dp(context, 20));
+        inner.addView(panel, panelLp);
 
         HERO_STATS.put(heroCard, sync);
         final View finalHeroCard = heroCard;
@@ -363,6 +350,29 @@ public final class TabletGamePageLayout {
         }, 350);
     }
 
+    private static LinearLayout buildHeroStatsPanel(Context context, View modsSource, View savesSource) {
+        LinearLayout panel = ExtraSettingsUi.vertical(context);
+        panel.setPadding(
+            ExtraSettingsUi.dp(context, 14),
+            ExtraSettingsUi.dp(context, 6),
+            ExtraSettingsUi.dp(context, 14),
+            ExtraSettingsUi.dp(context, 6)
+        );
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0x1AFFFFFF);
+        bg.setCornerRadius(ExtraSettingsUi.dp(context, 16));
+        bg.setStroke(ExtraSettingsUi.dp(context, 1), 0x26FFFFFF);
+        panel.setBackground(bg);
+        panel.setTag("tablet_hero_stats");
+
+        addStatRow(context, panel, TabletUiHelper.tr(context, "模组", "模組", "MODs"), "mods", modsSource);
+        addStatRowDivider(context, panel);
+        addStatRow(context, panel, TabletUiHelper.tr(context, "本地存档", "本機存檔", "Saves"), "saves", savesSource);
+        addStatRowDivider(context, panel);
+        addStatRow(context, panel, TabletUiHelper.tr(context, "工坊更新", "工坊更新", "Workshop"), "workshop", null);
+        return panel;
+    }
+
     private static TextView[] extractValueAndSubtitle(View card) {
         if (card == null) {
             return null;
@@ -412,76 +422,67 @@ public final class TabletGamePageLayout {
         }
     }
 
-    private static void addStatColumn(
+    private static void addStatRow(
         Context context,
         LinearLayout panel,
         String label,
-        HeroStatsSync sync,
-        TextView sourceValue,
-        TextView sourceSub,
-        View clickSource,
-        int index
+        String suffix,
+        View clickSource
     ) {
-        LinearLayout col = ExtraSettingsUi.vertical(context);
-        col.setGravity(Gravity.CENTER);
-        col.setPadding(
-            ExtraSettingsUi.dp(context, 6),
+        LinearLayout row = ExtraSettingsUi.horizontal(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(
             ExtraSettingsUi.dp(context, 2),
-            ExtraSettingsUi.dp(context, 6),
-            ExtraSettingsUi.dp(context, 2)
+            ExtraSettingsUi.dp(context, 11),
+            ExtraSettingsUi.dp(context, 2),
+            ExtraSettingsUi.dp(context, 11)
         );
-        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        panel.addView(col, colLp);
+        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        panel.addView(row, rowLp);
 
         TextView labelView = ExtraSettingsUi.text(context, label, 11.5f, 0xB3FFFFFF, 0);
         labelView.setSingleLine(true);
-        labelView.setGravity(Gravity.CENTER);
-        col.addView(labelView);
-
-        TextView valueView = ExtraSettingsUi.text(context, "", 21f, 0xFFFFFFFF, 1);
-        valueView.setSingleLine(true);
-        valueView.setEllipsize(TextUtils.TruncateAt.END);
-        valueView.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
+        labelView.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+            ExtraSettingsUi.dp(context, 52),
             ViewGroup.LayoutParams.WRAP_CONTENT
         );
-        valueLp.topMargin = ExtraSettingsUi.dp(context, 4);
-        col.addView(valueView, valueLp);
+        labelLp.setMarginEnd(ExtraSettingsUi.dp(context, 8));
+        row.addView(labelView, labelLp);
 
-        TextView subView = ExtraSettingsUi.text(context, "", 11f, 0xCCFFFFFF, 0);
+        TextView valueView = ExtraSettingsUi.text(context, "", 17.5f, 0xFFFFFFFF, 1);
+        valueView.setSingleLine(true);
+        valueView.setGravity(Gravity.CENTER_VERTICAL);
+        valueView.setMinWidth(ExtraSettingsUi.dp(context, 62));
+        LinearLayout.LayoutParams valueLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        valueLp.setMarginEnd(ExtraSettingsUi.dp(context, 10));
+        row.addView(valueView, valueLp);
+
+        TextView subView = ExtraSettingsUi.text(context, "", 10.5f, 0xCCFFFFFF, 0);
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
-        subView.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        subLp.topMargin = ExtraSettingsUi.dp(context, 2);
-        col.addView(subView, subLp);
+        subView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        row.addView(subView, subLp);
 
-        String suffix;
-        if (index == 0) {
-            suffix = "mods";
-        } else if (index == 1) {
-            suffix = "saves";
-        } else {
-            suffix = "workshop";
-        }
         valueView.setTag("tablet_hero_stat_" + suffix + "_value");
         subView.setTag("tablet_hero_stat_" + suffix + "_sub");
 
         if (clickSource != null) {
-            col.setClickable(true);
-            col.setFocusable(true);
-            col.setContentDescription(label);
-            col.setOnClickListener(new View.OnClickListener() {
+            row.setClickable(true);
+            row.setFocusable(true);
+            row.setContentDescription(label);
+            row.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     View src = clickSource;
-                    if (src != null && src.isClickable()) {
-                        src.performClick();
-                    } else if (src != null) {
+                    if (src != null) {
                         src.performClick();
                     }
                 }
@@ -489,12 +490,12 @@ public final class TabletGamePageLayout {
         }
     }
 
-    private static void addStatDivider(Context context, LinearLayout panel) {
+    private static void addStatRowDivider(Context context, LinearLayout panel) {
         View divider = new View(context);
-        divider.setBackgroundColor(0x26FFFFFF);
+        divider.setBackgroundColor(0x1FFFFFFF);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-            ExtraSettingsUi.dp(context, 1),
-            ExtraSettingsUi.dp(context, 44)
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ExtraSettingsUi.dp(context, 1)
         );
         panel.addView(divider, lp);
     }
@@ -504,42 +505,30 @@ public final class TabletGamePageLayout {
             return;
         }
         ViewGroup cardGroup = (ViewGroup) heroCard;
-        if (cardGroup.getChildCount() == 0 || !(cardGroup.getChildAt(0) instanceof LinearLayout)) {
+        if (cardGroup.getChildCount() == 0 || !(cardGroup.getChildAt(0) instanceof ViewGroup)) {
             return;
         }
-        LinearLayout inner = (LinearLayout) cardGroup.getChildAt(0);
-        for (int i = 0; i < inner.getChildCount(); i++) {
-            if ("tablet_hero_guide".equals(inner.getChildAt(i).getTag())) {
-                return;
-            }
+        ViewGroup inner = (ViewGroup) cardGroup.getChildAt(0);
+        View leftView = inner.findViewWithTag("tablet_hero_left_col");
+        if (!(leftView instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout leftCol = (LinearLayout) leftView;
+        if (leftCol.findViewWithTag("tablet_hero_guide") != null) {
+            return;
         }
 
-        int statsIndex = -1;
-        int spacerIndex = -1;
-        for (int i = 0; i < inner.getChildCount(); i++) {
-            View child = inner.getChildAt(i);
-            if ("tablet_hero_stats".equals(child.getTag())) {
-                statsIndex = i;
-            } else if (isWeightedSpacer(child) && spacerIndex < 0) {
-                spacerIndex = i;
-            }
-        }
-
-        // 无游戏数据时：引导面板占满中部，三列迷你统计紧凑贴在启动按钮上方；
-        // 清掉统计条上下的等分留白 spacer，避免和引导面板抢高度。
+        // 无游戏本体时：引导面板插到左栏版本信息与启动按钮之间，右侧统计保持纵向居中
         LinearLayout panel = buildGuidePanel(context, maintGrid);
         panel.setTag("tablet_hero_guide");
-        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        panelLp.topMargin = ExtraSettingsUi.dp(context, 10);
-        panelLp.bottomMargin = ExtraSettingsUi.dp(context, 10);
-        int insertIndex = spacerIndex >= 0 ? spacerIndex : (statsIndex >= 0 ? statsIndex : Math.max(1, inner.getChildCount() - 1));
-        inner.addView(panel, insertIndex, panelLp);
-        for (int i = inner.getChildCount() - 1; i >= 0; i--) {
-            View child = inner.getChildAt(i);
-            if (child != panel && isWeightedSpacer(child)) {
-                inner.removeViewAt(i);
-            }
-        }
+        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        panelLp.topMargin = ExtraSettingsUi.dp(context, 12);
+        panelLp.bottomMargin = ExtraSettingsUi.dp(context, 2);
+        int insertIndex = Math.max(0, leftCol.getChildCount() - 1);
+        leftCol.addView(panel, insertIndex, panelLp);
     }
 
     private static boolean isWeightedSpacer(View view) {

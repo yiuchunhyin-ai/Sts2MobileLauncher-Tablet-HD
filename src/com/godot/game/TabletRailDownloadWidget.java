@@ -549,6 +549,12 @@ public final class TabletRailDownloadWidget {
             if (launchFab == null) {
                 return;
             }
+            // 游戏页启动卡片内已有「启动游戏」按钮，左侧栏底部不再重复显示独立启动按钮
+            if (activity.currentTabId == R.id.nav_game) {
+                launchFab.setVisibility(View.GONE);
+                return;
+            }
+            launchFab.setVisibility(View.VISIBLE);
             boolean ready = latestStatus == null || latestStatus.gameReady;
             int bgColor = ready ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_SURFACE_VARIANT;
             int strokeColor = ready ? 0 : ExtraSettingsUi.COLOR_OUTLINE;
