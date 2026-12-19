@@ -212,22 +212,18 @@ public final class TabletRailDownloadWidget {
                     return BadgeSpec.count(status.enabledModsCount, ExtraSettingsUi.COLOR_PRIMARY, ExtraSettingsUi.COLOR_ON_PRIMARY);
                 }
                 return BadgeSpec.hidden();
-            case 3: // Workshop
-                if (dlSnap != null && dlSnap.badgeCount() > 0) {
-                    boolean attention = dlSnap.attentionCount() > 0;
-                    return BadgeSpec.count(
-                        dlSnap.badgeCount(),
-                        attention ? ExtraSettingsUi.COLOR_ERROR : ExtraSettingsUi.COLOR_PRIMARY,
-                        attention ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY
-                    );
+            case 3: // Workshop：统一角标口径（待处理数优先 → 可更新数 + 活跃任务数）
+                int attentionCount = dlSnap != null
+                    ? dlSnap.pausedCount + dlSnap.conflictCount + dlSnap.failedCount
+                    : 0;
+                if (attentionCount > 0) {
+                    return BadgeSpec.count(attentionCount, 0xFFB3261E, Color.WHITE);
                 }
-                // 空闲（无下载任务）时显示可更新的 MOD 数（已扣除屏蔽项）
-                if (status != null && status.workshopUpdatableCount > 0) {
-                    return BadgeSpec.count(
-                        status.workshopUpdatableCount,
-                        ExtraSettingsUi.COLOR_PRIMARY,
-                        ExtraSettingsUi.COLOR_ON_PRIMARY
-                    );
+                int activeTasks = dlSnap != null ? dlSnap.activeCount + dlSnap.queuedCount : 0;
+                int updatableCount = status != null ? Math.max(0, status.workshopUpdatableCount) : 0;
+                int unified = updatableCount + activeTasks;
+                if (unified > 0) {
+                    return BadgeSpec.count(unified, ExtraSettingsUi.COLOR_PRIMARY, ExtraSettingsUi.COLOR_ON_PRIMARY);
                 }
                 return BadgeSpec.hidden();
             case 4: // Versions

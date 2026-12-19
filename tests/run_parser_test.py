@@ -317,7 +317,7 @@ public final class WorkshopDownloadTestHelper {
         TabletRailDownloadWidget.BadgeSpec b2 = TabletRailDownloadWidget.computeBadgeSpec(2, dlSnap, alertStatus);
         if (!b2.visible || !b2.showNumber || b2.number != 7) throw new AssertionError("order 2 enabled mods count");
         TabletRailDownloadWidget.BadgeSpec b3 = TabletRailDownloadWidget.computeBadgeSpec(3, dlSnap, alertStatus);
-        if (!b3.visible || !b3.showNumber || b3.number != 4) throw new AssertionError("order 3 workshop count");
+        if (!b3.visible || !b3.showNumber || b3.number != 3) throw new AssertionError("order 3 workshop attention count");
         TabletRailDownloadWidget.BadgeSpec b4 = TabletRailDownloadWidget.computeBadgeSpec(4, dlSnap, alertStatus);
         if (!b4.visible || b4.showNumber) throw new AssertionError("order 4 payload missing dot");
         TabletRailDownloadWidget.BadgeSpec b5 = TabletRailDownloadWidget.computeBadgeSpec(5, dlSnap, alertStatus);
@@ -335,14 +335,21 @@ public final class WorkshopDownloadTestHelper {
         if (TabletRailDownloadWidget.computeBadgeSpec(5, null, cleanStatus).visible) throw new AssertionError("clean 5");
         if (TabletRailDownloadWidget.computeBadgeSpec(6, null, cleanStatus).visible) throw new AssertionError("clean 6");
 
-        // Workshop badge: idle shows updatable count; active downloads take priority
+        // Workshop badge unified rules: attention tasks (red) > updatable + active tasks (green)
         TabletRailDownloadWidget.RailStatusSnapshot updStatus = new TabletRailDownloadWidget.RailStatusSnapshot(
             true, true, 0, false, false, 3
         );
         TabletRailDownloadWidget.BadgeSpec updIdle = TabletRailDownloadWidget.computeBadgeSpec(3, null, updStatus);
         if (!updIdle.visible || !updIdle.showNumber || updIdle.number != 3) throw new AssertionError("order 3 idle updatable count");
         TabletRailDownloadWidget.BadgeSpec updBusy = TabletRailDownloadWidget.computeBadgeSpec(3, dlSnap, updStatus);
-        if (!updBusy.visible || !updBusy.showNumber || updBusy.number != 4) throw new AssertionError("order 3 download badge priority");
+        if (!updBusy.visible || !updBusy.showNumber || updBusy.number != 3) throw new AssertionError("order 3 attention count priority");
+        if (TabletWorkshopDownloadsPage.unifiedBadgeCount(4, dlSnap) != 3) throw new AssertionError("unified attention count");
+        if (!TabletWorkshopDownloadsPage.unifiedBadgeIsAlert(dlSnap)) throw new AssertionError("unified alert flag");
+        TabletWorkshopDownloadManager.ManagerSnapshot activeOnly = new TabletWorkshopDownloadManager.ManagerSnapshot(
+            snaps, 1, 2, 0, 0, 0, 0, 0L, 10, 3
+        );
+        if (TabletWorkshopDownloadsPage.unifiedBadgeCount(4, activeOnly) != 7) throw new AssertionError("unified green sum");
+        if (TabletWorkshopDownloadsPage.unifiedBadgeIsAlert(activeOnly)) throw new AssertionError("unified active not alert");
     }
 }
 """,

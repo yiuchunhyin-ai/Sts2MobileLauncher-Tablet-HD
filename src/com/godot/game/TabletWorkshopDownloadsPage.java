@@ -55,6 +55,7 @@ public final class TabletWorkshopDownloadsPage {
 
     private static final int TAB_QUEUE = 0;
     private static final int TAB_ATTENTION = 1;
+    private static final int BADGE_ALERT_BG = 0xFFB3261E;
 
     private static final WeakHashMap<SteamWorkshopActivity, PageController> CONTROLLERS = new WeakHashMap<>();
     private static final WeakHashMap<SteamWorkshopActivity, DrawerController> DRAWERS = new WeakHashMap<>();
@@ -659,6 +660,87 @@ public final class TabletWorkshopDownloadsPage {
         refreshHeaderUpdateBadge(activity);
     }
 
+    /** 需处理任务数：失败 + 冲突 + 已暂停（与抽屉「待处理/暂停」Tab 一致）。 */
+    public static int attentionTaskCount(TabletWorkshopDownloadManager.ManagerSnapshot snap) {
+        if (snap == null) {
+            return 0;
+        }
+        return snap.pausedCount + snap.conflictCount + snap.failedCount;
+    }
+
+    /** 活跃任务数：下载中 + 排队中。 */
+    public static int activeTaskCount(TabletWorkshopDownloadManager.ManagerSnapshot snap) {
+        if (snap == null) {
+            return 0;
+        }
+        return snap.activeCount + snap.queuedCount;
+    }
+
+    /** 统一角标口径：有待处理任务 → 待处理数（红底）；否则 → 可更新 MOD 数 + 活跃任务数（绿底）。 */
+    public static int unifiedBadgeCount(int updatable, TabletWorkshopDownloadManager.ManagerSnapshot snap) {
+        int attention = attentionTaskCount(snap);
+        if (attention > 0) {
+            return attention;
+        }
+        return Math.max(0, updatable) + activeTaskCount(snap);
+    }
+
+    public static boolean unifiedBadgeIsAlert(TabletWorkshopDownloadManager.ManagerSnapshot snap) {
+        return attentionTaskCount(snap) > 0;
+    }
+
+    /** 可更新的已安装工坊 MOD（扣除已屏蔽，要求已安装到本地）。活动库未就绪时直接从本地工坊库读取。 */
+    public static List<SteamWorkshopLibrary.Entry> collectUpdatables(SteamWorkshopActivity activity) {
+        List<SteamWorkshopLibrary.Entry> out = new ArrayList<>();
+        if (activity == null) {
+            return out;
+        }
+        try {
+            if (activity.libraryReady) {
+                List<SteamWorkshopLibrary.Entry> entries = activity.tabletGetLibraryEntries();
+                if (entries != null) {
+                    for (SteamWorkshopLibrary.Entry entry : entries) {
+                        if (entry == null) {
+                            continue;
+                        }
+                        if (!WorkshopUpdateBlockStore.isUpdatableExcludingBlocked(activity, entry)) {
+                            continue;
+                        }
+                        if (!activity.tabletIsLibraryEntryInstalled(entry)) {
+                            continue;
+                        }
+                        out.add(entry);
+                    }
+                    return out;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            SteamWorkshopLibrary library = new SteamWorkshopLibrary(activity);
+            List<SteamWorkshopLibrary.Entry> entries = library.listEntries();
+            if (entries == null) {
+                return out;
+            }
+            SteamWorkshopLibrary.Scope scope = library.getCurrentScope();
+            java.io.File scopeRoot = scope != null ? scope.rootDir : null;
+            for (SteamWorkshopLibrary.Entry entry : entries) {
+                if (entry == null) {
+                    continue;
+                }
+                if (!WorkshopUpdateBlockStore.isUpdatableExcludingBlocked(activity, entry)) {
+                    continue;
+                }
+                if (!WorkshopUpdateBlockStore.isInstalledLocally(activity, entry, scopeRoot)) {
+                    continue;
+                }
+                out.add(entry);
+            }
+        } catch (Throwable ignored) {
+        }
+        return out;
+    }
+
     /** 重新统计本地已安装工坊 MOD 的可更新数（扣除已屏蔽），并刷新工坊顶栏下载图标徽章。 */
     public static void refreshHeaderUpdateBadge(SteamWorkshopActivity activity) {
         if (activity == null || activity.destroyed) {
@@ -680,22 +762,15 @@ public final class TabletWorkshopDownloadsPage {
         }
         Integer cachedUpdatable = HEADER_UPDATE_COUNTS.get(activity);
         int updatable = cachedUpdatable != null ? cachedUpdatable.intValue() : 0;
-        int downloadCount = snap.badgeCount();
-        int count = updatable > 0 ? updatable : downloadCount;
+        int count = unifiedBadgeCount(updatable, snap);
         if (count <= 0) {
             badge.setVisibility(View.GONE);
             return;
         }
         badge.setText(count > 99 ? "99+" : String.valueOf(count));
-        int bgColor;
-        int textColor;
-        if (updatable > 0) {
-            bgColor = ExtraSettingsUi.COLOR_PRIMARY;
-            textColor = ExtraSettingsUi.COLOR_ON_PRIMARY;
-        } else {
-            bgColor = snap.attentionCount() > 0 ? ExtraSettingsUi.COLOR_ERROR : ExtraSettingsUi.COLOR_PRIMARY;
-            textColor = snap.attentionCount() > 0 ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY;
-        }
+        boolean alert = unifiedBadgeIsAlert(snap);
+        int bgColor = alert ? BADGE_ALERT_BG : ExtraSettingsUi.COLOR_PRIMARY;
+        int textColor = alert ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY;
         badge.setTextColor(textColor);
         badge.setBackground(TabletUiHelper.makeRoundedBg(bgColor, 0, 0, ExtraSettingsUi.dp(activity, 999)));
         badge.setVisibility(View.VISIBLE);
@@ -972,8 +1047,6 @@ public final class TabletWorkshopDownloadsPage {
         EditText librarySearchEdit;
         RecyclerView recyclerView;
         DownloadsAdapter adapter;
-        FrameLayout updateAllWrapper;
-        TextView updateAllBadge;
         FrameLayout drawerEntryWrapper;
         TextView drawerEntryBadge;
 
@@ -1104,7 +1177,6 @@ public final class TabletWorkshopDownloadsPage {
                 return;
             }
             this.latestSnap = snap;
-            updateUpdateAllAffordance(collectUpdatableEntries().size());
             updateDrawerEntryBadge(snap);
             updateFilterChips(snap);
             rebuildListRows();
@@ -1114,16 +1186,16 @@ public final class TabletWorkshopDownloadsPage {
             if (drawerEntryWrapper == null || drawerEntryBadge == null) {
                 return;
             }
-            int count = snap != null ? snap.badgeCount() : 0;
+            int count = unifiedBadgeCount(collectUpdatableEntries().size(), snap);
             if (count <= 0) {
                 drawerEntryBadge.setVisibility(View.GONE);
                 return;
             }
-            boolean alert = snap.attentionCount() > 0;
+            boolean alert = unifiedBadgeIsAlert(snap);
             drawerEntryBadge.setText(count > 99 ? "99+" : String.valueOf(count));
             drawerEntryBadge.setTextColor(alert ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY);
             drawerEntryBadge.setBackground(TabletUiHelper.makeRoundedBg(
-                alert ? ExtraSettingsUi.COLOR_ERROR : ExtraSettingsUi.COLOR_PRIMARY,
+                alert ? BADGE_ALERT_BG : ExtraSettingsUi.COLOR_PRIMARY,
                 0,
                 0,
                 ExtraSettingsUi.dp(activity, 999)
@@ -1131,7 +1203,7 @@ public final class TabletWorkshopDownloadsPage {
             drawerEntryBadge.setVisibility(View.VISIBLE);
         }
 
-        /** 顶部栏右上角（刷新按钮左侧）：下载管理入口（带角标）＋「一键全部更新」图标按钮（带可更新数徽章）。 */
+        /** 顶部栏右上角（刷新按钮左侧）：唯一「下载管理」入口（带统一角标，点开抽屉管理任务与可更新 MOD）。 */
         void attachTopBarActions(View appBar) {
             if (!(appBar instanceof FrameLayout) || ((FrameLayout) appBar).getChildCount() == 0) {
                 return;
@@ -1143,7 +1215,6 @@ public final class TabletWorkshopDownloadsPage {
             LinearLayout row = (LinearLayout) first;
             int size = ExtraSettingsUi.dp(activity, 44);
 
-            // 1) Download manager drawer entry
             MaterialButton mgrBtn = ExtraSettingsUi.iconButton(activity, R.drawable.ic_download_24);
             mgrBtn.setContentDescription(TabletUiHelper.tr(activity, "下载管理", "下載管理", "Download Manager"));
             FrameLayout mgrWrap = new FrameLayout(activity);
@@ -1173,70 +1244,6 @@ public final class TabletWorkshopDownloadsPage {
             drawerEntryWrapper = mgrWrap;
             drawerEntryBadge = mgrBadge;
             updateDrawerEntryBadge(latestSnap);
-
-            // 2) Update all
-            MaterialButton btn = ExtraSettingsUi.iconButton(activity, R.drawable.ic_ms_file_download_24);
-            btn.setContentDescription(TabletUiHelper.tr(activity, "一键全部更新", "一鍵全部更新", "Update All"));
-
-            FrameLayout wrap = new FrameLayout(activity);
-            wrap.setClipChildren(false);
-            wrap.setClipToPadding(false);
-            wrap.addView(btn, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            ));
-
-            TextView badge = ExtraSettingsUi.text(activity, "", 10f, Color.WHITE, Typeface.BOLD);
-            badge.setGravity(Gravity.CENTER);
-            badge.setMinWidth(ExtraSettingsUi.dp(activity, 16));
-            badge.setPadding(ExtraSettingsUi.dp(activity, 4), 0, ExtraSettingsUi.dp(activity, 4), 0);
-            FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ExtraSettingsUi.dp(activity, 16),
-                Gravity.TOP | Gravity.END
-            );
-            bLp.topMargin = ExtraSettingsUi.dp(activity, 2);
-            bLp.setMarginEnd(ExtraSettingsUi.dp(activity, 2));
-            wrap.addView(badge, bLp);
-
-            btn.setOnClickListener(v -> {
-                List<SteamWorkshopLibrary.Entry> list = collectUpdatableEntries();
-                if (list.isEmpty()) {
-                    activity.tabletShowToast(TabletUiHelper.tr(activity, "当前没有可更新的已安装 MOD", "目前沒有可更新的已安裝 MOD", "No updatable installed mods"));
-                    updateUpdateAllAffordance(0);
-                    return;
-                }
-                enqueueAllUpdatable(activity, list);
-            });
-
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
-            lp.setMarginEnd(ExtraSettingsUi.dp(activity, 4));
-            int insertAt = Math.max(0, row.getChildCount() - 1);
-            row.addView(wrap, insertAt, lp);
-            updateAllWrapper = wrap;
-            updateAllBadge = badge;
-            updateUpdateAllAffordance(collectUpdatableEntries().size());
-        }
-
-        private void updateUpdateAllAffordance(int updatable) {
-            if (updateAllWrapper == null || updateAllBadge == null) {
-                return;
-            }
-            if (updatable <= 0) {
-                updateAllWrapper.setVisibility(View.GONE);
-                updateAllBadge.setVisibility(View.GONE);
-                return;
-            }
-            updateAllWrapper.setVisibility(View.VISIBLE);
-            updateAllBadge.setText(updatable > 99 ? "99+" : String.valueOf(updatable));
-            updateAllBadge.setBackground(TabletUiHelper.makeRoundedBg(
-                ExtraSettingsUi.COLOR_PRIMARY,
-                0,
-                0,
-                ExtraSettingsUi.dp(activity, 999)
-            ));
-            updateAllBadge.setTextColor(ExtraSettingsUi.COLOR_ON_PRIMARY);
-            updateAllBadge.setVisibility(View.VISIBLE);
         }
 
         private void confirmCancelAll() {
@@ -1292,27 +1299,7 @@ public final class TabletWorkshopDownloadsPage {
         }
 
         private List<SteamWorkshopLibrary.Entry> collectUpdatableEntries() {
-            List<SteamWorkshopLibrary.Entry> out = new ArrayList<>();
-            if (!activity.libraryReady) {
-                return out;
-            }
-            List<SteamWorkshopLibrary.Entry> entries = activity.tabletGetLibraryEntries();
-            if (entries == null) {
-                return out;
-            }
-            for (SteamWorkshopLibrary.Entry entry : entries) {
-                if (entry == null) {
-                    continue;
-                }
-                if (!WorkshopUpdateBlockStore.isUpdatableExcludingBlocked(activity, entry)) {
-                    continue;
-                }
-                if (!activity.tabletIsLibraryEntryInstalled(entry)) {
-                    continue;
-                }
-                out.add(entry);
-            }
-            return out;
+            return collectUpdatables(activity);
         }
 
         private String describeBlockedEntry(String id) {
@@ -1959,6 +1946,8 @@ public final class TabletWorkshopDownloadsPage {
         int activeTab;
         boolean closing;
         TabletWorkshopDownloadManager.ManagerSnapshot latestSnap;
+        View headerWrapRef;
+        View footerWrapRef;
 
         DrawerController(SteamWorkshopActivity activity) {
             this.activity = activity;
@@ -1972,6 +1961,10 @@ public final class TabletWorkshopDownloadsPage {
                 activeTab = TAB_ATTENTION;
             } else if (activeTab == TAB_ATTENTION && a == 0 && q > 0) {
                 activeTab = TAB_QUEUE;
+            } else if (activeTab == TAB_ATTENTION && a == 0 && q == 0) {
+                if (!collectUpdatables(activity).isEmpty()) {
+                    activeTab = TAB_QUEUE;
+                }
             }
         }
 
@@ -2018,6 +2011,30 @@ public final class TabletWorkshopDownloadsPage {
             overlay.addView(drawer, dLp);
 
             content.addView(overlay);
+            try {
+                overlay.setOnApplyWindowInsetsListener((v, insets) -> {
+                    int top = 0;
+                    int bottom = 0;
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        android.graphics.Insets bars = insets.getInsets(
+                            android.view.WindowInsets.Type.systemBars()
+                                | android.view.WindowInsets.Type.displayCutout()
+                        );
+                        top = bars.top;
+                        bottom = bars.bottom;
+                    } else {
+                        top = insets.getSystemWindowInsetTop();
+                        bottom = insets.getSystemWindowInsetBottom();
+                    }
+                    if (top > 0 || bottom > 0) {
+                        applyContentInsets(top, bottom);
+                    }
+                    return insets;
+                });
+                overlay.requestApplyInsets();
+            } catch (Throwable ignored) {
+            }
+            applyInitialContentInsets();
             manager.addObserver(this);
             render(manager.getSnapshot());
 
@@ -2083,6 +2100,73 @@ public final class TabletWorkshopDownloadsPage {
             drawer = null;
         }
 
+        private void applyInitialContentInsets() {
+            int top = 0;
+            try {
+                top = TabletUiHelper.statusBarInsetPx(activity);
+            } catch (Throwable ignored) {
+            }
+            int bottom = 0;
+            try {
+                bottom = navigationBarInsetPx(activity);
+            } catch (Throwable ignored) {
+            }
+            applyContentInsets(top, bottom);
+        }
+
+        private void applyContentInsets(int topPx, int bottomPx) {
+            if (headerWrapRef != null) {
+                headerWrapRef.setPadding(
+                    ExtraSettingsUi.dp(activity, 18),
+                    ExtraSettingsUi.dp(activity, 14) + Math.max(0, topPx),
+                    ExtraSettingsUi.dp(activity, 14),
+                    0
+                );
+            }
+            if (footerWrapRef != null) {
+                footerWrapRef.setPadding(
+                    ExtraSettingsUi.dp(activity, 16),
+                    ExtraSettingsUi.dp(activity, 11),
+                    ExtraSettingsUi.dp(activity, 16),
+                    ExtraSettingsUi.dp(activity, 11) + Math.max(0, bottomPx)
+                );
+            }
+        }
+
+        private static int navigationBarInsetPx(Context context) {
+            if (context == null) {
+                return 0;
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                try {
+                    android.view.WindowManager wm =
+                        (android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+                    if (wm != null) {
+                        android.view.WindowInsets wi = wm.getCurrentWindowMetrics().getWindowInsets();
+                        int bottom = wi.getInsets(
+                            android.view.WindowInsets.Type.navigationBars()
+                                | android.view.WindowInsets.Type.displayCutout()
+                        ).bottom;
+                        if (bottom > 0) {
+                            return bottom;
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            try {
+                int resId = context.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+                if (resId > 0) {
+                    int px = context.getResources().getDimensionPixelSize(resId);
+                    if (px > 1) {
+                        return px;
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return 0;
+        }
+
         private static int computeDrawerWidth(SteamWorkshopActivity activity) {
             int screenW = activity.getResources().getDisplayMetrics().widthPixels;
             int width;
@@ -2112,6 +2196,7 @@ public final class TabletWorkshopDownloadsPage {
             panel.setClipToPadding(false);
 
             LinearLayout headerWrap = new LinearLayout(activity);
+            headerWrapRef = headerWrap;
             headerWrap.setOrientation(LinearLayout.VERTICAL);
             headerWrap.setPadding(
                 ExtraSettingsUi.dp(activity, 18),
@@ -2241,6 +2326,7 @@ public final class TabletWorkshopDownloadsPage {
 
             taskList = new RecyclerView(activity);
             taskList.setItemAnimator(null);
+            taskList.setClipChildren(true);
             taskList.setClipToPadding(false);
             taskList.setPadding(
                 ExtraSettingsUi.dp(activity, 14),
@@ -2258,6 +2344,8 @@ public final class TabletWorkshopDownloadsPage {
             panel.addView(footerDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(activity, 1)));
 
             LinearLayout footer = ExtraSettingsUi.horizontal(activity);
+            footerWrapRef = footer;
+            footer.setBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
             footer.setGravity(Gravity.CENTER_VERTICAL);
             footer.setPadding(
                 ExtraSettingsUi.dp(activity, 16),
@@ -2387,6 +2475,7 @@ public final class TabletWorkshopDownloadsPage {
             latestSnap = snap;
             List<TabletWorkshopDownloadManager.TaskSnapshot> queue = filterTasks(snap.tasks, FILTER_QUEUE);
             List<TabletWorkshopDownloadManager.TaskSnapshot> attention = filterTasks(snap.tasks, FILTER_ATTENTION);
+            List<SteamWorkshopLibrary.Entry> updatableEntries = collectUpdatables(activity);
             boolean hasAny = !queue.isEmpty() || !attention.isEmpty();
 
             // 没有任何任务时整块隐藏，不渲染「当前没有活跃下载任务」占位行
@@ -2406,6 +2495,11 @@ public final class TabletWorkshopDownloadsPage {
             }
 
             concurrencyPill.setText(concurrencyLabel(activity, manager.getMaxConcurrent()));
+
+            // 若当前在「待处理/暂停」但两边都没有任务、却存在可更新 MOD，自动回到「下载队列」以展示可更新区块
+            if (activeTab == TAB_ATTENTION && attention.isEmpty() && queue.isEmpty() && !updatableEntries.isEmpty()) {
+                activeTab = TAB_QUEUE;
+            }
 
             styleSegmentTab(tabQueue, activeTab == TAB_QUEUE);
             styleSegmentTab(tabAttention, activeTab == TAB_ATTENTION);
@@ -2428,7 +2522,7 @@ public final class TabletWorkshopDownloadsPage {
             ));
 
             List<TabletWorkshopDownloadManager.TaskSnapshot> rows = activeTab == TAB_QUEUE ? queue : attention;
-            adapter.submit(rows, activeTab);
+            adapter.submit(rows, activeTab == TAB_QUEUE ? updatableEntries : null, activeTab);
         }
 
         private String buildSummaryText(TabletWorkshopDownloadManager.ManagerSnapshot snap) {
@@ -2543,14 +2637,19 @@ public final class TabletWorkshopDownloadsPage {
 
         private final class TaskAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             private List<TabletWorkshopDownloadManager.TaskSnapshot> rows = new ArrayList<>();
+            private List<SteamWorkshopLibrary.Entry> updatables = new ArrayList<>();
             private int tab = TAB_QUEUE;
             private String lastSignature = "";
 
-            void submit(List<TabletWorkshopDownloadManager.TaskSnapshot> newRows, int tabIndex) {
+            void submit(List<TabletWorkshopDownloadManager.TaskSnapshot> newRows, List<SteamWorkshopLibrary.Entry> newUpdatables, int tabIndex) {
                 List<TabletWorkshopDownloadManager.TaskSnapshot> safe = newRows != null ? newRows : new ArrayList<TabletWorkshopDownloadManager.TaskSnapshot>();
-                String sig = signature(safe, tabIndex);
+                List<SteamWorkshopLibrary.Entry> safeUpd = (tabIndex == TAB_QUEUE && newUpdatables != null)
+                    ? newUpdatables
+                    : new ArrayList<SteamWorkshopLibrary.Entry>();
+                String sig = signature(safe, safeUpd, tabIndex);
                 boolean same = sig.equals(lastSignature);
                 this.rows = safe;
+                this.updatables = safeUpd;
                 this.tab = tabIndex;
                 if (!same) {
                     lastSignature = sig;
@@ -2558,28 +2657,49 @@ public final class TabletWorkshopDownloadsPage {
                     return;
                 }
                 if (taskList != null) {
+                    int updCount = updatableRowCount();
                     for (int i = 0; i < taskList.getChildCount(); i++) {
                         View child = taskList.getChildAt(i);
                         int pos = taskList.getChildAdapterPosition(child);
-                        if (pos >= 0 && pos < rows.size()) {
-                            updateTaskCardViewsInPlace(child, rows.get(pos));
+                        int taskIdx = pos - updCount;
+                        if (pos >= updCount && taskIdx >= 0 && taskIdx < rows.size()) {
+                            updateTaskCardViewsInPlace(child, rows.get(taskIdx));
                         }
                     }
                 }
             }
 
-            private String signature(List<TabletWorkshopDownloadManager.TaskSnapshot> list, int tabIndex) {
-                StringBuilder sb = new StringBuilder(list.size() * 24 + 8);
+            private String signature(
+                List<TabletWorkshopDownloadManager.TaskSnapshot> list,
+                List<SteamWorkshopLibrary.Entry> updList,
+                int tabIndex
+            ) {
+                StringBuilder sb = new StringBuilder(list.size() * 24 + updList.size() * 16 + 16);
                 sb.append(tabIndex).append(';');
+                for (SteamWorkshopLibrary.Entry e : updList) {
+                    sb.append(e.publishedFileId).append('|').append(e.title).append('|').append(e.remoteUpdatedAtMs).append(';');
+                }
+                sb.append('#');
                 for (TabletWorkshopDownloadManager.TaskSnapshot t : list) {
                     sb.append(t.publishedFileId).append('|').append(t.state.ordinal()).append('|').append(t.queuePosition).append('|').append(t.conflictCount).append(';');
                 }
                 return sb.toString();
             }
 
+            private int updatableRowCount() {
+                if (tab != TAB_QUEUE || updatables.isEmpty()) {
+                    return 0;
+                }
+                return 1 + updatables.size();
+            }
+
             @Override
             public int getItemCount() {
-                return rows.isEmpty() ? 1 : rows.size();
+                int upd = updatableRowCount();
+                if (rows.isEmpty()) {
+                    return upd > 0 ? upd : 1;
+                }
+                return upd + rows.size();
             }
 
             @Override
@@ -2593,11 +2713,98 @@ public final class TabletWorkshopDownloadsPage {
             public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
                 FrameLayout box = ((SimpleHolder) holder).box;
                 box.removeAllViews();
-                if (rows.isEmpty()) {
+                box.setPadding(0, 0, 0, 0);
+                int upd = updatableRowCount();
+                if (upd > 0 && position < upd) {
+                    box.setPadding(0, 0, 0, ExtraSettingsUi.dp(activity, position == 0 ? 0 : 8));
+                    if (position == 0) {
+                        box.addView(buildUpdatableSectionHeader());
+                    } else {
+                        box.addView(buildUpdatableCard(updatables.get(position - 1)));
+                    }
+                    return;
+                }
+                int taskIdx = position - upd;
+                if (rows.isEmpty() || taskIdx < 0 || taskIdx >= rows.size()) {
                     box.addView(buildEmptyState());
                     return;
                 }
-                box.addView(buildTaskCard(rows.get(position)));
+                box.addView(buildTaskCard(rows.get(taskIdx)));
+            }
+
+            private View buildUpdatableSectionHeader() {
+                LinearLayout row = ExtraSettingsUi.horizontal(activity);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(
+                    ExtraSettingsUi.dp(activity, 2),
+                    ExtraSettingsUi.dp(activity, 2),
+                    ExtraSettingsUi.dp(activity, 2),
+                    ExtraSettingsUi.dp(activity, 2)
+                );
+                int count = updatables.size();
+                TextView title = ExtraSettingsUi.sectionTitle(
+                    activity,
+                    TabletUiHelper.tr(activity, "可更新的 MOD (" + count + ")", "可更新的 MOD (" + count + ")", "Updatable mods (" + count + ")")
+                );
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView allBtn = buildPillButton(
+                    activity,
+                    TabletUiHelper.tr(activity, "全部更新 (" + count + ")", "全部更新 (" + count + ")", "Update all (" + count + ")"),
+                    ExtraSettingsUi.COLOR_PRIMARY,
+                    0,
+                    ExtraSettingsUi.COLOR_ON_PRIMARY
+                );
+                allBtn.setContentDescription(TabletUiHelper.tr(activity, "全部更新", "全部更新", "Update All"));
+                allBtn.setOnClickListener(v -> {
+                    List<SteamWorkshopLibrary.Entry> list = new ArrayList<>(updatables);
+                    enqueueAllUpdatable(activity, list);
+                });
+                LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                blp.setMarginStart(ExtraSettingsUi.dp(activity, 8));
+                row.addView(allBtn, blp);
+                return row;
+            }
+
+            private View buildUpdatableCard(final SteamWorkshopLibrary.Entry entry) {
+                MaterialCardView card = ExtraSettingsUi.card(activity);
+                card.setRadius(ExtraSettingsUi.dp(activity, 14));
+                card.setStrokeColor(Color.argb(45, 143, 150, 165));
+                card.setStrokeWidth(ExtraSettingsUi.dp(activity, 1));
+                LinearLayout content = ExtraSettingsUi.cardContent(activity, card);
+                content.setPadding(
+                    ExtraSettingsUi.dp(activity, 11),
+                    ExtraSettingsUi.dp(activity, 9),
+                    ExtraSettingsUi.dp(activity, 11),
+                    ExtraSettingsUi.dp(activity, 9)
+                );
+                LinearLayout row = ExtraSettingsUi.horizontal(activity);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                String title = !TextUtils.isEmpty(entry.title) ? entry.title : ("Workshop #" + entry.publishedFileId);
+                TextView titleTv = ExtraSettingsUi.text(activity, title, 12.5f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.BOLD);
+                titleTv.setSingleLine(true);
+                titleTv.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView updateBtn = buildPillButton(
+                    activity,
+                    TabletUiHelper.tr(activity, "更新", "更新", "Update"),
+                    ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
+                    Color.argb(40, 143, 150, 165),
+                    ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER
+                );
+                updateBtn.setContentDescription(TabletUiHelper.tr(activity, "更新此 MOD", "更新此 MOD", "Update mod"));
+                updateBtn.setOnClickListener(v -> {
+                    List<SteamWorkshopLibrary.Entry> one = new ArrayList<>();
+                    one.add(entry);
+                    enqueueAllUpdatable(activity, one);
+                });
+                LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ulp.setMarginStart(ExtraSettingsUi.dp(activity, 8));
+                row.addView(updateBtn, ulp);
+                content.addView(row);
+                return card;
             }
 
             private View buildEmptyState() {

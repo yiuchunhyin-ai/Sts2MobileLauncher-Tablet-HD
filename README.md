@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.3.15-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.3.16-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.15">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.3.15-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.16">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.3.16-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.3.15`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.3.16`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
 
 - **横屏全面平板化 + 竖屏零回归**：游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多（设置与关于）均按平板双栏大屏重构；竖屏自动切换单列底栏布局，核心能力保持同步。
 - **创意工坊下载完全重构**：彻底重写手机原版「离开下载页即取消」的阻塞式逻辑，升级为**应用级后台多并发下载引擎**（`dataSync` 前台服务 + 通知栏控制 + 0ms 状态同步 + 全局跨页前置依赖确认），比原版更快、更稳、更顺手。
@@ -31,7 +31,7 @@
 - **创意工坊更新管理**：下载页支持「可更新」「已屏蔽」筛选与单 MOD 屏蔽更新（卡片操作行内的图标按钮，与下载/跳转/删除同排，屏蔽态琥珀色高亮）；「一键全部更新」位于顶栏右上角图标并带可更新数量徽章；「工坊」角标与「检查更新」汇总提示均只统计当前作用域本地已安装的工坊 MOD（扣除已屏蔽）。
 - **独立项目定位 & 不含游戏本体**：独立包名可与手机原版同机共存；需要用户自行导入合法拥有的 PC 版游戏数据。
 
-> 当前版本：**`v1.3.15`**（`versionCode = 1028`）  
+> 当前版本：**`v1.3.16`**（`versionCode = 1029`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -64,7 +64,15 @@
 | :---: | :---: | :---: | :---: |
 | [![竖屏设置](docs/images/shot-v133-p4.jpg)](docs/images/shot-v133-p4.jpg) | [![竖屏关于](docs/images/shot-v133-p5.jpg)](docs/images/shot-v133-p5.jpg) | [![竖屏诊断](docs/images/shot-v133-p6.jpg)](docs/images/shot-v133-p6.jpg) | [![竖屏更多](docs/images/shot-v133-p7.jpg)](docs/images/shot-v133-p7.jpg) |
 
-### 本次优化截图（v1.3.15 · 已下载页重构 + 右侧「下载管理」抽屉）
+### 本次优化截图（v1.3.16 · 抽屉避让状态栏 / 单一下载入口 / 统一角标 + 可更新区块）
+
+| **抽屉内容避让状态栏（标题/并发/关闭按钮不再与状态栏重叠）** | **已下载页顶栏只保留一个「下载管理」入口（原一键更新图标已合并）** |
+| :---: | :---: |
+| [![抽屉避让状态栏](docs/images/shot-v1316-drawer.jpg)](docs/images/shot-v1316-drawer.jpg) | [![已下载页单一下载入口](docs/images/shot-v1316-library.jpg)](docs/images/shot-v1316-library.jpg) |
+| **工坊顶栏统一角标（待处理数红底优先；否则 可更新+活跃任务 绿底），点开抽屉即可见对应内容** | |
+| [![工坊统一角标](docs/images/shot-v1316-workshop.jpg)](docs/images/shot-v1316-workshop.jpg) | |
+
+### 历史优化截图（v1.3.15 · 已下载页重构 + 右侧「下载管理」抽屉）
 
 | **创意工坊 · 「下载管理」右侧抽屉（待处理/暂停 Tab）** | **下载队列 Tab · 实时进度与状态摘要** |
 | :---: | :---: |
@@ -84,7 +92,16 @@
 
 ---
 
-## 本次优化亮点（v1.3.15）
+## 本次优化亮点（v1.3.16）
+
+- **抽屉避让状态栏与手势条**：抽屉背景仍铺满全高（状态栏区域保持 `#191D26` 连续背景），标题/并发 pill/关闭按钮按系统状态栏 + 挖孔高度自动下移，底部页脚按导航栏/手势条高度留白，不再与状态栏打架；横竖屏与不同 ROM 挖孔自动适配。
+- **顶栏图标去重**：已下载页移除与「下载管理」字形几乎一致的独立「一键全部更新」图标，顶栏只保留唯一的「下载管理」入口 + 云同步「检查更新」；「全部更新」动作移入抽屉内的可更新区块。
+- **抽屉内新增「可更新的 MOD (N)」区块**：位于「下载队列」Tab 列表顶部，提供「全部更新 (N)」与每个 MOD 的单独「更新」按钮；无任务但有可更新 MOD 时打开抽屉直接看到可更新列表，不再出现“外面有更新数、点开空空”。
+- **三处入口统一角标口径**（工坊顶栏下载入口、已下载页入口、左侧导航「工坊」）：有失败/冲突/暂停任务 → 深红底显示待处理任务数；否则有可更新 MOD 或活跃任务 → 绿底显示 `可更新数 + 活跃任务数`；均为 0 隐藏。
+
+---
+
+## 历史优化亮点（v1.3.15）
 
 - **新增独立「下载管理」右侧抽屉（方案A）**：从右侧滑出覆盖式抽屉（`#191D26` 背景、左圆角 20dp、遮罩点击 / X / 标题栏右滑 / 系统返回键均可关闭；横屏宽度 `min(404dp, 40%)`、竖屏 88%），结构为「标题 + 并发设置 pill + 关闭 → 状态摘要 + 总进度 → 分段筛选（下载队列 / 待处理·暂停）→ 随上下文出现的批量动作（全部暂停 / 全部继续 / 全部重试）+「⋯」更多（清理已完成·失败 / 全部取消）→ 单列任务卡 → 底部已下载库入口」。
 - **「已下载」页面减负**：去掉顶部汇总卡片与「当前没有活跃下载任务」占位行，筛选项只保留「已安装 / 可更新 / 已屏蔽」，搜索框常驻；顶栏新增下载管理图标入口（带任务数角标，有需处理任务时变红），原「一键全部更新」入口保留。
@@ -113,7 +130,7 @@
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或留白 | **专为平板大屏重构全模块横屏工作台**，同时兼容竖屏模式 |
 | 导航与快捷启动 | 无全局状态提示；每次启动游戏需切回游戏首页 | 左侧栏 **6 项状态红点 / 数字角标** + 底部常驻 **「▶ 启动」FAB** 与 **后台下载进度微件** |
 | 创意工坊下载 | 前台单任务且强绑定页面生命周期：退出或浏览其他 Mod 即中断，无并发与暂停续传 | **完全重构**：`dataSync` 后台引擎、`1~5` 并发、通知栏控制、实时速率/ETA、暂停/续传/置顶、0ms 状态同步及**全局跨页前置弹窗** |
-| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.15`** / `versionCode=1028`），内置 **API → Atom → latest** 三级容错直装更新 |
+| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.16`** / `versionCode=1029`），内置 **API → Atom → latest** 三级容错直装更新 |
 | 扩展能力 | 基础启动、本地 MOD 启禁 | 新增**标签筛选 / 合集批量下载 / 评论区 / 多图画廊**、**Mod 分享口令与二分排障**、**局内快捷键条**、**崩溃归因与安全模式**、**AI 日志助手**、**存档锁定** |
 
 ---
@@ -154,7 +171,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.3.15](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.15)
+- **最新版本**：[Releases · v1.3.16](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.16)
 - **安装包**：`Slay-The-Spire-2-HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 
