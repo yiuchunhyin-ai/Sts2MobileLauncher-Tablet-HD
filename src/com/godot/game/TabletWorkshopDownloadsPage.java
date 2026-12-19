@@ -2002,13 +2002,13 @@ public final class TabletWorkshopDownloadsPage {
         TextView tabAttention;
         LinearLayout batchBlock;
         LinearLayout batchActionsRow;
-        TextView moreBtn;
         RecyclerView taskList;
         TaskAdapter adapter;
         TextView footerCount;
         TextView updateCheckStatusText;
         TextView updateCheckButton;
         int activeTab;
+        boolean updatableExpanded;
         boolean closing;
         TabletWorkshopDownloadManager.ManagerSnapshot latestSnap;
         final Runnable updateCheckListener = () -> {
@@ -2396,18 +2396,6 @@ public final class TabletWorkshopDownloadsPage {
             batchScroll.addView(batchActionsRow);
             batchWrap.addView(batchScroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-            moreBtn = buildPillButton(
-                activity,
-                "⋯",
-                ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-                Color.argb(40, 143, 150, 165),
-                ExtraSettingsUi.COLOR_ON_SURFACE
-            );
-            moreBtn.setContentDescription(TabletUiHelper.tr(activity, "更多批量操作", "更多批次操作", "More actions"));
-            moreBtn.setOnClickListener(v -> showMoreActionsDialog());
-            LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            mbLp.setMarginStart(ExtraSettingsUi.dp(activity, 6));
-            batchWrap.addView(moreBtn, mbLp);
             batchBlock = batchWrap;
             LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             bbLp.topMargin = ExtraSettingsUi.dp(activity, 10);
@@ -2425,7 +2413,8 @@ public final class TabletWorkshopDownloadsPage {
             taskList = new RecyclerView(activity);
             taskList.setItemAnimator(null);
             taskList.setClipChildren(true);
-            taskList.setClipToPadding(false);
+            taskList.setClipToPadding(true);
+            taskList.setBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
             taskList.setPadding(
                 ExtraSettingsUi.dp(activity, 14),
                 ExtraSettingsUi.dp(activity, 12),
@@ -2657,7 +2646,13 @@ public final class TabletWorkshopDownloadsPage {
             boolean hasAny = !queue.isEmpty() || !attention.isEmpty();
 
             // 没有任何任务时整块隐藏，不渲染「当前没有活跃下载任务」占位行
-            summaryBlock.setVisibility(hasAny ? View.VISIBLE : View.GONE);
+            int newSummaryVis = hasAny ? View.VISIBLE : View.GONE;
+            if (summaryBlock.getVisibility() != newSummaryVis) {
+                summaryBlock.setVisibility(newSummaryVis);
+                if (headerWrapRef != null) {
+                    headerWrapRef.requestLayout();
+                }
+            }
             if (hasAny) {
                 summaryText.setText(buildSummaryText(snap));
                 String speed = TabletWorkshopDownloadManager.formatSpeed(snap.totalBytesPerSec);
@@ -2696,7 +2691,17 @@ public final class TabletWorkshopDownloadsPage {
             ));
 
             List<TabletWorkshopDownloadManager.TaskSnapshot> rows = activeTab == TAB_QUEUE ? queue : attention;
-            adapter.submit(rows, activeTab == TAB_QUEUE ? updatableEntries : null, activeTab);
+            boolean hasActiveQueue = false;
+            for (TabletWorkshopDownloadManager.TaskSnapshot t : queue) {
+                if (t != null
+                    && t.state != TabletWorkshopDownloadManager.TaskState.COMPLETED
+                    && t.state != TabletWorkshopDownloadManager.TaskState.CANCELLED) {
+                    hasActiveQueue = true;
+                    break;
+                }
+            }
+            boolean collapseUpdatable = activeTab == TAB_QUEUE && hasActiveQueue && !updatableExpanded && !updatableEntries.isEmpty();
+            adapter.submit(rows, activeTab == TAB_QUEUE ? updatableEntries : null, activeTab, collapseUpdatable);
         }
 
         private String buildSummaryText(TabletWorkshopDownloadManager.ManagerSnapshot snap) {
@@ -2727,11 +2732,15 @@ public final class TabletWorkshopDownloadsPage {
 
         private void updateBatchActions(final TabletWorkshopDownloadManager.ManagerSnapshot snap) {
             batchActionsRow.removeAllViews();
+            int secondaryBg = ExtraSettingsUi.COLOR_SURFACE_VARIANT;
+            int secondaryStroke = Color.argb(50, 143, 150, 165);
+            int secondaryText = ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT;
             if (activeTab == TAB_QUEUE) {
                 if (snap.anyActiveWork) {
                     addBatchAction(
                         TabletUiHelper.tr(activity, "全部暂停", "全部暫停", "Pause All"),
                         ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+                        Color.argb(50, 143, 150, 165),
                         ExtraSettingsUi.COLOR_ON_SURFACE,
                         v -> manager.pauseAll()
                     );
@@ -2739,9 +2748,19 @@ public final class TabletWorkshopDownloadsPage {
                 if (snap.completedCount > 0) {
                     addBatchAction(
                         TabletUiHelper.tr(activity, "清理已完成 (" + snap.completedCount + ")", "清理已完成 (" + snap.completedCount + ")", "Clear Done (" + snap.completedCount + ")"),
-                        ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-                        ExtraSettingsUi.COLOR_ON_SURFACE,
+                        secondaryBg,
+                        secondaryStroke,
+                        secondaryText,
                         v -> manager.clearCompletedTasks()
+                    );
+                }
+                if (snap.anyActiveWork) {
+                    addBatchAction(
+                        TabletUiHelper.tr(activity, "全部取消", "全部取消", "Cancel All"),
+                        Color.argb(30, 255, 180, 171),
+                        Color.argb(90, 255, 180, 171),
+                        ExtraSettingsUi.COLOR_ERROR,
+                        v -> confirmCancelAll()
                     );
                 }
             } else {
@@ -2749,6 +2768,7 @@ public final class TabletWorkshopDownloadsPage {
                     addBatchAction(
                         TabletUiHelper.tr(activity, "全部继续 (" + snap.pausedCount + ")", "全部繼續 (" + snap.pausedCount + ")", "Resume All (" + snap.pausedCount + ")"),
                         ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
+                        Color.argb(50, 143, 150, 165),
                         ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER,
                         v -> manager.resumeAllPaused()
                     );
@@ -2757,24 +2777,33 @@ public final class TabletWorkshopDownloadsPage {
                     addBatchAction(
                         TabletUiHelper.tr(activity, "全部重试 (" + snap.failedCount + ")", "全部重試 (" + snap.failedCount + ")", "Retry Failed (" + snap.failedCount + ")"),
                         Color.argb(44, 244, 67, 54),
+                        Color.argb(80, 244, 67, 54),
                         ExtraSettingsUi.COLOR_ERROR,
                         v -> manager.retryAllFailed()
                     );
                 }
+                if (snap.failedCount > 0) {
+                    final int failedCount = snap.failedCount;
+                    addBatchAction(
+                        TabletUiHelper.tr(activity, "清理失败记录 (" + failedCount + ")", "清理失敗記錄 (" + failedCount + ")", "Clear Failed (" + failedCount + ")"),
+                        secondaryBg,
+                        secondaryStroke,
+                        secondaryText,
+                        v -> confirmClearFailed(failedCount)
+                    );
+                }
             }
-            boolean hasMore;
-            if (activeTab == TAB_QUEUE) {
-                hasMore = snap.anyActiveWork;
-            } else {
-                hasMore = snap.failedCount > 0;
+            int newVis = batchActionsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE;
+            if (batchBlock.getVisibility() != newVis) {
+                batchBlock.setVisibility(newVis);
+                if (headerWrapRef != null) {
+                    headerWrapRef.requestLayout();
+                }
             }
-            boolean hasBatchPills = batchActionsRow.getChildCount() > 0;
-            batchBlock.setVisibility((hasBatchPills || hasMore) ? View.VISIBLE : View.GONE);
-            moreBtn.setVisibility(hasMore ? View.VISIBLE : View.GONE);
         }
 
-        private void addBatchAction(String label, int bgColor, int textColor, View.OnClickListener listener) {
-            TextView btn = buildPillButton(activity, label, bgColor, Color.argb(40, 143, 150, 165), textColor);
+        private void addBatchAction(String label, int bgColor, int strokeColor, int textColor, View.OnClickListener listener) {
+            TextView btn = buildPillButton(activity, label, bgColor, strokeColor, textColor);
             btn.setOnClickListener(listener);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (batchActionsRow.getChildCount() > 0) {
@@ -2783,38 +2812,17 @@ public final class TabletWorkshopDownloadsPage {
             batchActionsRow.addView(btn, lp);
         }
 
-        private void showMoreActionsDialog() {
-            final TabletWorkshopDownloadManager.ManagerSnapshot snap = latestSnap;
-            if (snap == null) {
-                return;
-            }
-            List<String> labels = new ArrayList<>();
-            final List<Runnable> actions = new ArrayList<>();
-            if (activeTab == TAB_QUEUE) {
-                if (snap.anyActiveWork) {
-                    labels.add(TabletUiHelper.tr(activity, "全部取消", "全部取消", "Cancel All"));
-                    actions.add(this::confirmCancelAll);
-                }
-            } else {
-                if (snap.failedCount > 0) {
-                    labels.add(TabletUiHelper.tr(activity, "清理失败记录 (" + snap.failedCount + ")", "清理失敗記錄 (" + snap.failedCount + ")", "Clear Failed (" + snap.failedCount + ")"));
-                    actions.add(() -> manager.clearFailedTasks());
-                }
-            }
-            if (labels.isEmpty()) {
-                return;
-            }
+        private void confirmClearFailed(int count) {
             new MaterialAlertDialogBuilder(activity)
-                .setTitle(TabletUiHelper.tr(activity, "更多操作", "更多操作", "More"))
-                .setItems(labels.toArray(new CharSequence[0]), new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which >= 0 && which < actions.size()) {
-                            actions.get(which).run();
-                        }
-                    }
-                })
+                .setTitle(TabletUiHelper.tr(activity, "清理失败记录", "清理失敗記錄", "Clear Failed Records"))
+                .setMessage(TabletUiHelper.tr(
+                    activity,
+                    "确认清理 " + count + " 条失败任务记录吗？已安装的 MOD 不会被删除。",
+                    "確認清理 " + count + " 條失敗任務記錄嗎？已安裝的 MOD 不會被刪除。",
+                    "Clear " + count + " failed task record(s)? Installed mods will not be deleted."
+                ))
                 .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, (d, w) -> manager.clearFailedTasks())
                 .show();
         }
 
@@ -2831,31 +2839,31 @@ public final class TabletWorkshopDownloadsPage {
             private List<TabletWorkshopDownloadManager.TaskSnapshot> rows = new ArrayList<>();
             private List<SteamWorkshopLibrary.Entry> updatables = new ArrayList<>();
             private int tab = TAB_QUEUE;
+            private boolean collapsed = false;
             private String lastSignature = "";
 
-            void submit(List<TabletWorkshopDownloadManager.TaskSnapshot> newRows, List<SteamWorkshopLibrary.Entry> newUpdatables, int tabIndex) {
+            void submit(List<TabletWorkshopDownloadManager.TaskSnapshot> newRows, List<SteamWorkshopLibrary.Entry> newUpdatables, int tabIndex, boolean collapseUpdatable) {
                 List<TabletWorkshopDownloadManager.TaskSnapshot> safe = newRows != null ? newRows : new ArrayList<TabletWorkshopDownloadManager.TaskSnapshot>();
                 List<SteamWorkshopLibrary.Entry> safeUpd = (tabIndex == TAB_QUEUE && newUpdatables != null)
                     ? newUpdatables
                     : new ArrayList<SteamWorkshopLibrary.Entry>();
-                String sig = signature(safe, safeUpd, tabIndex);
+                String sig = signature(safe, safeUpd, tabIndex, collapseUpdatable);
                 boolean same = sig.equals(lastSignature);
                 this.rows = safe;
                 this.updatables = safeUpd;
                 this.tab = tabIndex;
+                this.collapsed = collapseUpdatable;
                 if (!same) {
                     lastSignature = sig;
                     notifyDataSetChanged();
                     return;
                 }
                 if (taskList != null) {
-                    int updCount = updatableRowCount();
                     for (int i = 0; i < taskList.getChildCount(); i++) {
                         View child = taskList.getChildAt(i);
                         int pos = taskList.getChildAdapterPosition(child);
-                        int taskIdx = pos - updCount;
-                        if (pos >= updCount && taskIdx >= 0 && taskIdx < rows.size()) {
-                            updateTaskCardViewsInPlace(child, rows.get(taskIdx));
+                        if (pos >= 0 && pos < rows.size()) {
+                            updateTaskCardViewsInPlace(child, rows.get(pos));
                         }
                     }
                 }
@@ -2864,10 +2872,11 @@ public final class TabletWorkshopDownloadsPage {
             private String signature(
                 List<TabletWorkshopDownloadManager.TaskSnapshot> list,
                 List<SteamWorkshopLibrary.Entry> updList,
-                int tabIndex
+                int tabIndex,
+                boolean collapseUpdatable
             ) {
                 StringBuilder sb = new StringBuilder(list.size() * 24 + updList.size() * 16 + 16);
-                sb.append(tabIndex).append(';');
+                sb.append(tabIndex).append(collapseUpdatable ? 'C' : 'E').append(';');
                 for (SteamWorkshopLibrary.Entry e : updList) {
                     sb.append(e.publishedFileId).append('|').append(e.title).append('|').append(e.remoteUpdatedAtMs).append(';');
                 }
@@ -2882,7 +2891,18 @@ public final class TabletWorkshopDownloadsPage {
                 if (tab != TAB_QUEUE || updatables.isEmpty()) {
                     return 0;
                 }
-                return 1 + updatables.size();
+                return collapsed ? 1 : 1 + updatables.size();
+            }
+
+            private boolean hasActiveTaskRows() {
+                for (TabletWorkshopDownloadManager.TaskSnapshot t : rows) {
+                    if (t != null
+                        && t.state != TabletWorkshopDownloadManager.TaskState.COMPLETED
+                        && t.state != TabletWorkshopDownloadManager.TaskState.CANCELLED) {
+                        return true;
+                    }
+                }
+                return false;
             }
 
             @Override
@@ -2891,7 +2911,7 @@ public final class TabletWorkshopDownloadsPage {
                 if (rows.isEmpty()) {
                     return upd > 0 ? upd : 1;
                 }
-                return upd + rows.size();
+                return rows.size() + upd;
             }
 
             @Override
@@ -2907,21 +2927,24 @@ public final class TabletWorkshopDownloadsPage {
                 box.removeAllViews();
                 box.setPadding(0, 0, 0, 0);
                 int upd = updatableRowCount();
-                if (upd > 0 && position < upd) {
-                    box.setPadding(0, 0, 0, ExtraSettingsUi.dp(activity, position == 0 ? 12 : 10));
-                    if (position == 0) {
+                int taskCount = rows.size();
+                if (position < taskCount) {
+                    box.setPadding(0, 0, 0, ExtraSettingsUi.dp(activity, 10));
+                    box.addView(buildTaskCard(rows.get(position)));
+                    return;
+                }
+                int upos = position - taskCount;
+                if (upd > 0 && upos < upd) {
+                    if (upos == 0) {
+                        box.setPadding(0, ExtraSettingsUi.dp(activity, taskCount > 0 ? 4 : 0), 0, ExtraSettingsUi.dp(activity, 12));
                         box.addView(buildUpdatableSectionHeader());
                     } else {
-                        box.addView(buildUpdatableCard(updatables.get(position - 1)));
+                        box.setPadding(0, 0, 0, ExtraSettingsUi.dp(activity, 10));
+                        box.addView(buildUpdatableCard(updatables.get(upos - 1)));
                     }
                     return;
                 }
-                int taskIdx = position - upd;
-                if (rows.isEmpty() || taskIdx < 0 || taskIdx >= rows.size()) {
-                    box.addView(buildEmptyState());
-                    return;
-                }
-                box.addView(buildTaskCard(rows.get(taskIdx)));
+                box.addView(buildEmptyState());
             }
 
             private View buildUpdatableSectionHeader() {
@@ -2933,11 +2956,18 @@ public final class TabletWorkshopDownloadsPage {
                     ExtraSettingsUi.dp(activity, 2),
                     ExtraSettingsUi.dp(activity, 2)
                 );
+                final boolean canCollapse = tab == TAB_QUEUE && hasActiveTaskRows() && !updatables.isEmpty();
                 int count = updatables.size();
-                TextView title = ExtraSettingsUi.sectionTitle(
-                    activity,
-                    TabletUiHelper.tr(activity, "可更新的 MOD (" + count + ")", "可更新的 MOD (" + count + ")", "Updatable mods (" + count + ")")
-                );
+                String baseLabel = TabletUiHelper.tr(activity, "可更新的 MOD (" + count + ")", "可更新的 MOD (" + count + ")", "Updatable mods (" + count + ")");
+                String headerLabel = canCollapse ? baseLabel + (collapsed ? "  ▸" : "  ▾") : baseLabel;
+                TextView title = ExtraSettingsUi.sectionTitle(activity, headerLabel);
+                if (canCollapse) {
+                    row.setClickable(true);
+                    row.setOnClickListener(v -> {
+                        updatableExpanded = !updatableExpanded;
+                        render(manager.getSnapshot());
+                    });
+                }
                 title.setSingleLine(true);
                 title.setEllipsize(TextUtils.TruncateAt.END);
                 row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
