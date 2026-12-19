@@ -2,6 +2,7 @@ package com.godot.game;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.io.File;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -89,16 +90,19 @@ public final class WorkshopUpdateBlockStore {
         return hasAvailableUpdate(entry) && !isBlocked(context, entry.publishedFileId);
     }
 
-    /** 从本地工坊库读取可更新 MOD 数量（扣除已屏蔽），供导航角标使用。 */
+    /** 从本地工坊库读取「已下载并实际安装到本地」且可更新 MOD 数量（扣除已屏蔽），供导航角标使用。 */
     public static int countUpdatableExcludingBlocked(Context context) {
         if (context == null) {
             return 0;
         }
         try {
-            List<SteamWorkshopLibrary.Entry> entries = new SteamWorkshopLibrary(context).listEntries();
+            SteamWorkshopLibrary library = new SteamWorkshopLibrary(context);
+            List<SteamWorkshopLibrary.Entry> entries = library.listEntries();
             if (entries == null || entries.isEmpty()) {
                 return 0;
             }
+            SteamWorkshopLibrary.Scope scope = library.getCurrentScope();
+            File scopeRoot = scope != null ? scope.rootDir : null;
             Set<String> blocked = getBlockedIds(context);
             int count = 0;
             for (SteamWorkshopLibrary.Entry entry : entries) {
@@ -109,11 +113,64 @@ public final class WorkshopUpdateBlockStore {
                 if (!id.isEmpty() && blocked.contains(id)) {
                     continue;
                 }
+                if (!isInstalledLocally(context, entry, scopeRoot)) {
+                    continue;
+                }
                 count++;
             }
             return count;
         } catch (Exception ignored) {
             return 0;
+        }
+    }
+
+    /**
+     * 与工坊快照 installState == INSTALLED 等价：installedRootPath 位于当前作用域下，
+     * 且其目录内能扫描到已安装的 MOD manifest（仅统计真正下载到本地的工坊 MOD）。
+     */
+    public static boolean isInstalledLocally(
+        Context context,
+        SteamWorkshopLibrary.Entry entry,
+        File scopeRoot
+    ) {
+        if (context == null || entry == null) {
+            return false;
+        }
+        String roots = entry.installedRootPath;
+        if (roots == null || roots.trim().isEmpty()) {
+            return false;
+        }
+        try {
+            ExtraSettingsRepository repo = new ExtraSettingsRepository(context);
+            for (String raw : roots.split("\n")) {
+                String trimmed = raw != null ? raw.trim() : "";
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                File root = new File(trimmed);
+                if (scopeRoot != null && !isUnder(root, scopeRoot)) {
+                    continue;
+                }
+                List<ExtraSettingsRepository.ModEntry> mods = repo.listInstalledModManifestsUnder(root);
+                if (mods != null && !mods.isEmpty()) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
+    private static boolean isUnder(File path, File root) {
+        if (path == null || root == null) {
+            return false;
+        }
+        try {
+            String rootPath = root.getCanonicalPath();
+            String pathStr = path.getCanonicalPath();
+            return pathStr.equals(rootPath) || pathStr.startsWith(rootPath + File.separator);
+        } catch (Exception ignored) {
+            return false;
         }
     }
 }

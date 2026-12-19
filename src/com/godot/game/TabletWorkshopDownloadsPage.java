@@ -25,8 +25,10 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 /**
@@ -40,11 +42,13 @@ public final class TabletWorkshopDownloadsPage {
     public static final int FILTER_LIBRARY = 2;
     public static final int FILTER_ALL = 3;
     public static final int FILTER_UPDATABLE = 4;
+    public static final int FILTER_BLOCKED = 5;
 
     private static final int ROW_HEADER = 0;
     private static final int ROW_TASK = 1;
     private static final int ROW_LIBRARY_ENTRY = 2;
     private static final int ROW_EMPTY = 3;
+    private static final int ROW_BLOCKED_ORPHAN = 4;
 
     private static final WeakHashMap<SteamWorkshopActivity, PageController> CONTROLLERS = new WeakHashMap<>();
     private static final WeakHashMap<SteamWorkshopActivity, TextView> HEADER_BADGES = new WeakHashMap<>();
@@ -514,6 +518,7 @@ public final class TabletWorkshopDownloadsPage {
         PageController controller = new PageController(activity, screen);
         CONTROLLERS.put(activity, controller);
         controller.bind();
+        controller.attachUpdateAllToAppBar(appBar);
         return screen;
     }
 
@@ -862,12 +867,15 @@ public final class TabletWorkshopDownloadsPage {
         TextView summaryHeadline;
         TextView summaryStats;
         ProgressBar overallProgress;
+        HorizontalScrollView batchActionsScroll;
         LinearLayout batchActionsRow;
         LinearLayout filterChipsRow;
         LinearLayout searchBoxWrap;
         EditText librarySearchEdit;
         RecyclerView recyclerView;
         DownloadsAdapter adapter;
+        FrameLayout updateAllWrapper;
+        TextView updateAllBadge;
 
         int activeFilter;
         String libraryQuery = "";
@@ -892,6 +900,8 @@ public final class TabletWorkshopDownloadsPage {
                 this.activeFilter = FILTER_ALL;
             } else if (savedFilter == FILTER_UPDATABLE) {
                 this.activeFilter = FILTER_UPDATABLE;
+            } else if (savedFilter == FILTER_BLOCKED) {
+                this.activeFilter = FILTER_BLOCKED;
             } else {
                 this.activeFilter = FILTER_LIBRARY;
             }
@@ -940,6 +950,7 @@ public final class TabletWorkshopDownloadsPage {
             batchActionsRow = ExtraSettingsUi.horizontal(activity);
             batchActionsRow.setGravity(Gravity.CENTER_VERTICAL);
             actionsScroll.addView(batchActionsRow);
+            batchActionsScroll = actionsScroll;
             LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             asLp.topMargin = ExtraSettingsUi.dp(activity, 10);
             summaryInner.addView(actionsScroll, asLp);
@@ -952,7 +963,7 @@ public final class TabletWorkshopDownloadsPage {
             HorizontalScrollView filterScroll = new HorizontalScrollView(activity);
             filterScroll.setHorizontalScrollBarEnabled(false);
             filterScroll.setClipToPadding(false);
-            filterScroll.setPadding(hPad, ExtraSettingsUi.dp(activity, 4), hPad, ExtraSettingsUi.dp(activity, 6));
+            filterScroll.setPadding(hPad, ExtraSettingsUi.dp(activity, 7), hPad, ExtraSettingsUi.dp(activity, 8));
             filterChipsRow = ExtraSettingsUi.horizontal(activity);
             filterScroll.addView(filterChipsRow);
             root.addView(filterScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -1011,7 +1022,7 @@ public final class TabletWorkshopDownloadsPage {
                 @Override
                 public int getSpanSize(int position) {
                     int vt = adapter.getItemViewType(position);
-                    return (vt == ROW_HEADER || vt == ROW_EMPTY) ? spanCount : 1;
+                    return (vt == ROW_HEADER || vt == ROW_EMPTY || vt == ROW_BLOCKED_ORPHAN) ? spanCount : 1;
                 }
             });
             recyclerView.setLayoutManager(glm);
@@ -1046,7 +1057,11 @@ public final class TabletWorkshopDownloadsPage {
             this.latestSnap = snap;
             updateSummaryAndActions(snap);
             updateFilterChips(snap);
-            searchBoxWrap.setVisibility((activeFilter == FILTER_LIBRARY || activeFilter == FILTER_ALL || activeFilter == FILTER_UPDATABLE) ? View.VISIBLE : View.GONE);
+            searchBoxWrap.setVisibility(
+                (activeFilter == FILTER_LIBRARY || activeFilter == FILTER_ALL || activeFilter == FILTER_UPDATABLE || activeFilter == FILTER_BLOCKED)
+                    ? View.VISIBLE
+                    : View.GONE
+            );
             rebuildListRows();
         }
 
@@ -1120,22 +1135,85 @@ public final class TabletWorkshopDownloadsPage {
                     v -> manager.clearTerminalTasks()
                 );
             }
-            int updatable = collectUpdatableEntries().size();
-            if (updatable > 0) {
-                addBatchButton(
-                    TabletUiHelper.tr(activity, "一键全部更新 (" + updatable + ")", "一鍵全部更新 (" + updatable + ")", "Update All (" + updatable + ")"),
-                    ExtraSettingsUi.COLOR_PRIMARY,
-                    ExtraSettingsUi.COLOR_ON_PRIMARY,
-                    v -> enqueueAllUpdatable(activity, collectUpdatableEntries())
-                );
-            } else {
-                addBatchButton(
-                    TabletUiHelper.tr(activity, "检查已安装更新", "檢查已安裝更新", "Check Updates"),
-                    ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-                    ExtraSettingsUi.COLOR_PRIMARY,
-                    v -> activity.tabletCheckTrackedUpdates()
-                );
+            if (batchActionsScroll != null) {
+                batchActionsScroll.setVisibility(batchActionsRow.getChildCount() > 0 ? View.VISIBLE : View.GONE);
             }
+            updateUpdateAllAffordance(collectUpdatableEntries().size());
+        }
+
+        /** 顶部栏右上角（刷新按钮左侧）注入「一键全部更新」图标按钮 + 可更新数徽章。 */
+        void attachUpdateAllToAppBar(View appBar) {
+            if (!(appBar instanceof FrameLayout) || ((FrameLayout) appBar).getChildCount() == 0) {
+                return;
+            }
+            View first = ((FrameLayout) appBar).getChildAt(0);
+            if (!(first instanceof LinearLayout)) {
+                return;
+            }
+            LinearLayout row = (LinearLayout) first;
+            MaterialButton btn = ExtraSettingsUi.iconButton(activity, R.drawable.ic_ms_file_download_24);
+            btn.setContentDescription(TabletUiHelper.tr(activity, "一键全部更新", "一鍵全部更新", "Update All"));
+
+            FrameLayout wrap = new FrameLayout(activity);
+            wrap.setClipChildren(false);
+            wrap.setClipToPadding(false);
+            wrap.addView(btn, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+
+            TextView badge = ExtraSettingsUi.text(activity, "", 10f, Color.WHITE, Typeface.BOLD);
+            badge.setGravity(Gravity.CENTER);
+            badge.setMinWidth(ExtraSettingsUi.dp(activity, 16));
+            badge.setPadding(ExtraSettingsUi.dp(activity, 4), 0, ExtraSettingsUi.dp(activity, 4), 0);
+            FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ExtraSettingsUi.dp(activity, 16),
+                Gravity.TOP | Gravity.END
+            );
+            bLp.topMargin = ExtraSettingsUi.dp(activity, 2);
+            bLp.setMarginEnd(ExtraSettingsUi.dp(activity, 2));
+            wrap.addView(badge, bLp);
+
+            btn.setOnClickListener(v -> {
+                List<SteamWorkshopLibrary.Entry> list = collectUpdatableEntries();
+                if (list.isEmpty()) {
+                    activity.tabletShowToast(TabletUiHelper.tr(activity, "当前没有可更新的已安装 MOD", "目前沒有可更新的已安裝 MOD", "No updatable installed mods"));
+                    updateUpdateAllAffordance(0);
+                    return;
+                }
+                enqueueAllUpdatable(activity, list);
+            });
+
+            int size = ExtraSettingsUi.dp(activity, 44);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+            lp.setMarginEnd(ExtraSettingsUi.dp(activity, 4));
+            int insertAt = Math.max(0, row.getChildCount() - 1);
+            row.addView(wrap, insertAt, lp);
+            updateAllWrapper = wrap;
+            updateAllBadge = badge;
+            updateUpdateAllAffordance(collectUpdatableEntries().size());
+        }
+
+        private void updateUpdateAllAffordance(int updatable) {
+            if (updateAllWrapper == null || updateAllBadge == null) {
+                return;
+            }
+            if (updatable <= 0) {
+                updateAllWrapper.setVisibility(View.GONE);
+                updateAllBadge.setVisibility(View.GONE);
+                return;
+            }
+            updateAllWrapper.setVisibility(View.VISIBLE);
+            updateAllBadge.setText(updatable > 99 ? "99+" : String.valueOf(updatable));
+            updateAllBadge.setBackground(TabletUiHelper.makeRoundedBg(
+                ExtraSettingsUi.COLOR_PRIMARY,
+                0,
+                0,
+                ExtraSettingsUi.dp(activity, 999)
+            ));
+            updateAllBadge.setTextColor(ExtraSettingsUi.COLOR_ON_PRIMARY);
+            updateAllBadge.setVisibility(View.VISIBLE);
         }
 
         private void confirmCancelAll() {
@@ -1169,26 +1247,25 @@ public final class TabletWorkshopDownloadsPage {
             addFilterChip(FILTER_ATTENTION, TabletUiHelper.tr(activity, "待处理/暂停 (" + attentionCount + ")", "待處理/暫停 (" + attentionCount + ")", "Attention (" + attentionCount + ")"));
             addFilterChip(FILTER_LIBRARY, TabletUiHelper.tr(activity, "已安装库 (" + libCount + ")", "已安裝庫 (" + libCount + ")", "Installed (" + libCount + ")"));
             addFilterChip(FILTER_UPDATABLE, TabletUiHelper.tr(activity, "可更新 (" + updatableCount + ")", "可更新 (" + updatableCount + ")", "Updatable (" + updatableCount + ")"));
+            addFilterChip(FILTER_BLOCKED, TabletUiHelper.tr(activity, "已屏蔽 (" + blockedCount + ")", "已屏蔽 (" + blockedCount + ")", "Blocked (" + blockedCount + ")"));
             addFilterChip(FILTER_ALL, TabletUiHelper.tr(activity, "全部", "全部", "All"));
-            if (blockedCount > 0) {
-                addBlockedManageChip(blockedCount);
-            }
         }
 
-        private void addBlockedManageChip(int blockedCount) {
-            TextView chip = buildPillButton(
-                activity,
-                TabletUiHelper.tr(activity, "已屏蔽 (" + blockedCount + ")", "已屏蔽 (" + blockedCount + ")", "Blocked (" + blockedCount + ")"),
-                Color.argb(44, 255, 179, 0),
-                ExtraSettingsUi.COLOR_WARNING,
-                ExtraSettingsUi.COLOR_WARNING
-            );
-            chip.setOnClickListener(v -> showBlockedDialog());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (filterChipsRow.getChildCount() > 0) {
-                lp.setMarginStart(ExtraSettingsUi.dp(activity, 8));
+        private List<SteamWorkshopLibrary.Entry> collectBlockedEntries() {
+            List<SteamWorkshopLibrary.Entry> out = new ArrayList<>();
+            if (!activity.libraryReady) {
+                return out;
             }
-            filterChipsRow.addView(chip, lp);
+            List<SteamWorkshopLibrary.Entry> entries = activity.tabletGetLibraryEntries();
+            if (entries == null) {
+                return out;
+            }
+            for (SteamWorkshopLibrary.Entry entry : entries) {
+                if (entry != null && WorkshopUpdateBlockStore.isBlocked(activity, entry.publishedFileId)) {
+                    out.add(entry);
+                }
+            }
+            return out;
         }
 
         private List<SteamWorkshopLibrary.Entry> collectUpdatableEntries() {
@@ -1241,59 +1318,6 @@ public final class TabletWorkshopDownloadsPage {
             render(latestSnap);
         }
 
-        private void showBlockedDialog() {
-            final List<String> idList = new ArrayList<>(WorkshopUpdateBlockStore.getBlockedIds(activity));
-            if (idList.isEmpty()) {
-                activity.tabletShowToast(TabletUiHelper.tr(activity, "当前没有被屏蔽更新的 MOD", "目前沒有被屏蔽更新的 MOD", "No blocked updates"));
-                render(latestSnap);
-                return;
-            }
-            final CharSequence[] labels = new CharSequence[idList.size()];
-            for (int i = 0; i < idList.size(); i++) {
-                labels[i] = describeBlockedEntry(idList.get(i));
-            }
-            new MaterialAlertDialogBuilder(activity)
-                .setTitle(TabletUiHelper.tr(
-                    activity,
-                    "已屏蔽更新的 MOD (" + idList.size() + ")，点击即可解除屏蔽",
-                    "已屏蔽更新的 MOD (" + idList.size() + ")，點擊即可解除屏蔽",
-                    "Blocked Updates (" + idList.size() + "), tap to unblock"
-                ))
-                .setItems(labels, (d, which) -> {
-                    String id = idList.get(which);
-                    WorkshopUpdateBlockStore.setBlocked(activity, id, false);
-                    activity.tabletShowToast(TabletUiHelper.tr(
-                        activity,
-                        "已解除屏蔽：" + describeBlockedEntry(id),
-                        "已解除屏蔽：" + describeBlockedEntry(id),
-                        "Unblocked: " + describeBlockedEntry(id)
-                    ));
-                    afterBlockStateChanged();
-                    if (WorkshopUpdateBlockStore.count(activity) > 0) {
-                        root.post(() -> {
-                            if (!activity.destroyed && !activity.isFinishing()) {
-                                showBlockedDialog();
-                            }
-                        });
-                    }
-                })
-                .setNegativeButton(
-                    TabletUiHelper.tr(activity, "全部解除", "全部解除", "Unblock All"),
-                    (d, w) -> {
-                        WorkshopUpdateBlockStore.clearAll(activity);
-                        activity.tabletShowToast(TabletUiHelper.tr(
-                            activity,
-                            "已解除全部屏蔽",
-                            "已解除全部屏蔽",
-                            "All update blocks cleared"
-                        ));
-                        afterBlockStateChanged();
-                    }
-                )
-                .setPositiveButton(TabletUiHelper.tr(activity, "关闭", "關閉", "Close"), null)
-                .show();
-        }
-
         /** 在已安装库卡片底部追加「屏蔽更新 / 解除屏蔽」操作。 */
         private void attachUpdateBlockControl(View cardView, final SteamWorkshopLibrary.Entry entry) {
             if (!(cardView instanceof MaterialCardView) || entry == null) {
@@ -1330,8 +1354,44 @@ public final class TabletWorkshopDownloadsPage {
             });
             row.addView(pill);
             LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.topMargin = ExtraSettingsUi.dp(activity, 8);
+            rowLp.topMargin = ExtraSettingsUi.dp(activity, 10);
             content.addView(row, rowLp);
+            content.setPadding(
+                content.getPaddingLeft(),
+                content.getPaddingTop(),
+                content.getPaddingRight(),
+                content.getPaddingBottom() + ExtraSettingsUi.dp(activity, 4)
+            );
+        }
+
+        /** 已屏蔽但已不在本地库中的条目：提供直接解除屏蔽入口。 */
+        private View buildOrphanBlockedCard(final String blockedId) {
+            MaterialCardView card = ExtraSettingsUi.card(activity);
+            card.setRadius(ExtraSettingsUi.dp(activity, 14));
+            LinearLayout inner = ExtraSettingsUi.cardContent(activity, card);
+            LinearLayout row = ExtraSettingsUi.horizontal(activity);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            String label = TabletUiHelper.tr(activity, "已屏蔽更新：", "已屏蔽更新：", "Blocked updates: ") + describeBlockedEntry(blockedId);
+            TextView tv = ExtraSettingsUi.body(activity, label);
+            row.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView pill = buildPillButton(
+                activity,
+                TabletUiHelper.tr(activity, "解除屏蔽", "解除屏蔽", "Unblock"),
+                Color.argb(44, 255, 179, 0),
+                ExtraSettingsUi.COLOR_WARNING,
+                ExtraSettingsUi.COLOR_WARNING
+            );
+            pill.setOnClickListener(v -> {
+                WorkshopUpdateBlockStore.setBlocked(activity, blockedId, false);
+                String title = describeBlockedEntry(blockedId);
+                activity.tabletShowToast(TabletUiHelper.tr(activity, "已解除屏蔽：" + title, "已解除屏蔽：" + title, "Unblocked: " + title));
+                afterBlockStateChanged();
+            });
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            plp.setMarginStart(ExtraSettingsUi.dp(activity, 10));
+            row.addView(pill, plp);
+            inner.addView(row);
+            return card;
         }
 
         private void addFilterChip(final int mode, String label) {
@@ -1353,7 +1413,7 @@ public final class TabletWorkshopDownloadsPage {
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (filterChipsRow.getChildCount() > 0) {
-                lp.setMarginStart(ExtraSettingsUi.dp(activity, 8));
+                lp.setMarginStart(ExtraSettingsUi.dp(activity, 10));
             }
             filterChipsRow.addView(chip, lp);
         }
@@ -1382,7 +1442,7 @@ public final class TabletWorkshopDownloadsPage {
                 }
             }
 
-            if (activeFilter == FILTER_LIBRARY || activeFilter == FILTER_ALL || activeFilter == FILTER_UPDATABLE) {
+            if (activeFilter == FILTER_LIBRARY || activeFilter == FILTER_ALL || activeFilter == FILTER_UPDATABLE || activeFilter == FILTER_BLOCKED) {
                 if (!activity.libraryReady) {
                     rows.add(new RowItem(ROW_EMPTY, "lib_loading", null, null, TabletUiHelper.tr(activity, "正在读取本地已安装列表...", "正在讀取本機已安裝列表...", "Loading installed library...")));
                 } else {
@@ -1390,18 +1450,40 @@ public final class TabletWorkshopDownloadsPage {
                     if (activeFilter == FILTER_UPDATABLE) {
                         filtered = filterLibraryEntries(collectUpdatableEntries(), libraryQuery);
                         rows.add(new RowItem(ROW_HEADER, "hdr_upd", null, null, TabletUiHelper.tr(activity, "可更新的已安装 MOD (" + filtered.size() + ")", "可更新的已安裝 MOD (" + filtered.size() + ")", "Updatable Mods (" + filtered.size() + ")")));
+                    } else if (activeFilter == FILTER_BLOCKED) {
+                        filtered = filterLibraryEntries(collectBlockedEntries(), libraryQuery);
                     } else {
                         filtered = filterLibraryEntries(activity.tabletGetLibraryEntries(), libraryQuery);
                         if (activeFilter == FILTER_ALL) {
                             rows.add(new RowItem(ROW_HEADER, "hdr_lib", null, null, TabletUiHelper.tr(activity, "已安装创意工坊库 (" + filtered.size() + ")", "已安裝創意工坊庫 (" + filtered.size() + ")", "Installed Library (" + filtered.size() + ")")));
                         }
                     }
-                    if (filtered.isEmpty()) {
+                    List<String> orphanBlockedIds = new ArrayList<>();
+                    if (activeFilter == FILTER_BLOCKED && libraryQuery.trim().isEmpty()) {
+                        Set<String> present = new HashSet<>();
+                        for (SteamWorkshopLibrary.Entry entry : filtered) {
+                            if (entry != null && entry.publishedFileId != null) {
+                                present.add(entry.publishedFileId.trim());
+                            }
+                        }
+                        for (String blockedId : WorkshopUpdateBlockStore.getBlockedIds(activity)) {
+                            if (blockedId != null && !blockedId.trim().isEmpty() && !present.contains(blockedId.trim())) {
+                                orphanBlockedIds.add(blockedId.trim());
+                            }
+                        }
+                    }
+                    if (activeFilter == FILTER_BLOCKED) {
+                        int totalBlocked = filtered.size() + orphanBlockedIds.size();
+                        rows.add(new RowItem(ROW_HEADER, "hdr_blk", null, null, TabletUiHelper.tr(activity, "已屏蔽更新的 MOD (" + totalBlocked + ")", "已屏蔽更新的 MOD (" + totalBlocked + ")", "Blocked Updates (" + totalBlocked + ")")));
+                    }
+                    if (filtered.isEmpty() && orphanBlockedIds.isEmpty()) {
                         String emptyLabel;
                         if (activeFilter == FILTER_UPDATABLE) {
                             emptyLabel = libraryQuery.trim().isEmpty()
                                 ? TabletUiHelper.tr(activity, "没有可更新的已安装 MOD（已屏蔽的不计入）", "沒有可更新的已安裝 MOD（已屏蔽的不計入）", "No updatable installed mods (blocked ones excluded)")
                                 : TabletUiHelper.tr(activity, "未找到匹配的可更新 MOD", "未找到匹配的可更新 MOD", "No matching updatable mods");
+                        } else if (activeFilter == FILTER_BLOCKED) {
+                            emptyLabel = TabletUiHelper.tr(activity, "没有被屏蔽更新的 MOD", "沒有被屏蔽更新的 MOD", "No mods have updates blocked");
                         } else {
                             emptyLabel = libraryQuery.trim().isEmpty()
                                 ? TabletUiHelper.tr(activity, "尚未通过创意工坊下载任何 MOD", "尚未透過創意工坊下載任何 MOD", "No Workshop mods installed yet")
@@ -1412,6 +1494,9 @@ public final class TabletWorkshopDownloadsPage {
                         for (SteamWorkshopLibrary.Entry entry : filtered) {
                             boolean blocked = WorkshopUpdateBlockStore.isBlocked(activity, entry.publishedFileId);
                             rows.add(new RowItem(ROW_LIBRARY_ENTRY, "entry:" + entry.publishedFileId + ":" + entry.workshopBranch + ":" + (blocked ? "b" : "n"), null, entry, ""));
+                        }
+                        for (String orphanId : orphanBlockedIds) {
+                            rows.add(new RowItem(ROW_BLOCKED_ORPHAN, "orphan:" + orphanId, null, null, orphanId));
                         }
                     }
                 }
@@ -1486,6 +1571,13 @@ public final class TabletWorkshopDownloadsPage {
                 FrameLayout box = ((SimpleHolder) holder).box;
                 box.removeAllViews();
                 RowItem row = rows.get(position);
+                boolean wide = ExtraSettingsUi.isWideLayout(activity);
+                if (row.type == ROW_HEADER) {
+                    box.setPadding(0, 0, 0, ExtraSettingsUi.dp(activity, 2));
+                } else {
+                    int vGap = ExtraSettingsUi.dp(activity, wide ? 0 : 7);
+                    box.setPadding(0, vGap, 0, vGap);
+                }
                 if (row.type == ROW_HEADER) {
                     TextView tv = ExtraSettingsUi.sectionTitle(activity, row.label);
                     tv.setPadding(0, ExtraSettingsUi.dp(activity, 8), 0, ExtraSettingsUi.dp(activity, 4));
@@ -1506,6 +1598,8 @@ public final class TabletWorkshopDownloadsPage {
                         attachUpdateBlockControl(card, row.entry);
                         box.addView(card);
                     }
+                } else if (row.type == ROW_BLOCKED_ORPHAN) {
+                    box.addView(buildOrphanBlockedCard(row.label));
                 }
             }
         }

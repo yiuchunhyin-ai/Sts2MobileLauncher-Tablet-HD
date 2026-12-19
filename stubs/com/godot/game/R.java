@@ -69,6 +69,7 @@ public final class R {
         public static int ic_ms_auto_awesome_24;
         public static int ic_ms_chevron_right_24;
         public static int ic_ms_more_horiz_24;
+        public static int ic_ms_file_download_24;
         public static int ic_ms_play_arrow_24;
         public static int ic_ms_refresh_24;
         public static int ic_ms_restart_alt_24;
