@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.3.9-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.3.10-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.9">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.3.9-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.10">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.3.10-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.3.9`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.3.10`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
 
 - **横屏全面平板化 + 竖屏零回归**：游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多（设置与关于）均按平板双栏大屏重构；竖屏自动切换单列底栏布局，核心能力保持同步。
 - **创意工坊下载完全重构**：彻底重写手机原版「离开下载页即取消」的阻塞式逻辑，升级为**应用级后台多并发下载引擎**（`dataSync` 前台服务 + 通知栏控制 + 0ms 状态同步 + 全局跨页前置依赖确认），比原版更快、更稳、更顺手。
@@ -31,7 +31,7 @@
 - **创意工坊更新管理**：下载页支持「可更新」「已屏蔽」筛选与单 MOD 屏蔽更新（卡片操作行内的图标按钮，与下载/跳转/删除同排，屏蔽态琥珀色高亮）；「一键全部更新」位于顶栏右上角图标并带可更新数量徽章；「工坊」角标与「检查更新」汇总提示均只统计当前作用域本地已安装的工坊 MOD（扣除已屏蔽）。
 - **独立项目定位 & 不含游戏本体**：独立包名可与手机原版同机共存；需要用户自行导入合法拥有的 PC 版游戏数据。
 
-> 当前版本：**`v1.3.9`**（`versionCode = 1022`）  
+> 当前版本：**`v1.3.10`**（`versionCode = 1023`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -73,7 +73,7 @@
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或留白 | **专为平板大屏重构全模块横屏工作台**，同时兼容竖屏模式 |
 | 导航与快捷启动 | 无全局状态提示；每次启动游戏需切回游戏首页 | 左侧栏 **6 项状态红点 / 数字角标** + 底部常驻 **「▶ 启动」FAB** 与 **后台下载进度微件** |
 | 创意工坊下载 | 前台单任务且强绑定页面生命周期：退出或浏览其他 Mod 即中断，无并发与暂停续传 | **完全重构**：`dataSync` 后台引擎、`1~5` 并发、通知栏控制、实时速率/ETA、暂停/续传/置顶、0ms 状态同步及**全局跨页前置弹窗** |
-| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.9`** / `versionCode=1022`），内置 **API → Atom → latest** 三级容错直装更新 |
+| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.3.10`** / `versionCode=1023`），内置 **API → Atom → latest** 三级容错直装更新 |
 | 扩展能力 | 基础启动、本地 MOD 启禁 | 新增**标签筛选 / 合集批量下载 / 评论区 / 多图画廊**、**Mod 分享口令与二分排障**、**局内快捷键条**、**崩溃归因与安全模式**、**AI 日志助手**、**存档锁定** |
 
 ---
@@ -114,7 +114,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.3.9](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.9)
+- **最新版本**：[Releases · v1.3.10](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.3.10)
 - **安装包**：`Slay-The-Spire-2-HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 

@@ -4083,6 +4083,28 @@ def patch_more_diagnostics_nav():
             1,
         )
 
+    # 首页/存档状态卡的「设置」入口仍调用 openSettingsTab()，现在 nav_settings 已被改为「诊断」，
+    # 需重定向到真正的设置页（openSettings），避免跳到诊断页。
+    old_open_settings_tab = """.method public openSettingsTab()V
+    .locals 1
+
+    .line 2885
+    sget v0, Lcom/godot/game/R$id;->nav_settings:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
+
+    .line 2886
+    return-void
+.end method"""
+    new_open_settings_tab = """.method public openSettingsTab()V
+    .locals 0
+
+    invoke-virtual {p0}, Lcom/godot/game/GameSettingsActivity;->openSettings()V
+
+    return-void
+.end method"""
+    ca = replace_once(ca, old_open_settings_tab, new_open_settings_tab, 'GameSettingsActivity.openSettingsTab -> settings page')
+
     with open(p_activity, 'w', encoding='utf-8') as f:
         f.write(ca)
 
@@ -5110,6 +5132,26 @@ def patch_workshop_downloads_refactor(classes11):
 
     .line 610""",
         'SteamWorkshopActivity.buildAppBar header downloads badge',
+    )
+
+    # refreshLocalControls: 本地工坊库/更新检查/屏蔽状态变化时同步刷新顶栏下载图标徽章（可更新数）
+    ws = replace_once(
+        ws,
+        """    .line 376
+    :cond_1
+    return-void
+.end method
+
+.method private refreshSettingsSummary()V""",
+        """    .line 376
+    :cond_1
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->refreshHeaderUpdateBadge(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    return-void
+.end method
+
+.method private refreshSettingsSummary()V""",
+        'SteamWorkshopActivity.refreshLocalControls header update badge',
     )
 
     # buildDownloadsScreen: delegate to TabletWorkshopDownloadsPage

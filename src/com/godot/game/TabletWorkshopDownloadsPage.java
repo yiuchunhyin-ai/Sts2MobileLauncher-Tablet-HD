@@ -52,6 +52,7 @@ public final class TabletWorkshopDownloadsPage {
 
     private static final WeakHashMap<SteamWorkshopActivity, PageController> CONTROLLERS = new WeakHashMap<>();
     private static final WeakHashMap<SteamWorkshopActivity, TextView> HEADER_BADGES = new WeakHashMap<>();
+    private static final WeakHashMap<SteamWorkshopActivity, Integer> HEADER_UPDATE_COUNTS = new WeakHashMap<>();
     private static final WeakHashMap<SteamWorkshopActivity, ActivityObserver> ACTIVITY_OBSERVERS = new WeakHashMap<>();
 
     private static volatile int savedFilter = -1;
@@ -545,6 +546,7 @@ public final class TabletWorkshopDownloadsPage {
             TabletWorkshopDownloadManager.getInstance(activity).removeObserver(obs);
         }
         HEADER_BADGES.remove(activity);
+        HEADER_UPDATE_COUNTS.remove(activity);
     }
 
     public static void attachHeaderDownloadsBadge(
@@ -598,6 +600,20 @@ public final class TabletWorkshopDownloadsPage {
 
         actionsRow.addView(wrap, idx, wrapLp);
         HEADER_BADGES.put(activity, badge);
+        refreshHeaderUpdateBadge(activity);
+    }
+
+    /** 重新统计本地已安装工坊 MOD 的可更新数（扣除已屏蔽），并刷新工坊顶栏下载图标徽章。 */
+    public static void refreshHeaderUpdateBadge(SteamWorkshopActivity activity) {
+        if (activity == null || activity.destroyed) {
+            return;
+        }
+        int updatable = 0;
+        try {
+            updatable = WorkshopUpdateBlockStore.countUpdatableExcludingBlocked(activity);
+        } catch (Throwable ignored) {
+        }
+        HEADER_UPDATE_COUNTS.put(activity, updatable);
         updateHeaderBadge(activity, TabletWorkshopDownloadManager.getInstance(activity).getSnapshot());
     }
 
@@ -606,14 +622,25 @@ public final class TabletWorkshopDownloadsPage {
         if (badge == null || snap == null) {
             return;
         }
-        int count = snap.badgeCount();
+        Integer cachedUpdatable = HEADER_UPDATE_COUNTS.get(activity);
+        int updatable = cachedUpdatable != null ? cachedUpdatable.intValue() : 0;
+        int downloadCount = snap.badgeCount();
+        int count = updatable > 0 ? updatable : downloadCount;
         if (count <= 0) {
             badge.setVisibility(View.GONE);
             return;
         }
         badge.setText(count > 99 ? "99+" : String.valueOf(count));
-        int bgColor = snap.attentionCount() > 0 ? ExtraSettingsUi.COLOR_ERROR : ExtraSettingsUi.COLOR_PRIMARY;
-        badge.setTextColor(snap.attentionCount() > 0 ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY);
+        int bgColor;
+        int textColor;
+        if (updatable > 0) {
+            bgColor = ExtraSettingsUi.COLOR_PRIMARY;
+            textColor = ExtraSettingsUi.COLOR_ON_PRIMARY;
+        } else {
+            bgColor = snap.attentionCount() > 0 ? ExtraSettingsUi.COLOR_ERROR : ExtraSettingsUi.COLOR_PRIMARY;
+            textColor = snap.attentionCount() > 0 ? Color.WHITE : ExtraSettingsUi.COLOR_ON_PRIMARY;
+        }
+        badge.setTextColor(textColor);
         badge.setBackground(TabletUiHelper.makeRoundedBg(bgColor, 0, 0, ExtraSettingsUi.dp(activity, 999)));
         badge.setVisibility(View.VISIBLE);
     }

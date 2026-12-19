@@ -141,13 +141,25 @@ public final class TabletModsPageLayout {
         titleLp.setMarginEnd(ExtraSettingsUi.dp(context, 12));
         topBar.addView(titleCluster, titleLp);
 
-        if (children.size() > 1) {
-            LinearLayout switchPill = buildMasterSwitchPill(context, children.subList(1, children.size()), 13.5f);
-            LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ExtraSettingsUi.dp(context, 40)
-            );
-            topBar.addView(switchPill, pillLp);
+        // 竖屏不再给总开关套外层胶囊（Switch 自身已是胶囊，再套一层会重复）；
+        // 标签与开关直接平铺在顶栏右侧。
+        for (int i = 1; i < children.size(); i++) {
+            View child = children.get(i);
+            if (child instanceof TextView) {
+                TextView label = (TextView) child;
+                label.setTextSize(14f);
+                LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                labelLp.setMarginEnd(ExtraSettingsUi.dp(context, 8));
+                topBar.addView(label, labelLp);
+            } else {
+                topBar.addView(child, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
+            }
         }
     }
 
@@ -199,24 +211,9 @@ public final class TabletModsPageLayout {
         return switchPill;
     }
 
-    /** 竖屏模组页：把「允许加载 MOD」标签与开关包成与横屏一致的胶囊。 */
+    /** 竖屏模组页：保留「允许加载 MOD」标签 + Switch 原生平铺样式，不再额外包裹外层胶囊。 */
     public static void wrapPortraitSwitchPill(LinearLayout row, View label, View switchView) {
-        if (row == null || label == null || switchView == null) {
-            return;
-        }
-        Context context = row.getContext();
-        if (ExtraSettingsUi.isWideLayout(context) || row.findViewWithTag("tablet_switch_pill") != null) {
-            return;
-        }
-        row.removeView(label);
-        row.removeView(switchView);
-        LinearLayout pill = buildMasterSwitchPill(context, java.util.Arrays.asList(label, switchView), 14f);
-        pill.setTag("tablet_switch_pill");
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ExtraSettingsUi.dp(context, 42)
-        );
-        row.addView(pill, lp);
+        // 竖屏由 stylePortraitTopBar 统一排版，避免与 Switch 自身的胶囊形成重复胶囊。
     }
 
     public static void configureWideRecyclerView(Context context, RecyclerView recyclerView, ModsPage page) {
