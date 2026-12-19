@@ -4341,7 +4341,7 @@ def patch_workshop_nav():
 
     if-eqz p4, :cond_tablet_ws_search_done
 
-    sget v7, Lcom/godot/game/R$drawable;->ic_sync_24:I
+    sget v7, Lcom/godot/game/R$drawable;->ic_ms_refresh_24:I
 
     invoke-static {p0, v7}, Lcom/godot/game/ExtraSettingsUi;->iconButton(Landroid/content/Context;I)Lcom/google/android/material/button/MaterialButton;
 
@@ -5204,6 +5204,32 @@ def patch_workshop_downloads_refactor(classes11):
     return-object v0
 .end method""",
         'SteamWorkshopActivity.buildListScreen wrap pull-to-refresh',
+    )
+
+    # 已下载页顶栏「检查 MOD 更新」改用云端同步图标，避免与工坊列表页的刷新按钮（标准刷新图标）混淆
+    ws = replace_once(
+        ws,
+        """    .line 615
+    sget v1, Lcom/godot/game/R$drawable;->ic_sync_24:I
+
+    invoke-static {p0, v1}, Lcom/godot/game/ExtraSettingsUi;->iconButton(Landroid/content/Context;I)Lcom/google/android/material/button/MaterialButton;
+
+    move-result-object v1
+
+    .line 616
+    .local v1, "refresh":Lcom/google/android/material/button/MaterialButton;
+    iput-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->checkUpdatesButton:Lcom/google/android/material/button/MaterialButton;""",
+        """    .line 615
+    sget v1, Lcom/godot/game/R$drawable;->ic_ms_cloud_sync_24:I
+
+    invoke-static {p0, v1}, Lcom/godot/game/ExtraSettingsUi;->iconButton(Landroid/content/Context;I)Lcom/google/android/material/button/MaterialButton;
+
+    move-result-object v1
+
+    .line 616
+    .local v1, "refresh":Lcom/google/android/material/button/MaterialButton;
+    iput-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->checkUpdatesButton:Lcom/google/android/material/button/MaterialButton;""",
+        'SteamWorkshopActivity checkUpdatesButton icon -> cloud_sync',
     )
 
     # buildDownloadsScreen: delegate to TabletWorkshopDownloadsPage

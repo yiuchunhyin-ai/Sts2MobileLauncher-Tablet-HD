@@ -1,12 +1,11 @@
 package com.godot.game;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Rect;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -24,6 +23,7 @@ import com.google.android.material.button.MaterialButton;
  * 1) 顶栏刷新按钮（主入口，同时刷新远端列表与本地工坊库）；
  * 2) 列表下拉刷新（在列表滚动到顶部时下拉触发）；
  * 3) 列表为空/加载失败时居中显示「重新加载」入口。
+ * 刷新反馈统一为内容区居中的圆形转圈 + 文案，不再移动整页或在顶部弹胶囊。
  */
 public final class TabletWorkshopRefreshHelper {
     private TabletWorkshopRefreshHelper() {
@@ -35,9 +35,9 @@ public final class TabletWorkshopRefreshHelper {
         }
         button.setContentDescription(TabletUiHelper.tr(
             activity,
-            "刷新创意工坊",
-            "重新整理創意工坊",
-            "Refresh workshop"
+            "刷新创意工坊列表",
+            "重新整理創意工坊列表",
+            "Refresh workshop list"
         ));
         button.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -64,12 +64,11 @@ public final class TabletWorkshopRefreshHelper {
         private final int touchSlop;
         private final int maxPullPx;
         private final int triggerPx;
-        private final int refreshingOffsetPx;
 
         private SteamWorkshopActivity activity;
         private View screen;
         private RecyclerView recyclerView;
-        private LinearLayout refreshPill;
+        private LinearLayout refreshOverlay;
         private ProgressBar refreshSpinner;
         private TextView refreshLabel;
         private LinearLayout reloadBox;
@@ -99,9 +98,7 @@ public final class TabletWorkshopRefreshHelper {
             touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
             maxPullPx = ExtraSettingsUi.dp(context, 132);
             triggerPx = ExtraSettingsUi.dp(context, 62);
-            refreshingOffsetPx = ExtraSettingsUi.dp(context, 48);
             setBackgroundColor(ExtraSettingsUi.COLOR_BACKGROUND);
-            setClipChildren(false);
         }
 
         void attach(SteamWorkshopActivity activity, View listScreen) {
@@ -122,45 +119,42 @@ public final class TabletWorkshopRefreshHelper {
 
         private void buildOverlays() {
             Context context = getContext();
-            // 顶部刷新提示胶囊（下拉过程中/刷新中显示）
-            refreshPill = new LinearLayout(context);
-            refreshPill.setOrientation(LinearLayout.HORIZONTAL);
-            refreshPill.setGravity(Gravity.CENTER_VERTICAL);
-            int pillHPad = ExtraSettingsUi.dp(context, 14);
-            int pillVPad = ExtraSettingsUi.dp(context, 7);
-            refreshPill.setPadding(pillHPad, pillVPad, pillHPad, pillVPad);
-            refreshPill.setBackground(TabletUiHelper.makeRoundedBg(
-                ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-                ExtraSettingsUi.COLOR_OUTLINE,
-                ExtraSettingsUi.dp(context, 1),
-                ExtraSettingsUi.dp(context, 999)
-            ));
+            // 居中加载反馈：圆形转圈 + 文案（覆盖在列表内容区中央，不占顶栏/不移动页面）
+            refreshOverlay = new LinearLayout(context);
+            refreshOverlay.setOrientation(LinearLayout.VERTICAL);
+            refreshOverlay.setGravity(Gravity.CENTER_HORIZONTAL);
+            refreshOverlay.setClickable(false);
+            refreshOverlay.setFocusable(false);
             refreshSpinner = new ProgressBar(context);
             refreshSpinner.setIndeterminate(true);
-            int spinnerSize = ExtraSettingsUi.dp(context, 18);
-            refreshPill.addView(refreshSpinner, new LinearLayout.LayoutParams(spinnerSize, spinnerSize));
-            refreshLabel = TextView.class.cast(ExtraSettingsUi.text(
+            try {
+                refreshSpinner.setIndeterminateTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY));
+            } catch (Throwable ignored) {
+            }
+            int spinnerSize = ExtraSettingsUi.dp(context, 42);
+            refreshOverlay.addView(refreshSpinner, new LinearLayout.LayoutParams(spinnerSize, spinnerSize));
+            refreshLabel = ExtraSettingsUi.text(
                 context,
                 TabletUiHelper.tr(context, "正在刷新…", "正在重新整理…", "Refreshing…"),
-                12.5f,
-                ExtraSettingsUi.COLOR_ON_SURFACE,
+                13f,
+                ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
                 0
-            ));
+            );
             refreshLabel.setSingleLine(true);
+            refreshLabel.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             );
-            labelLp.setMarginStart(ExtraSettingsUi.dp(context, 8));
-            refreshPill.addView(refreshLabel, labelLp);
-            refreshPill.setVisibility(View.GONE);
-            FrameLayout.LayoutParams pillLp = new FrameLayout.LayoutParams(
+            labelLp.topMargin = ExtraSettingsUi.dp(context, 10);
+            refreshOverlay.addView(refreshLabel, labelLp);
+            refreshOverlay.setVisibility(View.GONE);
+            FrameLayout.LayoutParams overlayLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL
+                Gravity.CENTER
             );
-            pillLp.topMargin = ExtraSettingsUi.dp(context, 8);
-            addView(refreshPill, pillLp);
+            addView(refreshOverlay, overlayLp);
 
             // 空态/错误态重载卡片
             reloadBox = new LinearLayout(context);
@@ -175,13 +169,13 @@ public final class TabletWorkshopRefreshHelper {
                 ExtraSettingsUi.dp(context, 18)
             ));
             reloadBox.setClickable(true);
-            reloadTitle = TextView.class.cast(ExtraSettingsUi.text(
+            reloadTitle = ExtraSettingsUi.text(
                 context,
                 TabletUiHelper.tr(context, "暂无内容", "暫無內容", "Nothing here"),
                 13f,
                 ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
                 0
-            ));
+            );
             reloadTitle.setGravity(Gravity.CENTER);
             reloadBox.addView(reloadTitle);
             reloadButton = new TextView(context);
@@ -220,8 +214,6 @@ public final class TabletWorkshopRefreshHelper {
             addView(reloadBox, boxLp);
         }
 
-        private Runnable pendingTickerStart;
-
         @Override
         protected void onAttachedToWindow() {
             super.onAttachedToWindow();
@@ -257,8 +249,7 @@ public final class TabletWorkshopRefreshHelper {
             refreshing = true;
             sawLoading = false;
             refreshStartedAt = SystemClock.uptimeMillis();
-            showRefreshPill(true);
-            animateScreenOffset(refreshingOffsetPx);
+            showRefreshOverlay(1f, TabletUiHelper.tr(getContext(), "正在刷新…", "正在重新整理…", "Refreshing…"));
             try {
                 activity.tabletRefreshWorkshopList();
             } catch (Throwable ignored) {
@@ -268,10 +259,7 @@ public final class TabletWorkshopRefreshHelper {
         private void finishRefresh() {
             refreshing = false;
             sawLoading = false;
-            showRefreshPill(false);
-            if (!dragging) {
-                animateScreenOffset(0);
-            }
+            hideRefreshOverlay();
             updateReloadOverlay();
         }
 
@@ -289,12 +277,11 @@ public final class TabletWorkshopRefreshHelper {
                     finishRefresh();
                 }
             } else if (loading && !lastLoadingState && isScreenVisible()) {
-                // 顶栏刷新按钮触发：加载态从 false -> true 时同步显示胶囊
+                // 顶栏刷新按钮触发：加载态从 false -> true 时显示居中加载反馈
                 refreshing = true;
                 sawLoading = true;
                 refreshStartedAt = SystemClock.uptimeMillis();
-                showRefreshPill(true);
-                animateScreenOffset(refreshingOffsetPx);
+                showRefreshOverlay(1f, TabletUiHelper.tr(getContext(), "正在刷新…", "正在重新整理…", "Refreshing…"));
             }
             lastLoadingState = loading;
             updateReloadOverlay();
@@ -309,31 +296,58 @@ public final class TabletWorkshopRefreshHelper {
                 RecyclerView.Adapter<?> adapter = recyclerView.getAdapter();
                 empty = adapter == null || adapter.getItemCount() <= 0;
             }
-            boolean show = isScreenVisible() && empty && !refreshing && !isLoading();
+            boolean show = isScreenVisible()
+                && empty
+                && !refreshing
+                && !isLoading()
+                && (refreshOverlay == null || refreshOverlay.getVisibility() != View.VISIBLE);
             int target = show ? View.VISIBLE : View.GONE;
             if (reloadBox.getVisibility() != target) {
                 reloadBox.setVisibility(target);
             }
         }
 
-        private void showRefreshPill(boolean show) {
-            if (refreshPill == null) {
+        private void showRefreshOverlay(float alpha, String text) {
+            if (refreshOverlay == null) {
                 return;
             }
-            if (show) {
-                refreshPill.setVisibility(View.VISIBLE);
-                refreshPill.setAlpha(1f);
-            } else {
-                refreshPill.setVisibility(View.GONE);
+            if (text != null && refreshLabel != null) {
+                refreshLabel.setText(text);
+            }
+            refreshOverlay.setVisibility(View.VISIBLE);
+            refreshOverlay.setAlpha(alpha);
+            setNativeProgressAlpha(0f);
+            if (reloadBox != null) {
+                reloadBox.setVisibility(View.GONE);
             }
         }
 
-        private void animateScreenOffset(int offsetPx) {
-            if (screen == null) {
+        private void hideRefreshOverlay() {
+            if (refreshOverlay != null) {
+                refreshOverlay.setVisibility(View.GONE);
+                refreshOverlay.setAlpha(1f);
+            }
+            setNativeProgressAlpha(1f);
+        }
+
+        /** 隐藏列表页自带的顶部小转圈，避免与居中转圈同时出现。 */
+        private void setNativeProgressAlpha(float alpha) {
+            if (screen != null) {
+                applyProgressAlpha(screen, alpha);
+            }
+        }
+
+        private static void applyProgressAlpha(View view, float alpha) {
+            if (view instanceof ProgressBar) {
+                view.setAlpha(alpha);
                 return;
             }
-            screen.animate().cancel();
-            screen.animate().translationY(offsetPx).setDuration(160L).start();
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    applyProgressAlpha(group.getChildAt(i), alpha);
+                }
+            }
         }
 
         private Rect recyclerRect() {
@@ -369,9 +383,6 @@ public final class TabletWorkshopRefreshHelper {
                 if (dy > touchSlop && dy > Math.abs(dx) && !recyclerView.canScrollVertically(-1)) {
                     dragging = true;
                     pullOffset = 0f;
-                    if (screen.animate() != null) {
-                        screen.animate().cancel();
-                    }
                     return true;
                 }
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
@@ -397,11 +408,16 @@ public final class TabletWorkshopRefreshHelper {
                     rawOffset = maxPullPx;
                 }
                 pullOffset = rawOffset;
-                screen.setTranslationY(pullOffset);
-                if (pullOffset > 1f && refreshPill != null) {
-                    refreshPill.setVisibility(View.VISIBLE);
-                    float alpha = Math.min(1f, pullOffset / (float) triggerPx);
-                    refreshPill.setAlpha(alpha);
+                Context context = getContext();
+                if (pullOffset > ExtraSettingsUi.dp(context, 6)) {
+                    boolean armed = pullOffset >= triggerPx;
+                    float alpha = Math.max(0.55f, Math.min(1f, pullOffset / (float) triggerPx));
+                    String text = armed
+                        ? TabletUiHelper.tr(context, "松开刷新", "放開重新整理", "Release to refresh")
+                        : TabletUiHelper.tr(context, "下拉刷新", "下拉重新整理", "Pull to refresh");
+                    showRefreshOverlay(alpha, text);
+                } else if (!refreshing) {
+                    hideRefreshOverlay();
                 }
                 return true;
             }
@@ -413,8 +429,8 @@ public final class TabletWorkshopRefreshHelper {
                 if (trigger) {
                     startRefresh();
                 } else {
-                    showRefreshPill(false);
-                    animateScreenOffset(0);
+                    hideRefreshOverlay();
+                    updateReloadOverlay();
                 }
                 return true;
             }
@@ -423,8 +439,8 @@ public final class TabletWorkshopRefreshHelper {
                 trackingTouch = false;
                 pullOffset = 0f;
                 if (!refreshing) {
-                    showRefreshPill(false);
-                    animateScreenOffset(0);
+                    hideRefreshOverlay();
+                    updateReloadOverlay();
                 }
                 return true;
             }
