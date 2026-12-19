@@ -3953,6 +3953,10 @@ def patch_more_diagnostics_nav():
         methods = """.method public openSettings()V
     .locals 2
 
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
+
     const/4 v1, 0x1
 
     iput-boolean v1, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
@@ -3973,6 +3977,10 @@ def patch_more_diagnostics_nav():
 .method public openAbout()V
     .locals 2
 
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
+
     const/4 v1, 0x1
 
     iput-boolean v1, p0, Lcom/godot/game/GameSettingsActivity;->subPageFromMore:Z
@@ -3991,7 +3999,7 @@ def patch_more_diagnostics_nav():
 .end method
 
 .method public openMore()V
-    .locals 2
+    .locals 1
 
     const/4 v0, 0x0
 
@@ -3999,9 +4007,9 @@ def patch_more_diagnostics_nav():
 
     sget v0, Lcom/godot/game/R$id;->nav_about:I
 
-    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
 
-    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
 
     invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
 
@@ -4069,9 +4077,9 @@ def patch_more_diagnostics_nav():
 
     sget v0, Lcom/godot/game/R$id;->nav_about:I
 
-    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
 
-    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
 
     invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
 
@@ -5653,14 +5661,86 @@ def patch_workshop_downloads_refactor(classes11):
 .end method
 
 .method public tabletRefreshWorkshopList()V
-    .locals 3
+    .locals 7
 
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->loadingFirstPage:Z
+
+    if-eqz v0, :cond_refresh_continue
+
+    return-void
+
+    :cond_refresh_continue
     iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->currentQuery:Ljava/lang/String;
 
     iget-boolean v1, p0, Lcom/godot/game/SteamWorkshopActivity;->showingSubscriptions:Z
 
+    const/4 v6, 0x0
+
+    iget-object v2, p0, Lcom/godot/game/SteamWorkshopActivity;->searchList:Landroidx/recyclerview/widget/RecyclerView;
+
+    if-eqz v2, :cond_refresh_no_pos
+
+    invoke-virtual {v2}, Landroidx/recyclerview/widget/RecyclerView;->getChildCount()I
+
+    move-result v3
+
+    if-lez v3, :cond_refresh_no_pos
+
+    const/4 v3, 0x0
+
+    invoke-virtual {v2, v3}, Landroidx/recyclerview/widget/RecyclerView;->getChildAt(I)Landroid/view/View;
+
+    move-result-object v3
+
+    if-eqz v3, :cond_refresh_no_pos
+
+    invoke-virtual {v2, v3}, Landroidx/recyclerview/widget/RecyclerView;->getChildAdapterPosition(Landroid/view/View;)I
+
+    move-result v6
+
+    :cond_refresh_no_pos
+    const/4 v3, 0x0
+
+    iget-object v2, p0, Lcom/godot/game/SteamWorkshopActivity;->searchAdapter:Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;
+
+    if-eqz v2, :cond_refresh_no_snapshot
+
+    invoke-static {v2}, Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;->-$$Nest$fgetitems(Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;)Ljava/util/List;
+
+    move-result-object v4
+
+    if-eqz v4, :cond_refresh_no_snapshot
+
+    invoke-interface {v4}, Ljava/util/List;->isEmpty()Z
+
+    move-result v5
+
+    if-nez v5, :cond_refresh_no_snapshot
+
+    new-instance v3, Ljava/util/ArrayList;
+
+    invoke-direct {v3, v4}, Ljava/util/ArrayList;-><init>(Ljava/util/Collection;)V
+
+    :cond_refresh_no_snapshot
     invoke-direct {p0, v0, v1}, Lcom/godot/game/SteamWorkshopActivity;->loadWorkshopList(Ljava/lang/String;Z)V
 
+    if-eqz v3, :cond_refresh_after_restore
+
+    iget-object v2, p0, Lcom/godot/game/SteamWorkshopActivity;->searchAdapter:Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;
+
+    if-eqz v2, :cond_refresh_after_restore
+
+    const/4 v4, 0x0
+
+    invoke-virtual {v2, v3, v4}, Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;->replace(Ljava/util/List;Z)V
+
+    iget-object v2, p0, Lcom/godot/game/SteamWorkshopActivity;->searchList:Landroidx/recyclerview/widget/RecyclerView;
+
+    if-eqz v2, :cond_refresh_after_restore
+
+    invoke-virtual {v2, v6}, Landroidx/recyclerview/widget/RecyclerView;->scrollToPosition(I)V
+
+    :cond_refresh_after_restore
     invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->requestLibraryRefresh()V
 
     return-void
