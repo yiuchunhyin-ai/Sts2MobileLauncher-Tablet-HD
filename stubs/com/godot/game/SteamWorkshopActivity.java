@@ -42,6 +42,8 @@ public class SteamWorkshopActivity extends Activity {
     public void tabletShowSettings() {}
     public void tabletUpdateTopSpinner() {}
     public void tabletRefreshLocalControls() {}
+    public void tabletRefreshWorkshopList() {}
+    public boolean tabletIsWorkshopListLoading() { return false; }
 
     public List<SteamWorkshopLibrary.Entry> tabletGetLibraryEntries() { return Collections.emptyList(); }
     public SteamWorkshopLibrary.Entry tabletFindLibraryEntry(String publishedFileId) { return null; }

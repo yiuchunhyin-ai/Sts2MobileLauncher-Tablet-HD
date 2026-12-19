@@ -4341,6 +4341,16 @@ def patch_workshop_nav():
 
     if-eqz p4, :cond_tablet_ws_search_done
 
+    sget v7, Lcom/godot/game/R$drawable;->ic_sync_24:I
+
+    invoke-static {p0, v7}, Lcom/godot/game/ExtraSettingsUi;->iconButton(Landroid/content/Context;I)Lcom/google/android/material/button/MaterialButton;
+
+    move-result-object v7
+
+    invoke-static {p0, v7}, Lcom/godot/game/TabletWorkshopRefreshHelper;->styleRefreshButton(Lcom/godot/game/SteamWorkshopActivity;Lcom/google/android/material/button/MaterialButton;)V
+
+    invoke-virtual {v4, v7}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
     sget v7, Lcom/godot/game/R$drawable;->ic_search_24:I
 
     invoke-static {p0, v7}, Lcom/godot/game/ExtraSettingsUi;->iconButton(Landroid/content/Context;I)Lcom/google/android/material/button/MaterialButton;
@@ -5154,6 +5164,48 @@ def patch_workshop_downloads_refactor(classes11):
         'SteamWorkshopActivity.refreshLocalControls header update badge',
     )
 
+    # buildListScreen: 返回前用下拉刷新/重载容器包裹工坊列表页（方案C）
+    ws = replace_once(
+        ws,
+        """    .line 522
+    iget-object v4, p0, Lcom/godot/game/SteamWorkshopActivity;->searchList:Landroidx/recyclerview/widget/RecyclerView;
+
+    new-instance v5, Landroid/widget/LinearLayout$LayoutParams;
+
+    const/4 v6, -0x1
+
+    const/high16 v7, 0x3f800000    # 1.0f
+
+    invoke-direct {v5, v6, v3, v7}, Landroid/widget/LinearLayout$LayoutParams;-><init>(IIF)V
+
+    invoke-virtual {v0, v4, v5}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    .line 523
+    return-object v0
+.end method""",
+        """    .line 522
+    iget-object v4, p0, Lcom/godot/game/SteamWorkshopActivity;->searchList:Landroidx/recyclerview/widget/RecyclerView;
+
+    new-instance v5, Landroid/widget/LinearLayout$LayoutParams;
+
+    const/4 v6, -0x1
+
+    const/high16 v7, 0x3f800000    # 1.0f
+
+    invoke-direct {v5, v6, v3, v7}, Landroid/widget/LinearLayout$LayoutParams;-><init>(IIF)V
+
+    invoke-virtual {v0, v4, v5}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    .line 523
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopRefreshHelper;->wrapListScreen(Lcom/godot/game/SteamWorkshopActivity;Landroid/view/View;)Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0
+.end method""",
+        'SteamWorkshopActivity.buildListScreen wrap pull-to-refresh',
+    )
+
     # buildDownloadsScreen: delegate to TabletWorkshopDownloadsPage
     bds_start = ws.find('.method private buildDownloadsScreen()Landroid/view/View;')
     assert bds_start != -1
@@ -5572,6 +5624,28 @@ def patch_workshop_downloads_refactor(classes11):
     invoke-virtual {p0}, Lcom/godot/game/SteamWorkshopActivity;->finish()V
 
     return-void
+.end method
+
+.method public tabletRefreshWorkshopList()V
+    .locals 3
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->currentQuery:Ljava/lang/String;
+
+    iget-boolean v1, p0, Lcom/godot/game/SteamWorkshopActivity;->showingSubscriptions:Z
+
+    invoke-direct {p0, v0, v1}, Lcom/godot/game/SteamWorkshopActivity;->loadWorkshopList(Ljava/lang/String;Z)V
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->requestLibraryRefresh()V
+
+    return-void
+.end method
+
+.method public tabletIsWorkshopListLoading()Z
+    .locals 1
+
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->loadingFirstPage:Z
+
+    return v0
 .end method
 
 .method public tabletResolvePreferredBranch()Ljava/lang/String;
