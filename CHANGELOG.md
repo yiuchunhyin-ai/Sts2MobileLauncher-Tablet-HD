@@ -1,5 +1,12 @@
 # 更新日志 (Changelog)
 
+## v1.3.19 (2026-12-19) — Tab 0 可点击、抽屉更新检查工具栏、启动自动检查更新
+- **版本号升级**：`1.3.19`（`versionCode=1032`）。
+- **「待处理/暂停 (0)」可正常点击**：删除 `render()` 中强制回跳「下载队列」的逻辑，仅保留打开抽屉时的默认 Tab 智能选择；用户手动点击任意 Tab（含 0 项）均正常切换并显示空态，不再被弹回。
+- **抽屉常驻更新检查工具栏**：标题下方新增「上次检查：yyyy/MM/dd HH:mm + 检查更新」一行；检查中按钮禁用并显示「检查中…」，完成后刷新时间。
+- **App 启动自动后台检查更新**：新增 `TabletWorkshopAutoUpdateHelper`；App 启动/回主界面（GameSettingsActivity onResume → TabletRailDownloadWidget.onResume）自动触发后台检查，默认 6 小时限频、受 `SteamWorkshopPreferences.isAutoCheckUpdatesEnabled` 控制、single-flight 防重复；检查成功后持久化结果并刷新左侧导轨角标、工坊顶栏角标与已打开抽屉；失败静默保留上次结果。手动检查无视限频并 Toast 反馈结果。
+- **上次检查时间兼容旧路径**：取持久化记录与库条目 `lastCheckedAtMs` 最大值，已下载页手动检查也会体现在工具栏。
+
 ## v1.3.18 (2026-12-19) — 可更新区块间距、点击卡片进 MOD 详情页、批量动作栏收紧
 - **版本号升级**：`1.3.18`（`versionCode=1031`）。
 - **可更新区块间距优化**：「可更新的 MOD (N)」标题行与第一张卡片之间间距调整为 12dp，卡片之间间距调整为 10dp，解决「全部更新」按钮与卡片紧贴的问题。

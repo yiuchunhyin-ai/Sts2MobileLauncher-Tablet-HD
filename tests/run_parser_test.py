@@ -562,6 +562,7 @@ subprocess.check_call([
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopDetailLayout.java'),
     os.path.join(src_dir, 'com/godot/game/TabletWorkshopRotationHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletRailDownloadWidget.java'),
+    os.path.join(src_dir, 'com/godot/game/TabletWorkshopAutoUpdateHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletModAssistantHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletCrashDiagnosticsHelper.java'),
     os.path.join(src_dir, 'com/godot/game/TabletImageGalleryHelper.java'),

@@ -140,6 +140,10 @@ public final class TabletRailDownloadWidget {
         h.bind();
         TabletWorkshopDownloadManager.getInstance(activity).noteResumedActivity(activity);
         refreshStatus(activity);
+        try {
+            TabletWorkshopAutoUpdateHelper.maybeAutoCheck(activity);
+        } catch (Throwable ignored) {
+        }
     }
 
     public static void onPause(GameSettingsActivity activity) {

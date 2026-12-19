@@ -784,6 +784,27 @@ public final class TabletWorkshopDownloadsPage {
         return collectUpdatablesExcludingTasks(activity, snap).size();
     }
 
+    /** 自动/手动更新检查完成后：刷新已打开的工坊页面本地库与顶栏角标。 */
+    public static void onWorkshopUpdateCheckFinished() {
+        try {
+            List<SteamWorkshopActivity> activities = new ArrayList<>(ACTIVITY_OBSERVERS.keySet());
+            for (SteamWorkshopActivity act : activities) {
+                if (act == null) {
+                    continue;
+                }
+                try {
+                    act.tabletRequestLibraryRefresh();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    refreshHeaderUpdateBadge(act);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 重新统计本地已安装工坊 MOD 的可更新数（扣除已屏蔽），并刷新工坊顶栏下载图标徽章。 */
     public static void refreshHeaderUpdateBadge(SteamWorkshopActivity activity) {
         if (activity == null || activity.destroyed) {
@@ -1985,9 +2006,16 @@ public final class TabletWorkshopDownloadsPage {
         RecyclerView taskList;
         TaskAdapter adapter;
         TextView footerCount;
+        TextView updateCheckStatusText;
+        TextView updateCheckButton;
         int activeTab;
         boolean closing;
         TabletWorkshopDownloadManager.ManagerSnapshot latestSnap;
+        final Runnable updateCheckListener = () -> {
+            if (!closing) {
+                updateUpdateCheckRow();
+            }
+        };
         View headerWrapRef;
         View footerWrapRef;
 
@@ -2078,6 +2106,7 @@ public final class TabletWorkshopDownloadsPage {
             }
             applyInitialContentInsets();
             manager.addObserver(this);
+            TabletWorkshopAutoUpdateHelper.addListener(updateCheckListener);
             render(manager.getSnapshot());
 
             final int fullWidth = Math.max(1, computeDrawerWidth(activity));
@@ -2131,6 +2160,10 @@ public final class TabletWorkshopDownloadsPage {
         }
 
         private void removeOverlay() {
+            try {
+                TabletWorkshopAutoUpdateHelper.removeListener(updateCheckListener);
+            } catch (Throwable ignored) {
+            }
             try {
                 if (overlay != null && overlay.getParent() instanceof ViewGroup) {
                     ((ViewGroup) overlay.getParent()).removeView(overlay);
@@ -2280,6 +2313,29 @@ public final class TabletWorkshopDownloadsPage {
             int closeSize = ExtraSettingsUi.dp(activity, 32);
             row1.addView(closeBtn, new LinearLayout.LayoutParams(closeSize, closeSize));
             headerWrap.addView(row1);
+
+            LinearLayout updateCheckRow = ExtraSettingsUi.horizontal(activity);
+            updateCheckRow.setGravity(Gravity.CENTER_VERTICAL);
+            updateCheckStatusText = ExtraSettingsUi.text(activity, "", 11.5f, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Typeface.NORMAL);
+            updateCheckStatusText.setSingleLine(true);
+            updateCheckStatusText.setEllipsize(TextUtils.TruncateAt.END);
+            updateCheckRow.addView(updateCheckStatusText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            updateCheckButton = buildPillButton(
+                activity,
+                TabletUiHelper.tr(activity, "检查更新", "檢查更新", "Check"),
+                ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
+                Color.argb(40, 143, 150, 165),
+                ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER
+            );
+            updateCheckButton.setContentDescription(TabletUiHelper.tr(activity, "检查 MOD 更新", "檢查 MOD 更新", "Check for mod updates"));
+            updateCheckButton.setOnClickListener(v -> TabletWorkshopAutoUpdateHelper.manualCheck(activity));
+            LinearLayout.LayoutParams ucLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ucLp.setMarginStart(ExtraSettingsUi.dp(activity, 6));
+            updateCheckRow.addView(updateCheckButton, ucLp);
+            LinearLayout.LayoutParams ucrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ucrLp.topMargin = ExtraSettingsUi.dp(activity, 8);
+            headerWrap.addView(updateCheckRow, ucrLp);
+            updateUpdateCheckRow();
 
             summaryBlock = new LinearLayout(activity);
             summaryBlock.setOrientation(LinearLayout.VERTICAL);
@@ -2502,6 +2558,45 @@ public final class TabletWorkshopDownloadsPage {
             });
         }
 
+        private void updateUpdateCheckRow() {
+            if (updateCheckStatusText == null || updateCheckButton == null) {
+                return;
+            }
+            boolean checking = TabletWorkshopAutoUpdateHelper.isChecking();
+            if (checking) {
+                updateCheckStatusText.setText(TabletUiHelper.tr(activity, "正在检查 MOD 更新…", "正在檢查 MOD 更新…", "Checking for mod updates…"));
+                updateCheckButton.setText(TabletUiHelper.tr(activity, "检查中…", "檢查中…", "Checking…"));
+                updateCheckButton.setEnabled(false);
+                updateCheckButton.setAlpha(0.6f);
+                return;
+            }
+            updateCheckButton.setEnabled(true);
+            updateCheckButton.setAlpha(1f);
+            updateCheckButton.setText(TabletUiHelper.tr(activity, "检查更新", "檢查更新", "Check"));
+            long last = TabletWorkshopAutoUpdateHelper.getLastCheckAtMs(activity);
+            if (last <= 0L) {
+                updateCheckStatusText.setText(TabletUiHelper.tr(activity, "尚未检查过更新", "尚未檢查過更新", "Not checked yet"));
+            } else {
+                updateCheckStatusText.setText(TabletUiHelper.tr(
+                    activity,
+                    "上次检查：" + formatCheckTime(last),
+                    "上次檢查：" + formatCheckTime(last),
+                    "Last checked: " + formatCheckTime(last)
+                ));
+            }
+        }
+
+        private String formatCheckTime(long ms) {
+            if (ms <= 0L) {
+                return "";
+            }
+            try {
+                return new java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.getDefault()).format(new java.util.Date(ms));
+            } catch (Throwable ignored) {
+                return "";
+            }
+        }
+
         private void openUpdatableDetail(final SteamWorkshopLibrary.Entry entry) {
             if (entry == null || TextUtils.isEmpty(entry.publishedFileId)) {
                 return;
@@ -2578,11 +2673,7 @@ public final class TabletWorkshopDownloadsPage {
             }
 
             concurrencyPill.setText(concurrencyLabel(activity, manager.getMaxConcurrent()));
-
-            // 若当前在「待处理/暂停」但两边都没有任务、却存在可更新 MOD，自动回到「下载队列」以展示可更新区块
-            if (activeTab == TAB_ATTENTION && attention.isEmpty() && queue.isEmpty() && !updatableEntries.isEmpty()) {
-                activeTab = TAB_QUEUE;
-            }
+            updateUpdateCheckRow();
 
             styleSegmentTab(tabQueue, activeTab == TAB_QUEUE);
             styleSegmentTab(tabAttention, activeTab == TAB_ATTENTION);
