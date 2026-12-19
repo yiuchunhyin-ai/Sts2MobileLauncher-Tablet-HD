@@ -1318,7 +1318,16 @@ public final class TabletWorkshopDownloadsPage {
             render(latestSnap);
         }
 
-        /** 在已安装库卡片底部追加「屏蔽更新 / 解除屏蔽」操作。 */
+        private boolean hasMaterialButtonChild(LinearLayout row) {
+            for (int i = 0; i < row.getChildCount(); i++) {
+                if (row.getChildAt(i) instanceof MaterialButton) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** 在已安装库卡片操作行内追加「屏蔽/解除屏蔽更新」图标按钮（与下载、跳转、删除同一行）。 */
         private void attachUpdateBlockControl(View cardView, final SteamWorkshopLibrary.Entry entry) {
             if (!(cardView instanceof MaterialCardView) || entry == null) {
                 return;
@@ -1332,19 +1341,38 @@ public final class TabletWorkshopDownloadsPage {
                 return;
             }
             LinearLayout content = (LinearLayout) child;
+            LinearLayout actions = null;
+            for (int i = content.getChildCount() - 1; i >= 0; i--) {
+                View c = content.getChildAt(i);
+                if (c instanceof LinearLayout && hasMaterialButtonChild((LinearLayout) c)) {
+                    actions = (LinearLayout) c;
+                    break;
+                }
+            }
+            if (actions == null) {
+                return;
+            }
             final boolean blocked = WorkshopUpdateBlockStore.isBlocked(activity, entry.publishedFileId);
-            LinearLayout row = ExtraSettingsUi.horizontal(activity);
-            row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            TextView pill = buildPillButton(
-                activity,
-                blocked
-                    ? TabletUiHelper.tr(activity, "已屏蔽更新 · 点击解除", "已屏蔽更新 · 點擊解除", "Updates blocked · Undo")
-                    : TabletUiHelper.tr(activity, "屏蔽更新", "屏蔽更新", "Block Updates"),
-                blocked ? Color.argb(44, 255, 179, 0) : ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-                blocked ? ExtraSettingsUi.COLOR_WARNING : ExtraSettingsUi.COLOR_OUTLINE,
-                blocked ? ExtraSettingsUi.COLOR_WARNING : ExtraSettingsUi.COLOR_MUTED
-            );
-            pill.setOnClickListener(v -> {
+            MaterialButton btn = ExtraSettingsUi.iconButton(activity, R.drawable.ic_ms_block_24);
+            btn.setContentDescription(blocked
+                ? TabletUiHelper.tr(activity, "已屏蔽更新 · 点击解除", "已屏蔽更新 · 點擊解除", "Updates blocked · Undo")
+                : TabletUiHelper.tr(activity, "屏蔽更新", "屏蔽更新", "Block Updates"));
+            int size = ExtraSettingsUi.dp(activity, 44);
+            btn.setMinWidth(size);
+            btn.setMinimumWidth(size);
+            btn.setMinHeight(size);
+            btn.setMinimumHeight(size);
+            btn.setInsetTop(0);
+            btn.setInsetBottom(0);
+            if (blocked) {
+                MaterialSymbols.applyButtonIcon(
+                    btn,
+                    R.drawable.ic_ms_block_24,
+                    ColorStateList.valueOf(ExtraSettingsUi.COLOR_WARNING),
+                    24
+                );
+            }
+            btn.setOnClickListener(v -> {
                 WorkshopUpdateBlockStore.setBlocked(activity, entry.publishedFileId, !blocked);
                 String title = !TextUtils.isEmpty(entry.title) ? entry.title : ("#" + entry.publishedFileId);
                 activity.tabletShowToast(blocked
@@ -1352,16 +1380,12 @@ public final class TabletWorkshopDownloadsPage {
                     : TabletUiHelper.tr(activity, "已屏蔽更新：" + title, "已屏蔽更新：" + title, "Updates blocked: " + title));
                 afterBlockStateChanged();
             });
-            row.addView(pill);
-            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rowLp.topMargin = ExtraSettingsUi.dp(activity, 10);
-            content.addView(row, rowLp);
-            content.setPadding(
-                content.getPaddingLeft(),
-                content.getPaddingTop(),
-                content.getPaddingRight(),
-                content.getPaddingBottom() + ExtraSettingsUi.dp(activity, 4)
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
             );
+            lp.setMarginEnd(ExtraSettingsUi.dp(activity, 4));
+            actions.addView(btn, 0, lp);
         }
 
         /** 已屏蔽但已不在本地库中的条目：提供直接解除屏蔽入口。 */

@@ -5582,6 +5582,26 @@ def patch_workshop_downloads_refactor(classes11):
     if 'WorkshopUpdateBlockStore' not in ws:
         ws = replace_once(ws, old_upd_loop, new_upd_loop, 'updatableEntries skip blocked')
 
+    # 检查更新汇总 toast 只统计当前作用域本地已安装 MOD（与下载页「可更新」筛选/角标口径一致）
+    old_summary_ret = """    invoke-virtual {v3, v2}, Lcom/godot/game/SteamWorkshopLibrary;->updateCheckResults(Ljava/util/Map;)Lcom/godot/game/SteamWorkshopLibrary$UpdateSummary;
+
+    move-result-object v3
+
+    return-object v3
+.end method"""
+    new_summary_ret = """    invoke-virtual {v3, v2}, Lcom/godot/game/SteamWorkshopLibrary;->updateCheckResults(Ljava/util/Map;)Lcom/godot/game/SteamWorkshopLibrary$UpdateSummary;
+
+    move-result-object v3
+
+    invoke-static {p0, v3}, Lcom/godot/game/WorkshopUpdateBlockStore;->refineUpdateSummary(Landroid/content/Context;Lcom/godot/game/SteamWorkshopLibrary$UpdateSummary;)Lcom/godot/game/SteamWorkshopLibrary$UpdateSummary;
+
+    move-result-object v3
+
+    return-object v3
+.end method"""
+    if 'refineUpdateSummary' not in ws:
+        ws = replace_once(ws, old_summary_ret, new_summary_ret, 'checkTrackedUpdates refine local summary')
+
     with open(ws_path, 'w', encoding='utf-8') as f:
         f.write(ws)
 

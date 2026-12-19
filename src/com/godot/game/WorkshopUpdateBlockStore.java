@@ -125,6 +125,56 @@ public final class WorkshopUpdateBlockStore {
     }
 
     /**
+     * 用当前本地工坊库重算更新检查汇总：只统计当前作用域内实际安装到本地的 MOD，
+     * 避免把订阅但未安装/其他作用域的记录算进「可更新 / 已最新」。
+     * 规则与下载页「可更新」筛选一致：已屏蔽的可用更新不计入可更新也不计入已最新。
+     */
+    public static SteamWorkshopLibrary.UpdateSummary refineUpdateSummary(
+        Context context,
+        SteamWorkshopLibrary.UpdateSummary raw
+    ) {
+        if (context == null) {
+            return raw;
+        }
+        try {
+            SteamWorkshopLibrary library = new SteamWorkshopLibrary(context);
+            List<SteamWorkshopLibrary.Entry> entries = library.listEntries();
+            if (entries == null) {
+                return raw;
+            }
+            SteamWorkshopLibrary.Scope scope = library.getCurrentScope();
+            File scopeRoot = scope != null ? scope.rootDir : null;
+            Set<String> blocked = getBlockedIds(context);
+            int available = 0;
+            int current = 0;
+            int failed = 0;
+            for (SteamWorkshopLibrary.Entry entry : entries) {
+                if (entry == null) {
+                    continue;
+                }
+                if (!isInstalledLocally(context, entry, scopeRoot)) {
+                    continue;
+                }
+                String status = entry.updateStatus != null ? entry.updateStatus : "";
+                if ("failed".equals(status)) {
+                    failed++;
+                } else if (STATUS_AVAILABLE.equals(status)) {
+                    String id = entry.publishedFileId != null ? entry.publishedFileId.trim() : "";
+                    if (id.isEmpty() || !blocked.contains(id)) {
+                        available++;
+                    }
+                } else {
+                    current++;
+                }
+            }
+            long checkedAtMs = raw != null ? raw.checkedAtMs : System.currentTimeMillis();
+            return new SteamWorkshopLibrary.UpdateSummary(available, current, failed, checkedAtMs);
+        } catch (Exception ignored) {
+            return raw;
+        }
+    }
+
+    /**
      * 与工坊快照 installState == INSTALLED 等价：installedRootPath 位于当前作用域下，
      * 且其目录内能扫描到已安装的 MOD manifest（仅统计真正下载到本地的工坊 MOD）。
      */

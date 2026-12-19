@@ -59,6 +59,8 @@ public final class SteamWorkshopLibrary {
         public long checkedAtMs;
         public int currentCount;
         public int failedCount;
+
+        UpdateSummary(int availableCount, int currentCount, int failedCount, long checkedAtMs) {}
     }
 
     public SteamWorkshopLibrary(Context context) {}
