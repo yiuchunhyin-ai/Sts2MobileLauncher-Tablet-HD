@@ -2502,6 +2502,16 @@ public final class TabletWorkshopDownloadsPage {
             });
         }
 
+        private void openUpdatableDetail(final SteamWorkshopLibrary.Entry entry) {
+            if (entry == null || TextUtils.isEmpty(entry.publishedFileId)) {
+                return;
+            }
+            final String id = entry.publishedFileId.trim();
+            DRAWERS.remove(activity);
+            close(false);
+            activity.tabletOpenItemById(id);
+        }
+
         private void openLibraryPage() {
             boolean onLibrary = false;
             try {
@@ -2663,7 +2673,7 @@ public final class TabletWorkshopDownloadsPage {
             }
             boolean hasMore;
             if (activeTab == TAB_QUEUE) {
-                hasMore = snap.anyActiveWork || snap.pausedCount > 0;
+                hasMore = snap.anyActiveWork;
             } else {
                 hasMore = snap.failedCount > 0;
             }
@@ -2690,7 +2700,7 @@ public final class TabletWorkshopDownloadsPage {
             List<String> labels = new ArrayList<>();
             final List<Runnable> actions = new ArrayList<>();
             if (activeTab == TAB_QUEUE) {
-                if (snap.anyActiveWork || snap.pausedCount > 0) {
+                if (snap.anyActiveWork) {
                     labels.add(TabletUiHelper.tr(activity, "全部取消", "全部取消", "Cancel All"));
                     actions.add(this::confirmCancelAll);
                 }
@@ -2807,7 +2817,7 @@ public final class TabletWorkshopDownloadsPage {
                 box.setPadding(0, 0, 0, 0);
                 int upd = updatableRowCount();
                 if (upd > 0 && position < upd) {
-                    box.setPadding(0, 0, 0, ExtraSettingsUi.dp(activity, position == 0 ? 0 : 8));
+                    box.setPadding(0, 0, 0, ExtraSettingsUi.dp(activity, position == 0 ? 12 : 10));
                     if (position == 0) {
                         box.addView(buildUpdatableSectionHeader());
                     } else {
@@ -2863,6 +2873,10 @@ public final class TabletWorkshopDownloadsPage {
                 card.setRadius(ExtraSettingsUi.dp(activity, 14));
                 card.setStrokeColor(Color.argb(45, 143, 150, 165));
                 card.setStrokeWidth(ExtraSettingsUi.dp(activity, 1));
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setContentDescription(TabletUiHelper.tr(activity, "查看 MOD 详情", "檢視 MOD 詳情", "View mod details"));
+                card.setOnClickListener(v -> openUpdatableDetail(entry));
                 LinearLayout content = ExtraSettingsUi.cardContent(activity, card);
                 content.setPadding(
                     ExtraSettingsUi.dp(activity, 11),
