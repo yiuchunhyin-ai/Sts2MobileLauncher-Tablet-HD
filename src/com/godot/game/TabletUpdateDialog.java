@@ -16,6 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 public final class TabletUpdateDialog {
     private static final String BILIBILI_URL = "https://space.bilibili.com/116375500/dynamic";
     private static final String BILIBILI_LABEL = "B站动态";
+    private static AlertDialog currentDialog;
 
     private TabletUpdateDialog() {
     }
@@ -26,8 +27,14 @@ public final class TabletUpdateDialog {
         String changelog,
         final String releaseUrl
     ) {
-        if (activity == null || activity.isFinishing()) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
+        }
+        try {
+            if (currentDialog != null && currentDialog.isShowing()) {
+                currentDialog.dismiss();
+            }
+        } catch (Throwable ignored) {
         }
         final String latest = latestVersion == null ? "" : latestVersion;
         TabletRailDownloadWidget.markCachedHdUpdate(activity, latest);
@@ -56,33 +63,38 @@ public final class TabletUpdateDialog {
             }, start, start + BILIBILI_LABEL.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
 
-        AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
-            .setTitle(TabletUiHelper.tr(activity, "发现启动器新版本", "發現啟動器新版本", "Launcher update available"))
-            .setMessage(message)
-            .setPositiveButton(
-                TabletUiHelper.tr(activity, "应用内下载并安装", "應用內下載並安裝", "Download and install"),
-                new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        TabletUpdateInstaller.downloadAndInstall(activity, latest);
+        try {
+            AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+                .setTitle(TabletUiHelper.tr(activity, "发现启动器新版本", "發現啟動器新版本", "Launcher update available"))
+                .setMessage(message)
+                .setPositiveButton(
+                    TabletUiHelper.tr(activity, "应用内下载并安装", "應用內下載並安裝", "Download and install"),
+                    new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            TabletUpdateInstaller.downloadAndInstall(activity, latest);
+                        }
                     }
-                }
-            )
-            .setNeutralButton(
-                TabletUiHelper.tr(activity, "打开 Release 页面", "開啟 Release 頁面", "Open release page"),
-                new android.content.DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(android.content.DialogInterface d, int which) {
-                        openUrl(activity, releaseUrl);
+                )
+                .setNeutralButton(
+                    TabletUiHelper.tr(activity, "打开 Release 页面", "開啟 Release 頁面", "Open release page"),
+                    new android.content.DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            openUrl(activity, releaseUrl);
+                        }
                     }
-                }
-            )
-            .setNegativeButton(TabletUiHelper.tr(activity, "稍后", "稍後", "Later"), null)
-            .show();
+                )
+                .setNegativeButton(TabletUiHelper.tr(activity, "稍后", "稍後", "Later"), null)
+                .show();
+            currentDialog = dialog;
 
-        TextView messageView = dialog.findViewById(android.R.id.message);
-        if (messageView != null) {
-            messageView.setMovementMethod(LinkMovementMethod.getInstance());
+            TextView messageView = dialog.findViewById(android.R.id.message);
+            if (messageView != null) {
+                messageView.setMovementMethod(LinkMovementMethod.getInstance());
+            }
+        } catch (Throwable t) {
+            android.util.Log.w("Sts2UpdateDialog", "Failed to display update dialog", t);
         }
     }
 

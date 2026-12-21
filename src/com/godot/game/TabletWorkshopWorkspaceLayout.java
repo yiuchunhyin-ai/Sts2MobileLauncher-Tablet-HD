@@ -501,21 +501,9 @@ public final class TabletWorkshopWorkspaceLayout {
         tv.setContentDescription(fav ? "取消收藏" : "收藏");
     }
 
-    /** 普通浏览列表 / 浏览记录 / 已收藏卡片标题：已收藏时添加金色 ★ 前缀。 */
+    /** 普通浏览列表 / 浏览记录 / 已收藏卡片标题：保持干净无 ★ 前缀。 */
     public static CharSequence formatItemTitle(Context ctx, SteamWorkshopCatalog.Item item, String rawTitle) {
-        String safeTitle = rawTitle != null ? rawTitle : "";
-        if (ctx == null || item == null || !TabletWorkshopFavoritesStore.isFavorite(ctx, item)) {
-            return safeTitle;
-        }
-        String text = "★ " + safeTitle;
-        android.text.SpannableString ss = new android.text.SpannableString(text);
-        ss.setSpan(
-            new android.text.style.ForegroundColorSpan(COLOR_STAR_GOLD),
-            0,
-            1,
-            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        );
-        return ss;
+        return rawTitle != null ? rawTitle : "";
     }
 
     // --- Seamless zero-animation navigation ---
@@ -901,6 +889,10 @@ public final class TabletWorkshopWorkspaceLayout {
     }
 
     public static void onResume(SteamWorkshopActivity activity) {
+        TabletDisplayRefreshHelper.onResumed(activity);
+        if (activity != null && activity.searchList != null) {
+            optimizeWorkshopRecyclerView(activity.searchList);
+        }
         Holder h = HOLDERS.get(activity);
         if (h == null) {
             return;
@@ -926,7 +918,16 @@ public final class TabletWorkshopWorkspaceLayout {
         }
     }
 
+    private static void optimizeWorkshopRecyclerView(androidx.recyclerview.widget.RecyclerView rv) {
+        try {
+            rv.setItemViewCacheSize(12);
+            rv.getRecycledViewPool().setMaxRecycledViews(0, 16);
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void onPause(SteamWorkshopActivity activity) {
+        TabletDisplayRefreshHelper.onPaused(activity);
         Holder h = HOLDERS.get(activity);
         if (h != null) {
             h.unbind();
@@ -934,6 +935,7 @@ public final class TabletWorkshopWorkspaceLayout {
     }
 
     public static void onDestroy(SteamWorkshopActivity activity) {
+        TabletDisplayRefreshHelper.onDestroyed(activity);
         Holder h = HOLDERS.remove(activity);
         if (h != null) {
             h.unbind();

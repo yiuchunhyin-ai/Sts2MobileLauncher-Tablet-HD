@@ -1,5 +1,26 @@
 # 更新日志 (Changelog)
 
+## v1.4.2 (2026-12-21) — 流畅度深度优化、检查更新重构、Steam 游玩时间同步、横竖屏全同步与启动卡死归因
+- **版本号升级**：`1.4.2`（`versionCode=1402`）。
+- **创意工坊与全 App 流畅度深度优化（5+1 项硬伤全修）**：
+  - `WorkshopImageLoader` 封面加载器由 `ConnectionPool(0, 1ms)` + `HTTP_1_1` + 3 线程 + 16MB 缓存升级为 **`ConnectionPool(8, 5min)` + `[HTTP_2, HTTP_1_1]` + 6 线程 + `maxMemory/8`（上限 32MB）**；
+  - `WorkshopItemHolder.refreshControl()` 按 `(publishedFileId, taskState, percent, libraryReady, installed)` 签名判重，状态未变跳过 `removeAllViews()` 与按钮重建；`WorkshopListAdapter.onViewRecycled` 保留控制区子树以真正复用 ViewHolder；
+  - `TabletUiHelper.cleanWorkshopSummaryText()` 预编译 9 个正则并增加 `LruCache(256)` 缓存；
+  - `SteamWorkshopActivity.searchList` 设置 `setItemViewCacheSize(12)` + `RecycledViewPool` 扩容（`16`）；
+  - `<application>` 显式开启 `android:hardwareAccelerated="true"`；新增 `TabletDisplayRefreshHelper`，在 `GameSettingsActivity` 与 `SteamWorkshopActivity` 自动请求最高刷新率，并在「设置 → 启动、性能与调试」的 **`刷新率` 正下方**（横竖屏同步）新增「实验性强制高刷（1px LTPO 保活，默认关）」开关；
+  - `SteamWorkshopCatalog` 详情客户端同样升级为 `ConnectionPool(8, 5min)` + `HTTP/2`，并接入 `TabletWorkshopCacheHelper.getFreshDetail` 读取短路。
+- **关于页「检查更新」秒弹秒关修复**：新增 `TabletUpdateCheckCoordinator` 统一收口 HD 版与原版检查（单飞防重锁、可取消「正在检查更新…」进度框、补齐 `isDestroyed()` 守卫与诊断日志、「已是最新版」改为明确对话框替代 1.5s 短 Snackbar、单通道超时调为 `5s/6s`）。
+- **Steam 云存档融合与游玩时间同步（横竖屏全同步，默认关闭）**：
+  - 新增独立 `dataSync` 前台服务 `TabletSteamPresenceService`（复用内置 JavaSteam 与 `SteamAuthStore` 凭证，与云存档解耦），游戏运行期间上报在线状态与游玩时间、监听 `PlayingSessionStateCallback` 检测顶号、退出清空并累计本地时长；
+  - **横屏**移除 Hero 下方独立横条，将 `Steam 云` 无缝融入 Hero 右侧半透明玻璃统计面板第 4 行；**竖屏**在状态栏下方补充同款紧凑卡片；点击任意入口弹出统一管理弹窗（移除文案中的 AppID，含开关、测试连接与云存档入口）。
+- **模组管理页细节与「MOD 方案」重构（横竖屏全同步）**：
+  - 新增统一风格的圆角卡片弹窗 `showProfilesDialog(ModsPage)` 替换原生 `PopupMenu`，修正 `✓ 当前使用` 徽章紧跟方案名右侧并与 `删除` 保持宽松间距；
+  - 左侧栏底部顺序调整为：`允许加载 MOD` 总开关 → `MOD 方案` → **`导入 MOD`（最底部）**；
+  - 去掉模组列表与工坊列表标题的 `★ ` 前缀，在模组卡片开关左侧新增独立可点的 `☆` / `★` 收藏星标按钮。
+- **启动动画 MOD 错误 / 卡死实时归因诊断（横竖屏通用）**：
+  - `TabletBootOverlayController` 显式启用 `LAYER_TYPE_HARDWARE`，轮询 `godot.log` 尾部 `64KB` 提取停滞 `[Mod]` 阶段与 Top 3 可疑告警 MOD（过滤纯数字堆栈帧号与 `RuntimeMethodInfo`/`InternalInvoke`）；
+  - 有补丁告警时显示克制微提示；日志连续 `≥ 45s` 无推进展开自适应宽度「疑似加载停滞 · 启动诊断」卡片（展示停滞日志、可疑模组、「查看画面」与「返回关 MOD」），`≥ 120s` 强化琥珀警示边框。
+
 ## v1.4.1 (2026-12-21) — 模组标签推理、更新闭环、性能提速、启动动画 v2 与两项问题修复
 - **版本号升级**：`1.4.1`（`versionCode=1401`）。
 - **模组标签推理（方案 A）**：过滤清单缺失时兜底产生的泛型标签（`内容` / `内容扩展` / `content`）；优先保留原生标签，并按 `displayName + description + modId` 推理高置信度分类标签（`角色` / `美术` / `联机` / `遗物` / `药水` / `卡牌` / `界面/便捷` / `汉化` / `音效` / `前置库` / `扩展`），低置信度留空（库类保留 `前置库`）。

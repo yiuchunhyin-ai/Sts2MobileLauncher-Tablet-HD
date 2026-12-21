@@ -188,11 +188,18 @@ public final class TabletRailDownloadWidget {
         pendingLaunchOnResume = true;
     }
 
+    public static void suppressAutoReturnOnce() {
+        returnToGameOnForeground = false;
+        backgroundedAtMs = 0L;
+    }
+
     public static void onResume(GameSettingsActivity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
         ensureLifecycleHook(activity);
+        TabletDisplayRefreshHelper.onResumed(activity);
+        TabletSteamCloudEnhancer.refreshAll(activity);
         if (pendingLaunchOnResume) {
             pendingLaunchOnResume = false;
             pendingNavOrderOnResume = 0;
@@ -252,6 +259,7 @@ public final class TabletRailDownloadWidget {
         if (activity == null) {
             return;
         }
+        TabletDisplayRefreshHelper.onPaused(activity);
         Holder h = HOLDERS.get(activity);
         if (h != null) {
             h.unbind();

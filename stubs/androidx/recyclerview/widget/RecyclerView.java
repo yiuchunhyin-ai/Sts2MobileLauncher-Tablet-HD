@@ -14,6 +14,8 @@ public class RecyclerView extends ViewGroup {
     public void setAdapter(Adapter<?> adapter) {}
     public Adapter<?> getAdapter() { return null; }
     public void setItemAnimator(ItemAnimator animator) {}
+    public void setItemViewCacheSize(int size) {}
+    public RecycledViewPool getRecycledViewPool() { return null; }
     public void addItemDecoration(ItemDecoration decor) {}
     public void removeItemDecorationAt(int index) {}
     public int getItemDecorationCount() { return 0; }
@@ -27,6 +29,9 @@ public class RecyclerView extends ViewGroup {
     public static abstract class LayoutManager {}
     public static class State {}
     public static abstract class ItemAnimator {}
+    public static class RecycledViewPool {
+        public void setMaxRecycledViews(int viewType, int max) {}
+    }
     public static abstract class ItemDecoration {
         public void getItemOffsets(Rect outRect, View view, RecyclerView parent, State state) {}
     }

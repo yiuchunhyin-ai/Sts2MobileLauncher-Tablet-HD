@@ -347,6 +347,313 @@ public final class TabletModAssistantHelper {
         return false;
     }
 
+    /** 统一风格的「MOD 方案」管理弹窗（横竖屏共用，取代割裂的原生 PopupMenu）。 */
+    public static void showProfilesDialog(final ModsPage page) {
+        if (page == null || page.context == null || page.repository == null) {
+            return;
+        }
+        final Context ctx = page.context;
+        if (ctx instanceof android.app.Activity) {
+            android.app.Activity a = (android.app.Activity) ctx;
+            if (a.isFinishing() || a.isDestroyed()) {
+                return;
+            }
+        }
+        final ExtraSettingsRepository.ModProfileState state;
+        try {
+            state = page.repository.loadModProfileState();
+        } catch (Throwable t) {
+            page.tabletShowMessage(TabletUiHelper.tr(ctx, "读取 MOD 方案失败", "讀取 MOD 方案失敗", "Failed to load profiles"));
+            return;
+        }
+
+        final String activeId = state != null ? state.activeProfileId : null;
+        final List<ExtraSettingsRepository.ModProfile> profiles =
+            (state != null && state.profiles != null) ? state.profiles : java.util.Collections.<ExtraSettingsRepository.ModProfile>emptyList();
+
+        LinearLayout root = ExtraSettingsUi.vertical(ctx);
+        int padH = ExtraSettingsUi.dp(ctx, 20);
+        root.setPadding(padH, ExtraSettingsUi.dp(ctx, 18), padH, ExtraSettingsUi.dp(ctx, 14));
+
+        // 标题行
+        LinearLayout header = ExtraSettingsUi.horizontal(ctx);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = ExtraSettingsUi.text(
+            ctx,
+            TabletUiHelper.tr(ctx, "MOD 方案", "MOD 方案", "MOD Profiles"),
+            18f,
+            ExtraSettingsUi.COLOR_ON_SURFACE,
+            Typeface.BOLD
+        );
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView countBadge = ExtraSettingsUi.text(
+            ctx,
+            profiles.size() + " " + TabletUiHelper.tr(ctx, "个方案", "個方案", "profiles"),
+            11.5f,
+            ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER,
+            Typeface.BOLD
+        );
+        GradientDrawable cbBg = new GradientDrawable();
+        cbBg.setColor(ExtraSettingsUi.COLOR_PRIMARY_CONTAINER);
+        cbBg.setCornerRadius(ExtraSettingsUi.dp(ctx, 999));
+        countBadge.setBackground(cbBg);
+        countBadge.setPadding(ExtraSettingsUi.dp(ctx, 9), ExtraSettingsUi.dp(ctx, 3), ExtraSettingsUi.dp(ctx, 9), ExtraSettingsUi.dp(ctx, 3));
+        header.addView(countBadge);
+
+        TextView closeBtn = ExtraSettingsUi.text(ctx, "✕", 16f, ExtraSettingsUi.COLOR_MUTED, Typeface.NORMAL);
+        closeBtn.setPadding(ExtraSettingsUi.dp(ctx, 12), ExtraSettingsUi.dp(ctx, 4), ExtraSettingsUi.dp(ctx, 2), ExtraSettingsUi.dp(ctx, 4));
+        header.addView(closeBtn);
+        root.addView(header);
+
+        TextView hint = ExtraSettingsUi.caption(
+            ctx,
+            TabletUiHelper.tr(ctx, "点击方案立即切换启用集合，或将当前组合保存为新方案", "點擊方案立即切換啟用集合，或將目前組合儲存為新方案", "Tap a profile to switch, or save your current setup")
+        );
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.topMargin = ExtraSettingsUi.dp(ctx, 4);
+        root.addView(hint, hLp);
+
+        // 可滚动方案卡片列表
+        ScrollView scroll = new ScrollView(ctx);
+        LinearLayout list = ExtraSettingsUi.vertical(ctx);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+
+        if (profiles.isEmpty()) {
+            TextView empty = ExtraSettingsUi.caption(
+                ctx,
+                TabletUiHelper.tr(ctx, "还没有保存过方案，点击下方「新建方案」即可保存当前启用的模组。", "還沒有儲存過方案，點擊下方「新增方案」即可儲存目前啟用的模組。", "No profiles saved yet.")
+            );
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(ExtraSettingsUi.dp(ctx, 12), ExtraSettingsUi.dp(ctx, 20), ExtraSettingsUi.dp(ctx, 12), ExtraSettingsUi.dp(ctx, 20));
+            list.addView(empty);
+        } else {
+            for (final ExtraSettingsRepository.ModProfile p : profiles) {
+                if (p == null) {
+                    continue;
+                }
+                final boolean isActive = activeId != null && activeId.equals(p.id);
+                int enabledCount = p.enabledModIds != null ? p.enabledModIds.size() : 0;
+
+                LinearLayout card = ExtraSettingsUi.horizontal(ctx);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                int cp = ExtraSettingsUi.dp(ctx, 13);
+                card.setPadding(cp, ExtraSettingsUi.dp(ctx, 11), ExtraSettingsUi.dp(ctx, 10), ExtraSettingsUi.dp(ctx, 11));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setColor(isActive ? Color.argb(56, 166, 211, 183) : ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+                bg.setStroke(ExtraSettingsUi.dp(ctx, 1), isActive ? ExtraSettingsUi.COLOR_PRIMARY : Color.argb(40, 143, 150, 165));
+                bg.setCornerRadius(ExtraSettingsUi.dp(ctx, 12));
+                card.setBackground(bg);
+                ExtraSettingsUi.applyRipple(card);
+                card.setClickable(true);
+                card.setFocusable(true);
+                card.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (holder[0] != null) {
+                            holder[0].dismiss();
+                        }
+                        if (isActive) {
+                            return;
+                        }
+                        try {
+                            page.repository.applyModProfile(p.id);
+                            page.tabletReloadMods();
+                            page.tabletShowMessage(TabletUiHelper.tr(ctx, "已切换至方案：" + p.name, "已切換至方案：" + p.name, "Switched to " + p.name));
+                        } catch (Throwable t) {
+                            page.tabletShowMessage(TabletUiHelper.tr(ctx, "切换方案失败", "切換方案失敗", "Failed to apply profile"));
+                        }
+                    }
+                });
+
+                LinearLayout info = ExtraSettingsUi.vertical(ctx);
+                LinearLayout nameRow = ExtraSettingsUi.horizontal(ctx);
+                nameRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView nameTv = ExtraSettingsUi.text(
+                    ctx,
+                    p.name != null ? p.name : p.id,
+                    14f,
+                    isActive ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_ON_SURFACE,
+                    Typeface.BOLD
+                );
+                nameTv.setMaxLines(1);
+                nameTv.setEllipsize(TextUtils.TruncateAt.END);
+                nameRow.addView(nameTv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                if (isActive) {
+                    TextView tag = ExtraSettingsUi.text(ctx, "✓ " + TabletUiHelper.tr(ctx, "当前使用", "目前使用", "Active"), 10.5f, ExtraSettingsUi.COLOR_ON_PRIMARY, Typeface.BOLD);
+                    GradientDrawable tBg = new GradientDrawable();
+                    tBg.setColor(ExtraSettingsUi.COLOR_PRIMARY);
+                    tBg.setCornerRadius(ExtraSettingsUi.dp(ctx, 999));
+                    tag.setBackground(tBg);
+                    tag.setPadding(ExtraSettingsUi.dp(ctx, 8), ExtraSettingsUi.dp(ctx, 2), ExtraSettingsUi.dp(ctx, 8), ExtraSettingsUi.dp(ctx, 2));
+                    LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    tLp.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
+                    nameRow.addView(tag, tLp);
+                }
+                View nameSpacer = new View(ctx);
+                nameRow.addView(nameSpacer, new LinearLayout.LayoutParams(0, 1, 1f));
+                info.addView(nameRow);
+
+                TextView sub = ExtraSettingsUi.caption(
+                    ctx,
+                    TabletUiHelper.tr(ctx, "已保存 " + enabledCount + " 个启用模组", "已儲存 " + enabledCount + " 個啟用模組", enabledCount + " enabled mods")
+                );
+                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sLp.topMargin = ExtraSettingsUi.dp(ctx, 2);
+                info.addView(sub, sLp);
+                card.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView delBtn = ExtraSettingsUi.text(ctx, "删除", 11.5f, ExtraSettingsUi.COLOR_ERROR, Typeface.NORMAL);
+                delBtn.setPadding(ExtraSettingsUi.dp(ctx, 10), ExtraSettingsUi.dp(ctx, 6), ExtraSettingsUi.dp(ctx, 6), ExtraSettingsUi.dp(ctx, 6));
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dLp.setMarginStart(ExtraSettingsUi.dp(ctx, 10));
+                delBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        new MaterialAlertDialogBuilder(ctx)
+                            .setTitle(TabletUiHelper.tr(ctx, "删除方案", "刪除方案", "Delete profile"))
+                            .setMessage(TabletUiHelper.tr(ctx, "确定删除方案「" + p.name + "」吗？不会删除已安装的模组文件。", "確定刪除方案「" + p.name + "」嗎？不會刪除已安裝的模組檔案。", "Delete profile \"" + p.name + "\"?"))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(TabletUiHelper.tr(ctx, "删除", "刪除", "Delete"), new DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(DialogInterface d, int w) {
+                                    if (holder[0] != null) {
+                                        holder[0].dismiss();
+                                    }
+                                    try {
+                                        page.repository.deleteModProfile(p.id);
+                                        page.tabletReloadMods();
+                                        page.tabletShowMessage(TabletUiHelper.tr(ctx, "已删除方案：" + p.name, "已刪除方案：" + p.name, "Deleted " + p.name));
+                                    } catch (Throwable t) {
+                                        page.tabletShowMessage(TabletUiHelper.tr(ctx, "删除失败", "刪除失敗", "Delete failed"));
+                                    }
+                                }
+                            })
+                            .show();
+                    }
+                });
+                card.addView(delBtn, dLp);
+
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (list.getChildCount() > 0) {
+                    cLp.topMargin = ExtraSettingsUi.dp(ctx, 8);
+                }
+                list.addView(card, cLp);
+            }
+        }
+
+        scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        scLp.topMargin = ExtraSettingsUi.dp(ctx, 12);
+        root.addView(scroll, scLp);
+
+        // 底部统一操作区（2 行 2 列，横竖屏都清晰好点）
+        LinearLayout row1 = ExtraSettingsUi.horizontal(ctx);
+        MaterialButton createBtn = makeProfileActionBtn(ctx, TabletUiHelper.tr(ctx, "＋ 新建方案", "＋ 新增方案", "+ New profile"), ExtraSettingsUi.COLOR_PRIMARY, ExtraSettingsUi.COLOR_ON_PRIMARY);
+        MaterialButton shareBtn = makeProfileActionBtn(ctx, TabletUiHelper.tr(ctx, "分享口令", "分享口令", "Share code"), Color.argb(46, 143, 150, 165), ExtraSettingsUi.COLOR_ON_SURFACE);
+        row1.addView(createBtn, new LinearLayout.LayoutParams(0, ExtraSettingsUi.dp(ctx, 38), 1f));
+        LinearLayout.LayoutParams r1b = new LinearLayout.LayoutParams(0, ExtraSettingsUi.dp(ctx, 38), 1f);
+        r1b.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
+        row1.addView(shareBtn, r1b);
+
+        LinearLayout row2 = ExtraSettingsUi.horizontal(ctx);
+        boolean bisectOn = isBisectActive(ctx);
+        MaterialButton importBtn = makeProfileActionBtn(ctx, TabletUiHelper.tr(ctx, "导入 / 比对", "匯入 / 比對", "Import / Compare"), Color.argb(46, 143, 150, 165), ExtraSettingsUi.COLOR_ON_SURFACE);
+        MaterialButton bisectBtn = makeProfileActionBtn(
+            ctx,
+            bisectOn
+                ? TabletUiHelper.tr(ctx, "二分排障 (进行中)", "二分排障 (進行中)", "Bisect (Active)")
+                : TabletUiHelper.tr(ctx, "冲突二分排障", "衝突二分排障", "Conflict bisect"),
+            bisectOn ? Color.argb(66, 245, 202, 118) : Color.argb(46, 143, 150, 165),
+            bisectOn ? ExtraSettingsUi.COLOR_WARNING : ExtraSettingsUi.COLOR_ON_SURFACE
+        );
+        row2.addView(importBtn, new LinearLayout.LayoutParams(0, ExtraSettingsUi.dp(ctx, 38), 1f));
+        LinearLayout.LayoutParams r2b = new LinearLayout.LayoutParams(0, ExtraSettingsUi.dp(ctx, 38), 1f);
+        r2b.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
+        row2.addView(bisectBtn, r2b);
+
+        LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r1Lp.topMargin = ExtraSettingsUi.dp(ctx, 14);
+        root.addView(row1, r1Lp);
+        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        r2Lp.topMargin = ExtraSettingsUi.dp(ctx, 8);
+        root.addView(row2, r2Lp);
+
+        final AlertDialog dialog = new MaterialAlertDialogBuilder(ctx).setView(root).show();
+        holder[0] = dialog;
+
+        closeBtn.setOnClickListener(v -> dialog.dismiss());
+        createBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            showCreateProfilePrompt(page);
+        });
+        shareBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            showShareCurrentProfile(page);
+        });
+        importBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            showImportShareCodeDialog(page);
+        });
+        bisectBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            showBisectWizardDialog(page);
+        });
+    }
+
+    private static void showCreateProfilePrompt(final ModsPage page) {
+        final Context ctx = page.context;
+        final EditText input = new EditText(ctx);
+        input.setSingleLine(true);
+        input.setHint(TabletUiHelper.tr(ctx, "输入方案名称（如：联机组合）", "輸入方案名稱（如：連線組合）", "Profile name"));
+        input.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE);
+        input.setHintTextColor(ExtraSettingsUi.COLOR_MUTED);
+        LinearLayout wrap = ExtraSettingsUi.vertical(ctx);
+        int ph = ExtraSettingsUi.dp(ctx, 20);
+        wrap.setPadding(ph, ExtraSettingsUi.dp(ctx, 8), ph, 0);
+        wrap.addView(input);
+
+        new MaterialAlertDialogBuilder(ctx)
+            .setTitle(TabletUiHelper.tr(ctx, "保存当前模组组合为新方案", "儲存目前模組組合為新方案", "New MOD profile"))
+            .setView(wrap)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(TabletUiHelper.tr(ctx, "保存", "儲存", "Save"), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    String name = input.getText() != null ? input.getText().toString().trim() : "";
+                    if (name.isEmpty()) {
+                        page.tabletShowMessage(TabletUiHelper.tr(ctx, "请输入方案名称", "請輸入方案名稱", "Please enter a name"));
+                        return;
+                    }
+                    try {
+                        page.repository.createModProfileFromCurrent(name);
+                        page.tabletReloadMods();
+                        page.tabletShowMessage(TabletUiHelper.tr(ctx, "已创建方案：" + name, "已建立方案：" + name, "Created " + name));
+                    } catch (Throwable t) {
+                        page.tabletShowMessage(TabletUiHelper.tr(ctx, "创建方案失败", "建立方案失敗", "Failed to create profile"));
+                    }
+                }
+            })
+            .show();
+    }
+
+    private static MaterialButton makeProfileActionBtn(Context ctx, String label, int bgColor, int textColor) {
+        MaterialButton btn = new MaterialButton(ctx);
+        btn.setText(label);
+        btn.setTextSize(12.5f);
+        btn.setAllCaps(false);
+        btn.setSingleLine(true);
+        btn.setTextColor(textColor);
+        btn.setBackgroundTintList(ColorStateList.valueOf(bgColor));
+        btn.setCornerRadius(ExtraSettingsUi.dp(ctx, 11));
+        btn.setMinHeight(0);
+        btn.setMinWidth(0);
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        return btn;
+    }
+
     // --- O-3: Clean modal full description in multi-column landscape grid ---
 
     public static void showModDescriptionDialog(Context ctx, ExtraSettingsRepository.ModEntry entry) {

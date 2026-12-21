@@ -5326,6 +5326,10 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
         assert b'Lcom/godot/game/TabletWorkshopFavoritesStore;' in c11
         assert b'Lcom/godot/game/TabletWorkshopWorkspaceLayout;' in c11
         assert b'Lcom/godot/game/TabletWorkshopCacheHelper;' in c11
+        assert b'Lcom/godot/game/TabletDisplayRefreshHelper;' in c11
+        assert b'Lcom/godot/game/TabletUpdateCheckCoordinator;' in c11
+        assert b'Lcom/godot/game/TabletSteamPresenceService;' in c11
+        assert b'Lcom/godot/game/TabletSteamCloudEnhancer;' in c11
         assert b'Lcom/godot/game/TabletHaptics;' in c11
         assert b'Lcom/godot/game/TabletModMetaStore;' in c11
         assert b'Lcom/godot/game/TabletWhatsNewDialog;' in c11
@@ -7509,6 +7513,363 @@ def patch_workshop_workspace(classes11):
     print("Workshop workspace, persistent sidebar, favorites, column toggle, and unified update hooks patched.")
 
 
+def patch_v142_features(classes11):
+    print("\n=== 11k. Patching v1.4.2 (Fluency 5 fixes, Updater coordinator, Steam Presence service) ===")
+
+    # 1. AndroidManifest: hardwareAccelerated="true" + TabletSteamPresenceService
+    manifest_path = os.path.join(TARGET_BASE, 'AndroidManifest.xml')
+    with open(manifest_path, 'r', encoding='utf-8') as f:
+        mf = f.read()
+    if 'android:hardwareAccelerated=' not in mf:
+        mf = replace_once(
+            mf,
+            'android:name="com.godot.game.Sts2Application"',
+            'android:hardwareAccelerated="true" android:name="com.godot.game.Sts2Application"',
+            'application hardwareAccelerated=true',
+        )
+    if 'TabletSteamPresenceService' not in mf:
+        svc_anchor = '<service android:exported="false" android:foregroundServiceType="dataSync" android:name="com.godot.game.TabletWorkshopDownloadService" android:stopWithTask="false"/>'
+        svc_new = svc_anchor + '\n        <service android:exported="false" android:foregroundServiceType="dataSync" android:name="com.godot.game.TabletSteamPresenceService" android:stopWithTask="false"/>'
+        mf = replace_once(mf, svc_anchor, svc_new, 'register TabletSteamPresenceService')
+    with open(manifest_path, 'w', encoding='utf-8') as f:
+        f.write(mf)
+
+    # 2. WorkshopImageLoader: ConnectionPool(8, 5min) + HTTP/2 + 6 workers + 32MB LRU cache
+    il_path = os.path.join(classes11, 'SteamWorkshopActivity$WorkshopImageLoader.smali')
+    with open(il_path, 'r', encoding='utf-8') as f:
+        il = f.read()
+    old_mem = """    const-wide/16 v3, 0x10
+
+    div-long/2addr v1, v3
+
+    const-wide/32 v3, 0x1000000"""
+    new_mem = """    const-wide/16 v3, 0x8
+
+    div-long/2addr v1, v3
+
+    const-wide/32 v3, 0x2000000"""
+    if old_mem in il:
+        il = replace_once(il, old_mem, new_mem, 'WorkshopImageLoader LRU maxMemory/8 capped 32MB')
+    old_workers = """    const/4 v1, 0x3
+
+    invoke-static {v1, v0}, Ljava/util/concurrent/Executors;->newFixedThreadPool(ILjava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;"""
+    new_workers = """    const/4 v1, 0x6
+
+    invoke-static {v1, v0}, Ljava/util/concurrent/Executors;->newFixedThreadPool(ILjava/util/concurrent/ThreadFactory;)Ljava/util/concurrent/ExecutorService;"""
+    if old_workers in il:
+        il = replace_once(il, old_workers, new_workers, 'WorkshopImageLoader workers 3 -> 6')
+    old_il_pool = """    .line 4240
+    sget-object v0, Lokhttp3/Protocol;->HTTP_1_1:Lokhttp3/Protocol;
+
+    invoke-static {v0}, Ljava/util/Collections;->singletonList(Ljava/lang/Object;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->protocols(Ljava/util/List;)Lokhttp3/OkHttpClient$Builder;
+
+    .line 4241
+    new-instance v0, Lokhttp3/ConnectionPool;
+
+    const-wide/16 v1, 0x1
+
+    sget-object v3, Ljava/util/concurrent/TimeUnit;->MILLISECONDS:Ljava/util/concurrent/TimeUnit;
+
+    const/4 v4, 0x0
+
+    invoke-direct {v0, v4, v1, v2, v3}, Lokhttp3/ConnectionPool;-><init>(IJLjava/util/concurrent/TimeUnit;)V
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->connectionPool(Lokhttp3/ConnectionPool;)Lokhttp3/OkHttpClient$Builder;"""
+    new_il_pool = """    .line 4240
+    sget-object v0, Lokhttp3/Protocol;->HTTP_2:Lokhttp3/Protocol;
+
+    sget-object v1, Lokhttp3/Protocol;->HTTP_1_1:Lokhttp3/Protocol;
+
+    filled-new-array {v0, v1}, [Lokhttp3/Protocol;
+
+    move-result-object v0
+
+    invoke-static {v0}, Ljava/util/Arrays;->asList([Ljava/lang/Object;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->protocols(Ljava/util/List;)Lokhttp3/OkHttpClient$Builder;
+
+    .line 4241
+    new-instance v0, Lokhttp3/ConnectionPool;
+
+    const-wide/16 v1, 0x5
+
+    sget-object v3, Ljava/util/concurrent/TimeUnit;->MINUTES:Ljava/util/concurrent/TimeUnit;
+
+    const/16 v4, 0x8
+
+    invoke-direct {v0, v4, v1, v2, v3}, Lokhttp3/ConnectionPool;-><init>(IJLjava/util/concurrent/TimeUnit;)V
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->connectionPool(Lokhttp3/ConnectionPool;)Lokhttp3/OkHttpClient$Builder;"""
+    if old_il_pool in il:
+        il = replace_once(il, old_il_pool, new_il_pool, 'WorkshopImageLoader ConnectionPool(8, 5min) + HTTP/2')
+    with open(il_path, 'w', encoding='utf-8') as f:
+        f.write(il)
+
+    # 3. SteamWorkshopCatalog: detail client ConnectionPool(8, 5min) + HTTP/2 & loadDetail TTL cache read
+    cat_path = os.path.join(classes11, 'SteamWorkshopCatalog.smali')
+    with open(cat_path, 'r', encoding='utf-8') as f:
+        cat = f.read()
+    old_detail_pool = """    .line 969
+    sget-object v0, Lokhttp3/Protocol;->HTTP_1_1:Lokhttp3/Protocol;
+
+    invoke-static {v0}, Lkotlin/collections/CollectionsKt;->listOf(Ljava/lang/Object;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->protocols(Ljava/util/List;)Lokhttp3/OkHttpClient$Builder;
+
+    .line 970
+    new-instance v0, Lokhttp3/ConnectionPool;
+
+    const-wide/16 v1, 0x1
+
+    sget-object v3, Ljava/util/concurrent/TimeUnit;->MILLISECONDS:Ljava/util/concurrent/TimeUnit;
+
+    const/4 v4, 0x0
+
+    invoke-direct {v0, v4, v1, v2, v3}, Lokhttp3/ConnectionPool;-><init>(IJLjava/util/concurrent/TimeUnit;)V
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->connectionPool(Lokhttp3/ConnectionPool;)Lokhttp3/OkHttpClient$Builder;"""
+    new_detail_pool = """    .line 969
+    sget-object v0, Lokhttp3/Protocol;->HTTP_2:Lokhttp3/Protocol;
+
+    sget-object v1, Lokhttp3/Protocol;->HTTP_1_1:Lokhttp3/Protocol;
+
+    filled-new-array {v0, v1}, [Lokhttp3/Protocol;
+
+    move-result-object v0
+
+    invoke-static {v0}, Ljava/util/Arrays;->asList([Ljava/lang/Object;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->protocols(Ljava/util/List;)Lokhttp3/OkHttpClient$Builder;
+
+    .line 970
+    new-instance v0, Lokhttp3/ConnectionPool;
+
+    const-wide/16 v1, 0x5
+
+    sget-object v3, Ljava/util/concurrent/TimeUnit;->MINUTES:Ljava/util/concurrent/TimeUnit;
+
+    const/16 v4, 0x8
+
+    invoke-direct {v0, v4, v1, v2, v3}, Lokhttp3/ConnectionPool;-><init>(IJLjava/util/concurrent/TimeUnit;)V
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->connectionPool(Lokhttp3/ConnectionPool;)Lokhttp3/OkHttpClient$Builder;"""
+    if old_detail_pool in cat:
+        cat = replace_once(cat, old_detail_pool, new_detail_pool, 'SteamWorkshopCatalog detail client ConnectionPool(8, 5min) + HTTP/2')
+
+    old_load_detail_head = """    .line 327
+    invoke-virtual/range {p1 .. p1}, Lcom/godot/game/SteamWorkshopCatalog$Item;->getPublishedFileId()Ljava/lang/String;
+
+    move-result-object v0
+
+    invoke-static {v0}, Lkotlin/collections/CollectionsKt;->listOf(Ljava/lang/Object;)Ljava/util/List;"""
+    new_load_detail_head = """    .line 327
+    invoke-virtual/range {p1 .. p1}, Lcom/godot/game/SteamWorkshopCatalog$Item;->getPublishedFileId()Ljava/lang/String;
+
+    move-result-object v0
+
+    invoke-static {v0}, Lcom/godot/game/TabletWorkshopCacheHelper;->getFreshDetail(Ljava/lang/String;)Lcom/godot/game/SteamWorkshopCatalog$Detail;
+
+    move-result-object v3
+
+    if-eqz v3, :cond_tablet_cache_miss
+
+    return-object v3
+
+    :cond_tablet_cache_miss
+    invoke-static {v0}, Lkotlin/collections/CollectionsKt;->listOf(Ljava/lang/Object;)Ljava/util/List;"""
+    if 'getFreshDetail' not in cat:
+        cat = replace_once(cat, old_load_detail_head, new_load_detail_head, 'SteamWorkshopCatalog.loadDetail TTL cache read')
+    with open(cat_path, 'w', encoding='utf-8') as f:
+        f.write(cat)
+
+    # 4. WorkshopItemHolder.refreshControl: skip redundant removeAllViews + rebuild when same item is already bound
+    holder_path = os.path.join(classes11, 'SteamWorkshopActivity$WorkshopItemHolder.smali')
+    with open(holder_path, 'r', encoding='utf-8') as f:
+        wh = f.read()
+    old_rc = """.method refreshControl()V
+    .locals 4
+
+    .line 1483
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity$WorkshopItemHolder;->download:Landroid/widget/LinearLayout;
+
+    invoke-virtual {v0}, Landroid/widget/LinearLayout;->removeAllViews()V"""
+    new_rc = """.method refreshControl()V
+    .locals 4
+
+    .line 1483
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity$WorkshopItemHolder;->download:Landroid/widget/LinearLayout;
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity$WorkshopItemHolder;->item:Lcom/godot/game/SteamWorkshopCatalog$Item;
+
+    invoke-static {v0, v1}, Lcom/godot/game/TabletWorkshopCacheHelper;->shouldSkipControlRefresh(Landroid/view/ViewGroup;Lcom/godot/game/SteamWorkshopCatalog$Item;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_tablet_rc_rebuild
+
+    return-void
+
+    :cond_tablet_rc_rebuild
+    invoke-virtual {v0}, Landroid/widget/LinearLayout;->removeAllViews()V"""
+    if 'shouldSkipControlRefresh' not in wh:
+        wh = replace_once(wh, old_rc, new_rc, 'WorkshopItemHolder.refreshControl skip redundant rebuild')
+    with open(holder_path, 'w', encoding='utf-8') as f:
+        f.write(wh)
+
+    # 5. WorkshopListAdapter.onViewRecycled: keep download control children for RecyclerView reuse
+    adapter_path = os.path.join(classes11, 'SteamWorkshopActivity$WorkshopListAdapter.smali')
+    with open(adapter_path, 'r', encoding='utf-8') as f:
+        ad = f.read()
+    old_recycle_rm = """    .line 1422
+    iget-object v1, v0, Lcom/godot/game/SteamWorkshopActivity$WorkshopItemHolder;->download:Landroid/widget/LinearLayout;
+
+    invoke-virtual {v1}, Landroid/widget/LinearLayout;->removeAllViews()V"""
+    new_recycle_rm = """    .line 1422
+    # v1.4.2: keep download control subtree attached for ViewHolder reuse; signature guards stale state."""
+    if old_recycle_rm in ad:
+        ad = replace_once(ad, old_recycle_rm, new_recycle_rm, 'WorkshopListAdapter.onViewRecycled avoid removeAllViews')
+    with open(adapter_path, 'w', encoding='utf-8') as f:
+        f.write(ad)
+
+    # 6. GameSettingsActivity.requestManualUpdateCheck -> TabletUpdateCheckCoordinator.checkHdUpdate
+    gsa_path = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gsa_path, 'r', encoding='utf-8') as f:
+        gsa = f.read()
+    old_manual_upd = """.method public requestManualUpdateCheck()V
+    .locals 1
+
+    .line 2811
+    const/4 v0, 0x1
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->requestUpdateCheck(Z)V
+
+    .line 2812
+    return-void
+.end method"""
+    new_manual_upd = """.method public requestManualUpdateCheck()V
+    .locals 0
+
+    invoke-static {p0}, Lcom/godot/game/TabletUpdateCheckCoordinator;->checkHdUpdate(Landroid/app/Activity;)V
+
+    return-void
+.end method"""
+    if 'TabletUpdateCheckCoordinator;->checkHdUpdate' not in gsa:
+        gsa = replace_once(gsa, old_manual_upd, new_manual_upd, 'GameSettingsActivity.requestManualUpdateCheck -> coordinator')
+    with open(gsa_path, 'w', encoding='utf-8') as f:
+        f.write(gsa)
+
+    # 7. GodotApp: start/stop TabletSteamPresenceService on game launch/exit
+    ga_path = os.path.join(classes11, 'GodotApp.smali')
+    with open(ga_path, 'r', encoding='utf-8') as f:
+        ga = f.read()
+    if 'TabletSteamPresenceService;->startIfEnabled' not in ga:
+        ga = replace_once(
+            ga,
+            """    invoke-static {p0}, Lcom/godot/game/TabletBootOverlayController;->attach(Lcom/godot/game/GodotApp;)V""",
+            """    invoke-static {p0}, Lcom/godot/game/TabletBootOverlayController;->attach(Lcom/godot/game/GodotApp;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletSteamPresenceService;->startIfEnabled(Landroid/content/Context;)V""",
+            'GodotApp.onCreate start TabletSteamPresenceService',
+        )
+    if 'TabletSteamPresenceService;->stop' not in ga:
+        ga = replace_once(
+            ga,
+            """    invoke-static {p0}, Lcom/godot/game/TabletBootOverlayController;->detach(Lcom/godot/game/GodotApp;)V""",
+            """    invoke-static {p0}, Lcom/godot/game/TabletBootOverlayController;->detach(Lcom/godot/game/GodotApp;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletSteamPresenceService;->stop(Landroid/content/Context;)V""",
+            'GodotApp.onDestroy stop TabletSteamPresenceService',
+        )
+    with open(ga_path, 'w', encoding='utf-8') as f:
+        f.write(ga)
+
+    # 8. Portrait sync: GamePage.populateCompactContent -> appendPortraitSteamRow
+    gp_path = os.path.join(classes11, 'GamePage.smali')
+    with open(gp_path, 'r', encoding='utf-8') as f:
+        gp = f.read()
+    old_gp_portrait = """    .line 235
+    invoke-direct {p0}, Lcom/godot/game/GamePage;->buildStatusRow()Landroid/view/View;
+
+    move-result-object v0
+
+    const/16 v1, 0x14
+
+    invoke-direct {p0, v1}, Lcom/godot/game/GamePage;->matchWrapParams(I)Landroid/widget/LinearLayout$LayoutParams;
+
+    move-result-object v2
+
+    invoke-virtual {p1, v0, v2}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V"""
+    new_gp_portrait = old_gp_portrait + """
+
+    invoke-virtual {p1}, Landroid/widget/LinearLayout;->getContext()Landroid/content/Context;
+
+    move-result-object v0
+
+    invoke-static {v0, p1}, Lcom/godot/game/TabletGamePageLayout;->appendPortraitSteamRow(Landroid/content/Context;Landroid/widget/LinearLayout;)V"""
+    if 'appendPortraitSteamRow' not in gp:
+        gp = replace_once(gp, old_gp_portrait, new_gp_portrait, 'GamePage portrait appendPortraitSteamRow')
+    with open(gp_path, 'w', encoding='utf-8') as f:
+        f.write(gp)
+
+    # 9. Unified MOD 方案 dialog for BOTH landscape & portrait (replace ModsPage.showProfilesMenu)
+    mp_path = os.path.join(classes11, 'ModsPage.smali')
+    with open(mp_path, 'r', encoding='utf-8') as f:
+        mp = f.read()
+    old_mp_prof = """.method private showProfilesMenu(Landroid/view/View;)V
+    .locals 16
+    .param p1, "anchor"    # Landroid/view/View;"""
+    new_mp_prof = """.method private showProfilesMenu(Landroid/view/View;)V
+    .locals 16
+    .param p1, "anchor"    # Landroid/view/View;
+
+    invoke-static/range {p0 .. p0}, Lcom/godot/game/TabletModAssistantHelper;->showProfilesDialog(Lcom/godot/game/ModsPage;)V
+
+    return-void"""
+    if 'TabletModAssistantHelper;->showProfilesDialog' not in mp:
+        mp = replace_once(mp, old_mp_prof, new_mp_prof, 'ModsPage.showProfilesMenu -> unified showProfilesDialog')
+    with open(mp_path, 'w', encoding='utf-8') as f:
+        f.write(mp)
+
+    # 10. Portrait sync: SettingsPage.buildSystemCard -> addForceHighRefreshSwitchIfPortrait right below refresh_rate
+    sp_path = os.path.join(classes11, 'SettingsPage.smali')
+    with open(sp_path, 'r', encoding='utf-8') as f:
+        sp = f.read()
+    old_sp_rr = """    invoke-direct/range {v2 .. v8}, Lcom/godot/game/SettingsPage;->addSpinnerRow(Landroid/widget/LinearLayout;IILjava/util/List;ILcom/godot/game/SettingsPage$SettingOperation;)V
+
+    .line 677
+    sget v4, Lcom/godot/game/R$drawable;->ic_ms_tune_24:I
+
+    sget v5, Lcom/godot/game/R$string;->in_game_overlay_switch:I"""
+    new_sp_rr = """    invoke-direct/range {v2 .. v8}, Lcom/godot/game/SettingsPage;->addSpinnerRow(Landroid/widget/LinearLayout;IILjava/util/List;ILcom/godot/game/SettingsPage$SettingOperation;)V
+
+    invoke-virtual {v1}, Landroid/widget/LinearLayout;->getContext()Landroid/content/Context;
+
+    move-result-object v2
+
+    invoke-static {v2, v1}, Lcom/godot/game/TabletSettingsPageLayout;->addForceHighRefreshSwitchIfPortrait(Landroid/content/Context;Landroid/widget/LinearLayout;)V
+
+    .line 677
+    sget v4, Lcom/godot/game/R$drawable;->ic_ms_tune_24:I
+
+    sget v5, Lcom/godot/game/R$string;->in_game_overlay_switch:I"""
+    if 'addForceHighRefreshSwitchIfPortrait' not in sp:
+        sp = replace_once(sp, old_sp_rr, new_sp_rr, 'SettingsPage portrait addForceHighRefreshSwitchIfPortrait')
+    with open(sp_path, 'w', encoding='utf-8') as f:
+        f.write(sp)
+
+    print("v1.4.2 features patched successfully.")
+
+
 def main():
     global ORIG_UNPACKED, ORIG_BACKUP
     parser = argparse.ArgumentParser()
@@ -7570,6 +7931,7 @@ def main():
     patch_workshop_downloads_refactor(classes11)
     patch_boot_overlay(classes11)
     patch_workshop_workspace(classes11)
+    patch_v142_features(classes11)
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

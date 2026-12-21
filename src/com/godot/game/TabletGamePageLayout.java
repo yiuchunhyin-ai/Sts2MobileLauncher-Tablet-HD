@@ -370,6 +370,20 @@ public final class TabletGamePageLayout {
         addStatRow(context, panel, TabletUiHelper.tr(context, "本地存档", "本機存檔", "Saves"), "saves", savesSource);
         addStatRowDivider(context, panel);
         addStatRow(context, panel, TabletUiHelper.tr(context, "工坊更新", "工坊更新", "Workshop"), "workshop", null);
+        addStatRowDivider(context, panel);
+        View steamRow = addStatRow(context, panel, TabletUiHelper.tr(context, "Steam 云", "Steam 雲", "Steam"), "steam", null);
+        TextView steamVal = (TextView) steamRow.findViewWithTag("tablet_hero_stat_steam_value");
+        TextView steamSub = (TextView) steamRow.findViewWithTag("tablet_hero_stat_steam_sub");
+        steamRow.setClickable(true);
+        steamRow.setFocusable(true);
+        ExtraSettingsUi.applyRipple(steamRow);
+        steamRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TabletSteamCloudEnhancer.showManagementDialog(context);
+            }
+        });
+        TabletSteamCloudEnhancer.registerHeroStatRow(context, steamRow, steamVal, steamSub);
         return panel;
     }
 
@@ -422,7 +436,7 @@ public final class TabletGamePageLayout {
         }
     }
 
-    private static void addStatRow(
+    private static View addStatRow(
         Context context,
         LinearLayout panel,
         String label,
@@ -488,6 +502,7 @@ public final class TabletGamePageLayout {
                 }
             });
         }
+        return row;
     }
 
     private static void addStatRowDivider(Context context, LinearLayout panel) {
@@ -706,6 +721,20 @@ public final class TabletGamePageLayout {
             ViewParent parent = target.getParent();
             target = parent instanceof View ? (View) parent : null;
         }
+    }
+
+    /** 竖屏分支调用：在状态栏下方插入与横屏共享弹窗的紧凑 Steam 云存档与游玩时间卡片。 */
+    public static void appendPortraitSteamRow(Context context, LinearLayout content) {
+        if (context == null || content == null) {
+            return;
+        }
+        View card = TabletSteamCloudEnhancer.buildPortraitSteamCard(context);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        lp.topMargin = ExtraSettingsUi.dp(context, 12);
+        content.addView(card, lp);
     }
 
     private static LinearLayout.LayoutParams matchWrap(Context context, int topMarginDp) {

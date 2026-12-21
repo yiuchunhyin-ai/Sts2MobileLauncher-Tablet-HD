@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.4.1-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.4.2-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.1">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.4.1-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.2">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.4.2-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.4.1`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.4.2`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
 
 - **横屏全面平板化 + 竖屏零回归**：游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多（设置与关于）均按平板双栏大屏重构；竖屏自动切换单列底栏布局，核心能力保持同步。
 - **创意工坊无缝直达 & 工作台重构**：与主界面共享统一的左侧 `NavigationRail`、零动画直达切换、常驻筛选侧栏（浏览 / 浏览记录 / 已收藏 / 分组分类 / 排序 / 时间筛选 / 合集导入），并支持 1 列列表 / 2 列网格自由切换与详情页收藏星标。
@@ -31,7 +31,7 @@
 - **游戏启动过渡动画**：针对大量 MOD 加载时的启动黑屏问题，加入 0ms 启动遮罩动画（实时计时 + 日志尾读取 + 首帧非黑画面自动淡出）。
 - **独立项目定位 & 不含游戏本体**：独立包名可与手机原版同机共存；需要用户自行导入合法拥有的 PC 版游戏数据。
 
-> 当前版本：**`v1.4.1`**（`versionCode = 1401`）  
+> 当前版本：**`v1.4.2`**（`versionCode = 1402`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -53,6 +53,16 @@
 | [![诊断](docs/images/shot-v140-diagnostics.jpg)](docs/images/shot-v140-diagnostics.jpg) | [![更多](docs/images/shot-v140-more.jpg)](docs/images/shot-v140-more.jpg) |
 | **关于 · 精简卡片布局 + HD / 原版双更新检查** | |
 | [![关于](docs/images/shot-v140-about.jpg)](docs/images/shot-v140-about.jpg) | |
+
+---
+
+## v1.4.2 更新亮点
+
+- **创意工坊与全 App 流畅度深度优化**：修复封面加载器 `ConnectionPool(0, 1ms)` / `HTTP_1_1` / 3 线程 / 16MB 缓存硬伤（升级为 `ConnectionPool(8, 5min)` + `HTTP/2` + 6 线程 + 32MB）；消除滑动重建下载控制区并保留回收池复用；摘要正则预编译 + `LruCache(256)`；详情客户端连接池与 TTL 读取短路；全局开启 `hardwareAccelerated`、窗口高刷请求及「实验性强制高刷（1px LTPO 保活，紧贴刷新率下方，默认关）」。
+- **检查更新秒弹秒关修复**：新增 `TabletUpdateCheckCoordinator` 统一收口 HD 与原版更新检查（单飞防重、可取消进度框、显式结果对话框、`isDestroyed()` 守卫与 `5s/6s` 超时）。
+- **Steam 云存档融合与游玩时间同步（横竖屏同步，默认关）**：新增独立 `TabletSteamPresenceService` 支持在线状态与游玩时间同步、顶号检测与本地时长统计；横屏融入 Hero 统计面板第 4 行，竖屏紧跟状态栏，共用统一管理弹窗。
+- **模组页细节与「MOD 方案」弹窗重构（横竖屏同步）**：统一圆角卡片弹窗替换原生 `PopupMenu`（修正 `✓ 当前使用` 徽章位置）；`导入 MOD` 移至左侧栏最底部；去除标题 `★ ` 前缀并新增模组卡片右上角独立收藏星标按钮。
+- **启动动画卡死实时归因诊断**：后台分析 `godot.log` 尾部 `64KB`，`≥ 45s` 无推进自动展开诊断卡片，列出停滞日志与 Top 3 可疑 MOD，支持一键「查看画面」或「返回关 MOD」。
 
 ---
 
@@ -86,7 +96,7 @@
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或留白 | **专为平板大屏重构全模块横屏工作台**，同时兼容竖屏模式 |
 | 导航与快捷启动 | 无全局状态提示；工坊页与主页面割裂 | 全模块统一左侧 **`NavigationRail`** + **6 项状态红点 / 数字角标** + 底部常驻 **「▶ 启动」FAB** 与 **后台下载进度微件** |
 | 创意工坊体验 | 抽屉式筛选、前台单任务阻塞下载 | **常驻筛选栏 + 离线浏览记录/收藏 + 1/2 列切换** + `dataSync` 多并发后台下载与统一更新检查 |
-| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.4.1`** / `versionCode=1401`），内置 **API → Atom → latest** 三级容错直装更新 |
+| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.4.2`** / `versionCode=1402`），内置 **API → Atom → latest** 三级容错直装更新 |
 | 扩展能力 | 基础启动、本地 MOD 启禁 | 新增**启动过渡动画**、**Mod 分享口令与二分排障**、**局内快捷键条**、**崩溃归因与安全模式**、**AI 日志助手**、**存档锁定** |
 
 ---
@@ -95,7 +105,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.4.1](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.1)
+- **最新版本**：[Releases · v1.4.2](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.2)
 - **安装包**：`Slay-The-Spire-2-HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 
@@ -143,10 +153,10 @@
 
 ```powershell
 # 正式覆盖版（com.megacrit.sts2pad，与手机原版隔离）
-python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.4.1 --version-code 1401
+python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.4.2 --version-code 1402
 
 # 共存预览版（com.megacrit.sts2tab，可与原版/正式版同时安装）
-python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.4.1 --version-code 1401
+python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.4.2 --version-code 1402
 ```
 
 后续跟进上游原版升级详见 [UPGRADE_GUIDE.md](UPGRADE_GUIDE.md)。

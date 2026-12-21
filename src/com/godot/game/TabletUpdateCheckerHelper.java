@@ -27,8 +27,21 @@ public final class TabletUpdateCheckerHelper {
     public static final String UPSTREAM_REPO_SLUG = "ModinMobileSTS/Sts2MobileLauncher";
     public static final String UPSTREAM_CURRENT_VERSION = "v0.1.15";
 
-    private static final String USER_AGENT = "Sts2MobileLauncher-Tablet-HD/1.0 Android";
-    private static final int TIMEOUT_MS = 8000;
+    private static final String USER_AGENT = "Sts2MobileLauncher-Tablet-HD/1.4 Android";
+    private static final int CONNECT_TIMEOUT_MS = 5000;
+    private static final int READ_TIMEOUT_MS = 6000;
+
+    public static final class CheckResult {
+        public final JSONObject release;
+        public final String source;
+        public final long elapsedMs;
+
+        public CheckResult(JSONObject release, String source, long elapsedMs) {
+            this.release = release;
+            this.source = source;
+            this.elapsedMs = elapsedMs;
+        }
+    }
 
     private static final Pattern ATOM_ENTRY_PATTERN = Pattern.compile("<entry\\b[^>]*>(.*?)</entry>", Pattern.DOTALL);
     private static final Pattern ATOM_LINK_PATTERN = Pattern.compile("<link\\b[^>]*href=\"([^\"]+)\"", Pattern.DOTALL);
@@ -48,21 +61,35 @@ public final class TabletUpdateCheckerHelper {
     }
 
     public static JSONObject requestLatestRelease(String repoSlug) throws Exception {
+        return requestLatestReleaseDetailed(repoSlug, null).release;
+    }
+
+    public static CheckResult requestLatestReleaseDetailed(
+        String repoSlug,
+        java.util.concurrent.atomic.AtomicBoolean cancelled
+    ) throws Exception {
+        long start = android.os.SystemClock.elapsedRealtime();
         Exception apiError = null;
         try {
-            return requestFromApi(repoSlug);
+            return new CheckResult(requestFromApi(repoSlug), "API", android.os.SystemClock.elapsedRealtime() - start);
         } catch (Exception e) {
             apiError = e;
         }
-
-        try {
-            return requestFromAtom(repoSlug);
-        } catch (Exception ignored) {
-            // 继续尝试最后一个回退通道
+        if (cancelled != null && cancelled.get()) {
+            throw new IOException("cancelled");
         }
 
         try {
-            return requestFromLatestRedirect(repoSlug);
+            return new CheckResult(requestFromAtom(repoSlug), "Atom", android.os.SystemClock.elapsedRealtime() - start);
+        } catch (Exception ignored) {
+            // 继续尝试最后一个回退通道
+        }
+        if (cancelled != null && cancelled.get()) {
+            throw new IOException("cancelled");
+        }
+
+        try {
+            return new CheckResult(requestFromLatestRedirect(repoSlug), "LatestRedirect", android.os.SystemClock.elapsedRealtime() - start);
         } catch (Exception ignored) {
             // 三个通道都失败，抛出原始 API 错误便于界面展示
         }
@@ -216,8 +243,8 @@ public final class TabletUpdateCheckerHelper {
     private static HttpURLConnection open(String url, boolean followRedirects) throws IOException {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setRequestMethod("GET");
-        conn.setConnectTimeout(TIMEOUT_MS);
-        conn.setReadTimeout(TIMEOUT_MS);
+        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        conn.setReadTimeout(READ_TIMEOUT_MS);
         conn.setInstanceFollowRedirects(followRedirects);
         conn.setRequestProperty("User-Agent", USER_AGENT);
         conn.setRequestProperty("Accept", "application/vnd.github+json, application/atom+xml, text/html;q=0.9, */*;q=0.8");

@@ -258,4 +258,60 @@ public final class TabletWorkshopCacheHelper {
             return entry.detail;
         }
     }
+
+    // --- Workshop card control refresh dedupe (avoid removeAllViews + rebuild on fast fling) ---
+    private static final int TAG_CTRL_SIG = 0x5A31E7C1;
+
+    public static boolean shouldSkipControlRefresh(android.view.ViewGroup container, SteamWorkshopCatalog.Item item) {
+        if (container == null || item == null) {
+            return false;
+        }
+        String id = item.getPublishedFileId();
+        if (id == null || id.isEmpty()) {
+            return false;
+        }
+        StringBuilder sig = new StringBuilder(id);
+        Context ctx = container.getContext();
+        if (ctx != null) {
+            try {
+                TabletWorkshopDownloadManager.TaskSnapshot t =
+                    TabletWorkshopDownloadManager.getInstance(ctx).getTaskSnapshot(id);
+                if (t != null) {
+                    sig.append('|').append(t.state != null ? t.state.ordinal() : -1)
+                       .append('|').append(t.percent);
+                } else {
+                    sig.append("|N");
+                }
+            } catch (Throwable ignored) {
+                return false;
+            }
+            if (ctx instanceof SteamWorkshopActivity) {
+                SteamWorkshopActivity act = (SteamWorkshopActivity) ctx;
+                sig.append('|').append(act.libraryReady ? '1' : '0');
+                try {
+                    SteamWorkshopLibrary.Entry entry = act.tabletFindLibraryEntry(id);
+                    if (entry != null) {
+                        sig.append('|').append(act.tabletIsLibraryEntryInstalled(entry) ? 'I' : 'L');
+                    } else {
+                        sig.append("|0");
+                    }
+                } catch (Throwable ignored) {
+                    return false;
+                }
+            }
+        }
+        String fullSig = sig.toString();
+        Object prev = container.getTag(TAG_CTRL_SIG);
+        if (container.getChildCount() > 0 && fullSig.equals(prev)) {
+            return true;
+        }
+        container.setTag(TAG_CTRL_SIG, fullSig);
+        return false;
+    }
+
+    public static void clearControlSignature(android.view.ViewGroup container) {
+        if (container != null) {
+            container.setTag(TAG_CTRL_SIG, null);
+        }
+    }
 }

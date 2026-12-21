@@ -218,7 +218,7 @@ public final class TabletModsPageLayout {
         scrollLp.bottomMargin = ExtraSettingsUi.dp(context, 10);
         sidebar.addView(filterScroll, scrollLp);
 
-        // 底部操作区：允许加载 MOD 总开关（从顶栏移至左侧栏底部，避免挤占副标题）+ 导入 MOD + MOD 方案
+        // 底部操作区：允许加载 MOD 总开关 → MOD 方案 → 导入 MOD（最底部）
         if (!switchChildren.isEmpty()) {
             LinearLayout switchCard = buildSidebarMasterSwitchCard(context, switchChildren);
             LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
@@ -228,6 +228,42 @@ public final class TabletModsPageLayout {
             swLp.bottomMargin = ExtraSettingsUi.dp(context, 8);
             sidebar.addView(switchCard, swLp);
         }
+
+        final LinearLayout profilesCardBtn = ExtraSettingsUi.horizontal(context);
+        profilesCardBtn.setGravity(Gravity.CENTER_VERTICAL);
+        profilesCardBtn.setPadding(ExtraSettingsUi.dp(context, 12), 0, ExtraSettingsUi.dp(context, 10), 0);
+        GradientDrawable profBg = new GradientDrawable();
+        profBg.setColor(Color.argb(46, 36, 42, 54));
+        profBg.setStroke(ExtraSettingsUi.dp(context, 1), Color.argb(66, 143, 150, 165));
+        profBg.setCornerRadius(ExtraSettingsUi.dp(context, 11));
+        profilesCardBtn.setBackground(profBg);
+        ExtraSettingsUi.applyRipple(profilesCardBtn);
+        profilesCardBtn.setClickable(true);
+        profilesCardBtn.setFocusable(true);
+        ImageView profIcon = ExtraSettingsUi.icon(context, R.drawable.ic_layers_24, ExtraSettingsUi.COLOR_PRIMARY, 16);
+        profilesCardBtn.addView(profIcon);
+        TextView profLabel = ExtraSettingsUi.text(
+            context,
+            TabletUiHelper.tr(context, "MOD 方案", "MOD 方案", "MOD Profiles"),
+            12.5f,
+            ExtraSettingsUi.COLOR_ON_SURFACE,
+            Typeface.BOLD
+        );
+        profLabel.setSingleLine(true);
+        LinearLayout.LayoutParams plLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        plLp.setMarginStart(ExtraSettingsUi.dp(context, 8));
+        profilesCardBtn.addView(profLabel, plLp);
+        TextView profArrow = ExtraSettingsUi.text(context, "▸", 13f, ExtraSettingsUi.COLOR_MUTED, Typeface.NORMAL);
+        profilesCardBtn.addView(profArrow);
+        profilesCardBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TabletModAssistantHelper.showProfilesDialog(page);
+            }
+        });
+        LinearLayout.LayoutParams profLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(context, 38));
+        profLp.bottomMargin = ExtraSettingsUi.dp(context, 8);
+        sidebar.addView(profilesCardBtn, profLp);
 
         MaterialButton importBtn = buildSidebarPrimaryButton(
             context,
@@ -243,21 +279,6 @@ public final class TabletModsPageLayout {
             }
         });
         sidebar.addView(importBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(context, 40)));
-
-        final MaterialButton profilesBtn = buildSidebarOutlineButton(
-            context,
-            TabletUiHelper.tr(context, "MOD 方案", "MOD 方案", "MOD Profiles"),
-            R.drawable.ic_layers_24
-        );
-        profilesBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                page.tabletOpenProfilesMenu(profilesBtn);
-            }
-        });
-        LinearLayout.LayoutParams profLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(context, 38));
-        profLp.topMargin = ExtraSettingsUi.dp(context, 8);
-        sidebar.addView(profilesBtn, profLp);
 
         rootColumn.addView(sidebar, new LinearLayout.LayoutParams(ExtraSettingsUi.dp(context, 214), ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -891,8 +912,19 @@ public final class TabletModsPageLayout {
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        titleLp.setMarginEnd(ExtraSettingsUi.dp(context, 8));
+        titleLp.setMarginEnd(ExtraSettingsUi.dp(context, 4));
         topRow.addView(title, titleLp);
+
+        TextView favBtn = ExtraSettingsUi.text(context, "☆", 16f, ExtraSettingsUi.COLOR_MUTED, Typeface.NORMAL);
+        favBtn.setTag("fav_btn");
+        favBtn.setGravity(Gravity.CENTER);
+        favBtn.setClickable(true);
+        favBtn.setFocusable(true);
+        ExtraSettingsUi.applyRipple(favBtn);
+        int favSz = ExtraSettingsUi.dp(context, 28);
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(favSz, favSz);
+        favLp.setMarginEnd(ExtraSettingsUi.dp(context, 2));
+        topRow.addView(favBtn, favLp);
 
         MaterialSwitch switchView = new MaterialSwitch(context);
         switchView.setTag("switch");
@@ -967,18 +999,30 @@ public final class TabletModsPageLayout {
         if (tagsRow != null) {
             renderWideCardTags(ctx, page, tagsRow, entry);
         }
-        // 已收藏卡片在标题前加上暖金色星标
+        // 去掉 ★ 标题前缀，改用卡片右上角独立可点收藏图标按钮
         TextView titleView = card.findViewWithTag("title");
         if (titleView != null) {
             String baseTitle = page.tabletDisplayNameFor(entry);
             if (TextUtils.isEmpty(baseTitle)) {
                 baseTitle = !TextUtils.isEmpty(entry.displayName) ? entry.displayName : entry.modId;
             }
-            if (TabletModMetaStore.isFavorite(ctx, entry.modId)) {
-                titleView.setText("★ " + baseTitle);
-            } else {
-                titleView.setText(baseTitle);
-            }
+            titleView.setText(baseTitle);
+        }
+        final TextView favBtn = card.findViewWithTag("fav_btn");
+        if (favBtn != null) {
+            updateWideCardFavIcon(favBtn, TabletModMetaStore.isFavorite(ctx, entry.modId));
+            favBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean nowFav = TabletModMetaStore.toggleFavorite(ctx, entry.modId);
+                    updateWideCardFavIcon(favBtn, nowFav);
+                    TabletHaptics.vibrateToggle(ctx);
+                    refreshWideSidebarCounts(page);
+                    if (FILTER_FAVORITES.equals(page.filter)) {
+                        page.tabletReloadMods();
+                    }
+                }
+            });
         }
 
         // 卡片边框与底色（统一沿用当前 App 配色）
@@ -1052,12 +1096,24 @@ public final class TabletModsPageLayout {
             if (TextUtils.isEmpty(baseTitle)) {
                 baseTitle = !TextUtils.isEmpty(entry.displayName) ? entry.displayName : entry.modId;
             }
-            titleView.setText(TabletModMetaStore.isFavorite(page.context, entry.modId) ? ("★ " + baseTitle) : baseTitle);
+            titleView.setText(baseTitle);
+        }
+        TextView favBtn = card.findViewWithTag("fav_btn");
+        if (favBtn != null) {
+            updateWideCardFavIcon(favBtn, TabletModMetaStore.isFavorite(page.context, entry.modId));
         }
         View sw = card.findViewWithTag("switch");
         if (sw instanceof MaterialSwitch) {
             sw.setEnabled(page.selectedModIds == null || page.selectedModIds.isEmpty());
         }
+    }
+
+    private static void updateWideCardFavIcon(TextView favBtn, boolean fav) {
+        if (favBtn == null) {
+            return;
+        }
+        favBtn.setText(fav ? "★" : "☆");
+        favBtn.setTextColor(fav ? Color.rgb(245, 202, 118) : Color.argb(135, 160, 168, 182));
     }
 
     private static void renderWideCardTags(Context ctx, ModsPage page, LinearLayout tagsRow, ExtraSettingsRepository.ModEntry entry) {

@@ -594,20 +594,38 @@ public final class TabletUiHelper {
         return sb.toString().trim();
     }
 
+    private static final java.util.regex.Pattern P_IMG = java.util.regex.Pattern.compile("(?is)\\[img\\][^\\[]*?\\[/img\\]");
+    private static final java.util.regex.Pattern P_PREVIEW = java.util.regex.Pattern.compile("(?is)\\[previewicon=[^\\]]*\\][^\\[]*?\\[/previewicon\\]");
+    private static final java.util.regex.Pattern P_HR = java.util.regex.Pattern.compile("(?i)\\[hr\\]\\s*\\[/hr\\]|\\[hr\\]");
+    private static final java.util.regex.Pattern P_HEADING = java.util.regex.Pattern.compile("(?is)\\[h[1-6]\\]\\s*(.*?)\\s*\\[/h[1-6]\\]\\s*");
+    private static final java.util.regex.Pattern P_BULLET = java.util.regex.Pattern.compile("(?i)\\[\\*\\]");
+    private static final java.util.regex.Pattern P_URL = java.util.regex.Pattern.compile("(?is)\\[url=[^\\]]+\\](.*?)\\[/url\\]");
+    private static final java.util.regex.Pattern P_TAGS = java.util.regex.Pattern.compile("(?i)\\[/?(?:b|i|u|strike|spoiler|code|quote|list|olist|noparse|img|previewicon|url|h[1-6]|table|tr|th|td|center)(?:=[^\\]]*)?\\]");
+    private static final java.util.regex.Pattern P_WS = java.util.regex.Pattern.compile("\\s+");
+    private static final java.util.regex.Pattern P_TRAIL_DOT = java.util.regex.Pattern.compile("(?:\\s*·\\s*)+$");
+    private static final android.util.LruCache<String, String> SUMMARY_CACHE = new android.util.LruCache<>(256);
+
     public static String cleanWorkshopSummaryText(String raw) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }
-        String s = raw.replace("\uFFFC", "").replace('\u00A0', ' ');
-        if (s.indexOf('[') >= 0) {
-            s = s.replaceAll("(?is)\\[img\\][^\\[]*?\\[/img\\]", " ")
-                .replaceAll("(?is)\\[previewicon=[^\\]]*\\][^\\[]*?\\[/previewicon\\]", " ")
-                .replaceAll("(?i)\\[hr\\]\\s*\\[/hr\\]|\\[hr\\]", " ")
-                .replaceAll("(?is)\\[h[1-6]\\]\\s*(.*?)\\s*\\[/h[1-6]\\]\\s*", "$1 · ")
-                .replaceAll("(?i)\\[\\*\\]", " · ")
-                .replaceAll("(?is)\\[url=[^\\]]+\\](.*?)\\[/url\\]", "$1")
-                .replaceAll("(?i)\\[/?(?:b|i|u|strike|spoiler|code|quote|list|olist|noparse|img|previewicon|url|h[1-6]|table|tr|th|td|center)(?:=[^\\]]*)?\\]", "");
+        String key = raw.length() > 300 ? raw.substring(0, 300) : raw;
+        String cached = SUMMARY_CACHE.get(key);
+        if (cached != null) {
+            return cached;
         }
-        return s.replaceAll("\\s+", " ").replaceAll("(?:\\s*·\\s*)+$", "").trim();
+        String s = key.replace("\uFFFC", "").replace('\u00A0', ' ');
+        if (s.indexOf('[') >= 0) {
+            s = P_IMG.matcher(s).replaceAll(" ");
+            s = P_PREVIEW.matcher(s).replaceAll(" ");
+            s = P_HR.matcher(s).replaceAll(" ");
+            s = P_HEADING.matcher(s).replaceAll("$1 · ");
+            s = P_BULLET.matcher(s).replaceAll(" · ");
+            s = P_URL.matcher(s).replaceAll("$1");
+            s = P_TAGS.matcher(s).replaceAll("");
+        }
+        String cleaned = P_TRAIL_DOT.matcher(P_WS.matcher(s).replaceAll(" ")).replaceAll("").trim();
+        SUMMARY_CACHE.put(key, cleaned);
+        return cleaned;
     }
 }

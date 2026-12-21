@@ -155,21 +155,7 @@ public final class TabletAboutPageLayout {
     }
 
     private static void checkUpstream(final Context context) {
-        final Handler handler = new Handler(Looper.getMainLooper());
-        new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    JSONObject release = TabletUpdateCheckerHelper.requestLatestRelease(UPSTREAM_REPO);
-                    String tag = release.optString("tag_name", release.optString("name", ""));
-                    String url = release.optString("html_url", UPSTREAM_RELEASES);
-                    int compare = TabletUpdateCheckerHelper.compareVersions(tag, UPSTREAM_CURRENT);
-                    showUpstreamResult(context, handler, tag, url, compare, null);
-                } catch (Exception e) {
-                    showUpstreamResult(context, handler, null, UPSTREAM_RELEASES, 0, e);
-                }
-            }
-        }, "TabletUpstreamUpdateCheck").start();
+        TabletUpdateCheckCoordinator.checkUpstreamUpdate(context);
     }
 
     private static void showUpstreamResult(

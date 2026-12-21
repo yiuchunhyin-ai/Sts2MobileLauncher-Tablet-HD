@@ -15,6 +15,7 @@ public class GameSettingsActivity extends Activity {
     public void openSettings() {}
     public void openAbout() {}
     public void openMore() {}
+    public void openSteamAccount() {}
     public void openSteamWorkshop() {}
     public void refreshCurrentScreen() {}
     public void tabletOpenModsTab() {}

@@ -238,7 +238,7 @@ public final class TabletSettingsPageLayout {
                 int[] perfIndices = {1, 2, 3, 4, 5, 6, 7, 10};
                 int[] compatIndices = {8, 9, 11, 12, 13, 14, 15};
 
-                addItemsByIndices(perfInner, children, perfIndices);
+                addItemsByIndicesWithRefresh(context, perfInner, children, perfIndices);
                 addItemsByIndices(compatInner, children, compatIndices);
                 for (int i = 16; i < children.size(); i++) {
                     ExtraSettingsUi.addSmallSpacing(compatInner, children.get(i));
@@ -375,6 +375,74 @@ public final class TabletSettingsPageLayout {
                 ExtraSettingsUi.addSmallSpacing(target, source.get(idx));
             }
         }
+    }
+
+    private static void addItemsByIndicesWithRefresh(Context context, LinearLayout target, List<View> source, int[] indices) {
+        if (target == null) {
+            return;
+        }
+        for (int idx : indices) {
+            if (idx >= 0 && idx < source.size()) {
+                ExtraSettingsUi.addSmallSpacing(target, source.get(idx));
+                if (idx == 4) {
+                    addForceHighRefreshSwitch(context, target);
+                }
+            }
+        }
+    }
+
+    /** 竖屏分支专用：仅在非宽屏模式下紧贴「刷新率」下方插入实验性强制高刷开关，避免打乱横屏子视图索引。 */
+    public static void addForceHighRefreshSwitchIfPortrait(Context context, LinearLayout target) {
+        if (context == null || target == null || ExtraSettingsUi.isWideLayout(context)) {
+            return;
+        }
+        addForceHighRefreshSwitch(context, target);
+    }
+
+    public static void addForceHighRefreshSwitch(final Context context, LinearLayout target) {
+        if (target == null) {
+            return;
+        }
+        LinearLayout row = ExtraSettingsUi.horizontal(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, ExtraSettingsUi.dp(context, 4), 0, ExtraSettingsUi.dp(context, 4));
+
+        LinearLayout info = ExtraSettingsUi.vertical(context);
+        TextView title = ExtraSettingsUi.text(
+            context,
+            TabletUiHelper.tr(context, "实验性强制高刷（1px LTPO 保活）", "實驗性強制高刷（1px LTPO 保活）", "Experimental force high refresh rate"),
+            14f,
+            ExtraSettingsUi.COLOR_ON_SURFACE,
+            android.graphics.Typeface.NORMAL
+        );
+        info.addView(title);
+        TextView desc = ExtraSettingsUi.caption(
+            context,
+            TabletUiHelper.tr(
+                context,
+                "通过底边 1px 透明保活条防止 LTPO 屏幕降频到 60Hz（默认关闭，会略微增加功耗与发热）",
+                "透過底邊 1px 透明保活條防止 LTPO 螢幕降頻到 60Hz（預設關閉，會略微增加功耗與發熱）",
+                "Keeps LTPO displays active with a 1px transparent strip (default off; slightly higher power use)"
+            )
+        );
+        desc.setMaxLines(2);
+        info.addView(desc);
+        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        com.google.android.material.materialswitch.MaterialSwitch sw = new com.google.android.material.materialswitch.MaterialSwitch(context);
+        sw.setChecked(TabletDisplayRefreshHelper.isForceHighRefreshEnabled(context));
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
+                TabletDisplayRefreshHelper.setForceHighRefreshEnabled(context, isChecked);
+                TabletHaptics.vibrateToggle(context);
+            }
+        });
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        swLp.setMarginStart(ExtraSettingsUi.dp(context, 12));
+        row.addView(sw, swLp);
+
+        ExtraSettingsUi.addSmallSpacing(target, row);
     }
 
     private static View extractTrailingInfoButton(View iconTitleRow) {

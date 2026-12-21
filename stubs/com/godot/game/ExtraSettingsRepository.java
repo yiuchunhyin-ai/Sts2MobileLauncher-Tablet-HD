@@ -85,6 +85,7 @@ public final class ExtraSettingsRepository {
     public void setModsEnabled(List<ModEntry> modEntries, boolean enabled) {}
     public ModProfile createModProfileFromCurrent(String name) { return null; }
     public void applyModProfile(String profileId) {}
+    public void deleteModProfile(String profileId) {}
     public ModProfileState loadModProfileState() { return null; }
 
     public PreparedModImport prepareDownloadedModDirectory(File dir, String title) { return null; }
