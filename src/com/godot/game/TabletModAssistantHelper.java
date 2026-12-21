@@ -163,7 +163,7 @@ public final class TabletModAssistantHelper {
         try {
             page.repository.saveSetting(new ExtraSettingsRepository.JsonMutator() {
                 @Override
-                public void apply(JSONObject root) throws Exception {
+                public void mutate(JSONObject root) throws Exception {
                     for (ExtraSettingsRepository.ModEntry depEntry : toEnable) {
                         page.repository.setModDisabled(root, depEntry.modId, false);
                     }
@@ -245,7 +245,7 @@ public final class TabletModAssistantHelper {
                     try {
                         page.repository.saveSetting(new ExtraSettingsRepository.JsonMutator() {
                             @Override
-                            public void apply(JSONObject root) throws Exception {
+                            public void mutate(JSONObject root) throws Exception {
                                 page.repository.setModDisabled(root, rootEntry.modId, true);
                                 for (ExtraSettingsRepository.ModEntry dep : autoEnabled) {
                                     page.repository.setModDisabled(root, dep.modId, true);

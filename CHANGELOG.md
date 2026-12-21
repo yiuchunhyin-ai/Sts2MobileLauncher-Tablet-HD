@@ -1,5 +1,10 @@
 # 更新日志 (Changelog)
 
+## v1.4.5 (2026-12-21) — 修复模组开关崩溃（AbstractMethodError）
+- **版本号升级**：`1.4.5`（`versionCode=1405`）。
+- **修复开启模组时闪退**：`ExtraSettingsRepository.JsonMutator` 编译桩接口方法名误写为 `apply(JSONObject)`，与基线 APK 中的真实方法 `mutate(JSONObject)` 不一致，导致 `TabletModAssistantHelper` 的匿名实现类缺少 `mutate` 方法，点击模组开关写入设置时抛出 `java.lang.AbstractMethodError` 崩溃。现已在编译桩与 `TabletModAssistantHelper`（自动启用前置依赖 / 撤销启用两处）统一改为 `mutate(JSONObject)`。
+- **构建校验**：重新编译后确认 `TabletModAssistantHelper$2` 与 `TabletModAssistantHelper$4$1` 均实现 `mutate(Lorg/json/JSONObject;)V`，与基线接口一致。
+
 ## v1.4.4 (2026-12-21) — 已订阅与重进工坊去自动刷新
 - **版本号升级**：`1.4.4`（`versionCode=1404`）。
 - **已订阅 MOD 返回工坊不再自动刷新**：修复 `onPause` 中 `invalidateSteamStatus()` 置位 `reloadSubscriptions`、回到前台时 `applySteamStatus` 直接重拉已订阅的问题；`requestFirstPage` 统一先命中本地快照，恢复后清除重载标记，已订阅列表返回时直接还原内容与滚动位置。

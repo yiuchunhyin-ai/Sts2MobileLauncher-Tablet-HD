@@ -13,7 +13,7 @@ public final class ExtraSettingsRepository {
     }
 
     public interface JsonMutator {
-        void apply(JSONObject root) throws Exception;
+        void mutate(JSONObject root) throws Exception;
     }
 
     public static final class ModDependency {
