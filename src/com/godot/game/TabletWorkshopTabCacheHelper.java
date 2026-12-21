@@ -41,6 +41,34 @@ public final class TabletWorkshopTabCacheHelper {
         boolean localListShown;
     }
 
+    /** 跨 Activity 重建（如往返「模组」页）保留的最近一次浏览状态，回工坊时直接恢复。 */
+    private static final class LastSession {
+        final String query;
+        final boolean subscriptions;
+        final String tag;
+        final String sortName;
+        final String timeName;
+        final Snapshot snapshot;
+
+        LastSession(
+            String query,
+            boolean subscriptions,
+            String tag,
+            String sortName,
+            String timeName,
+            Snapshot snapshot
+        ) {
+            this.query = query;
+            this.subscriptions = subscriptions;
+            this.tag = tag;
+            this.sortName = sortName;
+            this.timeName = timeName;
+            this.snapshot = snapshot;
+        }
+    }
+
+    private static volatile LastSession LAST_SESSION;
+
     private TabletWorkshopTabCacheHelper() {
     }
 
@@ -63,13 +91,16 @@ public final class TabletWorkshopTabCacheHelper {
         String currentQuery = activity.currentQuery == null ? "" : activity.currentQuery.trim();
         if (!localMode
             && !session.localListShown
+            && activity.lastSearchResult != null
             && normalized.equals(currentQuery)
             && activity.showingSubscriptions == subscriptions) {
             // 已停留在同一入口：切换动作本身不产生任何刷新
             ensureListScreen(activity);
+            clearReloadSubscriptions(activity);
             return true;
         }
         applySnapshot(activity, snapshot, normalized, subscriptions);
+        clearReloadSubscriptions(activity);
         return true;
     }
 
@@ -102,6 +133,7 @@ public final class TabletWorkshopTabCacheHelper {
         Session session = session(activity);
         session.entries.put(key, snapshot);
         session.localListShown = false;
+        rememberLastSession(activity, snapshot);
         trim(session);
     }
 
@@ -145,7 +177,67 @@ public final class TabletWorkshopTabCacheHelper {
         );
         Session session = session(activity);
         session.entries.put(key, snapshot);
+        rememberLastSession(activity, snapshot);
         trim(session);
+    }
+
+    /**
+     * Activity 重建（例如往返「模组」页）后恢复最近一次浏览状态：
+     * 已订阅 / 全部 MOD 与分类条件、列表内容与滚动位置一并还原，不再自动联网刷新。
+     */
+    public static boolean restoreLastSession(SteamWorkshopActivity activity) {
+        if (activity == null || activity.destroyed) {
+            return false;
+        }
+        LastSession last = LAST_SESSION;
+        if (last == null || last.snapshot == null || last.snapshot.items.isEmpty()) {
+            return false;
+        }
+        TabletWorkshopCollectionHelper.setSelectedTag(last.tag);
+        applySortAndTime(activity, last.sortName, last.timeName);
+        Session session = session(activity);
+        session.entries.put(buildKey(activity, last.query, last.subscriptions), last.snapshot);
+        applySnapshot(activity, last.snapshot, last.query == null ? "" : last.query.trim(), last.subscriptions);
+        clearReloadSubscriptions(activity);
+        return true;
+    }
+
+    private static void rememberLastSession(SteamWorkshopActivity activity, Snapshot snapshot) {
+        if (activity == null || snapshot == null) {
+            return;
+        }
+        String tag = TabletWorkshopCollectionHelper.getSelectedTag();
+        LAST_SESSION = new LastSession(
+            activity.currentQuery,
+            activity.showingSubscriptions,
+            tag != null ? tag : "",
+            activity.currentSortOption != null ? activity.currentSortOption.name() : "",
+            activity.currentTimeWindow != null ? activity.currentTimeWindow.name() : "",
+            snapshot
+        );
+    }
+
+    private static void applySortAndTime(SteamWorkshopActivity activity, String sortName, String timeName) {
+        if (sortName != null && !sortName.isEmpty()) {
+            try {
+                activity.currentSortOption = SteamWorkshopCatalog.SortOption.valueOf(sortName);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (timeName != null && !timeName.isEmpty()) {
+            try {
+                activity.currentTimeWindow = SteamWorkshopCatalog.TimeWindow.valueOf(timeName);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    /** 已恢复缓存时清掉 onPause 置位的「回到前台重拉已订阅」标记，避免下次 resume 再次请求。 */
+    private static void clearReloadSubscriptions(SteamWorkshopActivity activity) {
+        try {
+            activity.reloadSubscriptions = false;
+        } catch (Throwable ignored) {
+        }
     }
 
     /** 手动刷新前失效当前条件缓存，确保刷新一定走网络。 */

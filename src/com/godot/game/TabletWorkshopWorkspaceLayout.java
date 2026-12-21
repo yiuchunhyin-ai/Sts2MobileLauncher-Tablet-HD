@@ -928,6 +928,8 @@ public final class TabletWorkshopWorkspaceLayout {
 
     public static void onPause(SteamWorkshopActivity activity) {
         TabletDisplayRefreshHelper.onPaused(activity);
+        // 离页前保存当前浏览列表（含滚动位置），返回时直接恢复、不再自动重拉
+        TabletWorkshopTabCacheHelper.saveBrowseState(activity);
         Holder h = HOLDERS.get(activity);
         if (h != null) {
             h.unbind();

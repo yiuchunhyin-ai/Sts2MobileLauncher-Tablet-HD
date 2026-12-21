@@ -3956,6 +3956,35 @@ def patch_steam_workshop(classes11):
 .method private showSettings()V""",
             'SteamWorkshopActivity showSearchResults cache snapshot',
         )
+    # 其它直接调用 requestFirstPage 的路径（返回前台重拉已订阅 / 断点续拉等）同样先走本地快照
+    if ':cond_ws_first_page_cache_continue' not in ws_content:
+        ws_content = replace_once(
+            ws_content,
+            """.method private requestFirstPage(Ljava/lang/String;Z)V
+    .locals 7
+    .param p1, "query"    # Ljava/lang/String;
+    .param p2, "subscriptions"    # Z
+
+    .line 1053
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->catalog:Lcom/godot/game/SteamWorkshopCatalog;""",
+            """.method private requestFirstPage(Ljava/lang/String;Z)V
+    .locals 7
+    .param p1, "query"    # Ljava/lang/String;
+    .param p2, "subscriptions"    # Z
+
+    invoke-static {p0, p1, p2}, Lcom/godot/game/TabletWorkshopTabCacheHelper;->tryRestoreFromCache(Lcom/godot/game/SteamWorkshopActivity;Ljava/lang/String;Z)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_ws_first_page_cache_continue
+
+    return-void
+
+    :cond_ws_first_page_cache_continue
+    .line 1053
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->catalog:Lcom/godot/game/SteamWorkshopCatalog;""",
+            'SteamWorkshopActivity requestFirstPage tab cache restore',
+        )
 
     old_show_loading = """    .line 1531
     iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->detailContainer:Landroid/widget/LinearLayout;
@@ -7060,6 +7089,10 @@ def patch_workshop_workspace(classes11):
         (
             '.field private currentTimeWindow:Lcom/godot/game/SteamWorkshopCatalog$TimeWindow;',
             '.field public currentTimeWindow:Lcom/godot/game/SteamWorkshopCatalog$TimeWindow;',
+        ),
+        (
+            '.field private reloadSubscriptions:Z',
+            '.field public reloadSubscriptions:Z',
         ),
     ):
         if priv_field in sw:

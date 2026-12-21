@@ -871,6 +871,11 @@ public final class TabletWorkshopCollectionHelper {
             return;
         }
         if (savedInstanceState == null) {
+            // 从其他页面重新进入工坊（Activity 重建）：优先恢复上次浏览列表，不再自动联网刷新
+            if (TabletWorkshopTabCacheHelper.restoreLastSession(activity)) {
+                handleOpenDownloadsIntent(activity, activity.getIntent());
+                return;
+            }
             selectedTag = "";
             activity.tabletRequestFirstPage("", false);
             handleOpenDownloadsIntent(activity, activity.getIntent());

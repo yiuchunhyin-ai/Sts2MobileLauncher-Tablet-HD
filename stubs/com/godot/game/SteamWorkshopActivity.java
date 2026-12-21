@@ -35,6 +35,7 @@ public class SteamWorkshopActivity extends Activity {
     public android.widget.TextView workshopListTitle;
     public boolean drawerOpen;
     public boolean hasMoreResults;
+    public boolean reloadSubscriptions;
 
     public void tabletOpenWorkshopUrl(String url) {}
     public void tabletRunBg(String name, Runnable task) {}
