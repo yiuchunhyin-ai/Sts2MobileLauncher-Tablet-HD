@@ -607,6 +607,43 @@ def patch_game_page(classes11):
 
     c = wide_method_re.sub(new_wide_method, c, count=1)
 
+    # 启动游戏卡片改为纯色背景：关闭 AnimatedHeroCard 的渐变流光动画，有本体时改用纯色圆角底
+    if 'buildSolidHeroBackground' not in c:
+        c = replace_once(
+            c,
+            """    .line 407
+    iget-object v3, p0, Lcom/godot/game/GamePage;->hero:Lcom/godot/game/GamePage$AnimatedHeroCard;
+
+    invoke-virtual {v3, v2}, Lcom/godot/game/GamePage$AnimatedHeroCard;->setAnimationEnabled(Z)V
+
+    .line 408
+    iget-object v3, p0, Lcom/godot/game/GamePage;->hero:Lcom/godot/game/GamePage$AnimatedHeroCard;
+
+    if-eqz v2, :cond_2
+
+    const/4 v4, 0x0
+
+    goto :goto_2""",
+            """    .line 407
+    iget-object v3, p0, Lcom/godot/game/GamePage;->hero:Lcom/godot/game/GamePage$AnimatedHeroCard;
+
+    invoke-virtual {v3, v1}, Lcom/godot/game/GamePage$AnimatedHeroCard;->setAnimationEnabled(Z)V
+
+    .line 408
+    iget-object v3, p0, Lcom/godot/game/GamePage;->hero:Lcom/godot/game/GamePage$AnimatedHeroCard;
+
+    if-eqz v2, :cond_2
+
+    iget-object v4, p0, Lcom/godot/game/GamePage;->context:Landroid/content/Context;
+
+    invoke-static {v4}, Lcom/godot/game/TabletGamePageLayout;->buildSolidHeroBackground(Landroid/content/Context;)Landroid/graphics/drawable/GradientDrawable;
+
+    move-result-object v4
+
+    goto :goto_2""",
+            'GamePage.bindHero solid hero background',
+        )
+
     with open(p, 'w', encoding='utf-8') as f:
         f.write(c)
     print("GamePage.smali patched.")
@@ -3835,6 +3872,15 @@ def patch_steam_workshop(classes11):
     .param p1, "query"    # Ljava/lang/String;
     .param p2, "subscriptions"    # Z
 
+    invoke-static {p0, p1, p2}, Lcom/godot/game/TabletWorkshopTabCacheHelper;->tryRestoreFromCache(Lcom/godot/game/SteamWorkshopActivity;Ljava/lang/String;Z)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_ws_tab_cache_continue
+
+    return-void
+
+    :cond_ws_tab_cache_continue
     const/4 v0, 0x0
 
     iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->loadingFirstPage:Z
@@ -3859,6 +3905,57 @@ def patch_steam_workshop(classes11):
     return-void
 .end method"""
     ws_content = replace_once(ws_content, old_detail_end, new_detail_end, 'SteamWorkshopActivity detail layout and comments')
+
+    # 工坊左侧「浏览」入口 / 分类切换：命中本地快照则直接恢复，不再自动联网刷新
+    if ':cond_ws_list_cache_continue' not in ws_content:
+        ws_content = replace_once(
+            ws_content,
+            """.method private loadWorkshopList(Ljava/lang/String;Z)V
+    .locals 3
+    .param p1, "query"    # Ljava/lang/String;
+    .param p2, "subscriptions"    # Z
+
+    .line 1042
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->isUiUnavailable()Z""",
+            """.method private loadWorkshopList(Ljava/lang/String;Z)V
+    .locals 3
+    .param p1, "query"    # Ljava/lang/String;
+    .param p2, "subscriptions"    # Z
+
+    invoke-static {p0, p1, p2}, Lcom/godot/game/TabletWorkshopTabCacheHelper;->tryRestoreFromCache(Lcom/godot/game/SteamWorkshopActivity;Ljava/lang/String;Z)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_ws_list_cache_continue
+
+    return-void
+
+    :cond_ws_list_cache_continue
+    .line 1042
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->isUiUnavailable()Z""",
+            'SteamWorkshopActivity loadWorkshopList tab cache restore',
+        )
+    if 'TabletWorkshopTabCacheHelper;->onSearchResultsShown' not in ws_content:
+        ws_content = replace_once(
+            ws_content,
+            """    invoke-virtual {v0, v1}, Landroidx/recyclerview/widget/RecyclerView;->post(Ljava/lang/Runnable;)Z
+
+    .line 1090
+    return-void
+.end method
+
+.method private showSettings()V""",
+            """    invoke-virtual {v0, v1}, Landroidx/recyclerview/widget/RecyclerView;->post(Ljava/lang/Runnable;)Z
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopTabCacheHelper;->onSearchResultsShown(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    .line 1090
+    return-void
+.end method
+
+.method private showSettings()V""",
+            'SteamWorkshopActivity showSearchResults cache snapshot',
+        )
 
     old_show_loading = """    .line 1531
     iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->detailContainer:Landroid/widget/LinearLayout;
@@ -5325,6 +5422,7 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
         assert b'Lcom/godot/game/TabletWorkshopHistoryStore;' in c11
         assert b'Lcom/godot/game/TabletWorkshopFavoritesStore;' in c11
         assert b'Lcom/godot/game/TabletWorkshopWorkspaceLayout;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopTabCacheHelper;' in c11
         assert b'Lcom/godot/game/TabletWorkshopCacheHelper;' in c11
         assert b'Lcom/godot/game/TabletDisplayRefreshHelper;' in c11
         assert b'Lcom/godot/game/TabletUpdateCheckCoordinator;' in c11
@@ -6610,6 +6708,8 @@ def patch_workshop_downloads_refactor(classes11):
     return-void
 
     :cond_refresh_continue
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopTabCacheHelper;->invalidateCurrent(Lcom/godot/game/SteamWorkshopActivity;)V
+
     iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->currentQuery:Ljava/lang/String;
 
     iget-boolean v1, p0, Lcom/godot/game/SteamWorkshopActivity;->showingSubscriptions:Z
@@ -6949,12 +7049,64 @@ def patch_workshop_workspace(classes11):
             '.field private workshopListTitle:Landroid/widget/TextView;',
             '.field public workshopListTitle:Landroid/widget/TextView;',
         ),
+        (
+            '.field private currentPage:I',
+            '.field public currentPage:I',
+        ),
+        (
+            '.field private currentSortOption:Lcom/godot/game/SteamWorkshopCatalog$SortOption;',
+            '.field public currentSortOption:Lcom/godot/game/SteamWorkshopCatalog$SortOption;',
+        ),
+        (
+            '.field private currentTimeWindow:Lcom/godot/game/SteamWorkshopCatalog$TimeWindow;',
+            '.field public currentTimeWindow:Lcom/godot/game/SteamWorkshopCatalog$TimeWindow;',
+        ),
     ):
         if priv_field in sw:
             sw = sw.replace(priv_field, pub_field, 1)
 
     if '.method public tabletReplaceSearchItems(' not in sw:
-        ws_bridges = """.method public tabletReplaceSearchItems(Ljava/util/List;Z)V
+        ws_bridges = """.method public tabletGetSearchItems()Ljava/util/List;
+    .locals 1
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->searchAdapter:Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;
+
+    if-eqz v0, :cond_empty_items
+
+    invoke-static {v0}, Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;->-$$Nest$fgetitems(Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;)Ljava/util/List;
+
+    move-result-object v0
+
+    if-eqz v0, :cond_empty_items
+
+    return-object v0
+
+    :cond_empty_items
+    invoke-static {}, Ljava/util/Collections;->emptyList()Ljava/util/List;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletIsWorkshopBusy()Z
+    .locals 1
+
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->busy:Z
+
+    if-eqz v0, :cond_busy_false
+
+    const/4 v0, 0x1
+
+    return v0
+
+    :cond_busy_false
+    iget-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->loadingFirstPage:Z
+
+    return v0
+.end method
+
+.method public tabletReplaceSearchItems(Ljava/util/List;Z)V
     .locals 1
     .param p1, "items"    # Ljava/util/List;
     .param p2, "showEmpty"    # Z

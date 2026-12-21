@@ -936,6 +936,7 @@ public final class TabletWorkshopWorkspaceLayout {
 
     public static void onDestroy(SteamWorkshopActivity activity) {
         TabletDisplayRefreshHelper.onDestroyed(activity);
+        TabletWorkshopTabCacheHelper.onActivityDestroyed(activity);
         Holder h = HOLDERS.remove(activity);
         if (h != null) {
             h.unbind();
@@ -1209,14 +1210,26 @@ public final class TabletWorkshopWorkspaceLayout {
             h = new Holder(activity);
             HOLDERS.put(activity, h);
         }
+        if (h.listMode == MODE_HISTORY && TabletWorkshopTabCacheHelper.isLocalListShown(activity)) {
+            // 已停留在浏览记录：切换入口不再触发本地列表刷新
+            if (!h.wideMode && activity.drawerOpen) {
+                activity.tabletCloseDrawer();
+            }
+            if (h.currentScreen != 0) {
+                activity.tabletShowScreen(0);
+            }
+            return;
+        }
+        TabletWorkshopTabCacheHelper.saveBrowseState(activity);
+        TabletWorkshopTabCacheHelper.markLocalListShown(activity);
         h.showingHistory = true;
         h.listMode = MODE_HISTORY;
         if (!h.wideMode && activity.drawerOpen) {
             activity.tabletCloseDrawer();
         }
+        // showScreen 内的 onScreenChanged 会按当前模式加载一次浏览记录
         activity.tabletShowScreen(0);
         activity.tabletRebuildDrawerContent();
-        refreshHistoryList(activity);
     }
 
     public static void openFavoritesMode(SteamWorkshopActivity activity) {
@@ -1228,14 +1241,26 @@ public final class TabletWorkshopWorkspaceLayout {
             h = new Holder(activity);
             HOLDERS.put(activity, h);
         }
+        if (h.listMode == MODE_FAVORITES && TabletWorkshopTabCacheHelper.isLocalListShown(activity)) {
+            // 已停留在已收藏：切换入口不再触发本地列表刷新
+            if (!h.wideMode && activity.drawerOpen) {
+                activity.tabletCloseDrawer();
+            }
+            if (h.currentScreen != 0) {
+                activity.tabletShowScreen(0);
+            }
+            return;
+        }
+        TabletWorkshopTabCacheHelper.saveBrowseState(activity);
+        TabletWorkshopTabCacheHelper.markLocalListShown(activity);
         h.showingHistory = false;
         h.listMode = MODE_FAVORITES;
         if (!h.wideMode && activity.drawerOpen) {
             activity.tabletCloseDrawer();
         }
+        // showScreen 内的 onScreenChanged 会按当前模式加载一次已收藏
         activity.tabletShowScreen(0);
         activity.tabletRebuildDrawerContent();
-        refreshFavoritesList(activity);
     }
 
     public static void refreshFavoritesList(final SteamWorkshopActivity activity) {
@@ -1273,6 +1298,10 @@ public final class TabletWorkshopWorkspaceLayout {
     }
 
     public static void exitHistoryAndReload(SteamWorkshopActivity activity) {
+        // 返回「全部 MOD」：优先恢复上次加载的列表，不再自动联网刷新
+        if (TabletWorkshopTabCacheHelper.tryRestoreCurrent(activity)) {
+            return;
+        }
         exitHistoryMode(activity);
         activity.tabletRebuildDrawerContent();
         String q = activity.currentQuery != null ? activity.currentQuery : "";

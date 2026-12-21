@@ -17,6 +17,9 @@ public class SteamWorkshopActivity extends Activity {
     public FrameLayout screenHost;
     public String currentQuery;
     public boolean showingSubscriptions;
+    public int currentPage;
+    public SteamWorkshopCatalog.SortOption currentSortOption;
+    public SteamWorkshopCatalog.TimeWindow currentTimeWindow;
     public SteamWorkshopCatalog.Item pendingDetail;
     public SteamWorkshopCatalog.Detail lastDetailResult;
     public volatile int detailGeneration;
@@ -50,6 +53,8 @@ public class SteamWorkshopActivity extends Activity {
     public void tabletRefreshLocalControls() {}
     public void tabletRefreshWorkshopList() {}
     public boolean tabletIsWorkshopListLoading() { return false; }
+    public boolean tabletIsWorkshopBusy() { return false; }
+    public List<SteamWorkshopCatalog.Item> tabletGetSearchItems() { return Collections.emptyList(); }
 
     public List<SteamWorkshopLibrary.Entry> tabletGetLibraryEntries() { return Collections.emptyList(); }
     public SteamWorkshopLibrary.Entry tabletFindLibraryEntry(String publishedFileId) { return null; }

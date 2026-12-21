@@ -25,6 +25,15 @@ public final class TabletGamePageLayout {
     private TabletGamePageLayout() {
     }
 
+    /** 启动游戏卡片：纯色背景（移除渐变流光动画），与卡片内文字/按钮配色保持一致。 */
+    public static GradientDrawable buildSolidHeroBackground(Context context) {
+        GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.RECTANGLE);
+        background.setColor(ExtraSettingsUi.COLOR_PRIMARY_CONTAINER);
+        background.setCornerRadius(ExtraSettingsUi.dp(context, 24));
+        return background;
+    }
+
     public static void populateWide(
         Context context,
         LinearLayout content,

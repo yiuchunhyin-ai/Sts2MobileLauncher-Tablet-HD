@@ -53,9 +53,27 @@ public final class SteamWorkshopCatalog {
     }
 
     public static final class SearchResult {
+        public SearchResult(int total, int page, List<Item> items) {}
+
         public int getPage() { return 1; }
         public int getTotal() { return 0; }
         public List<Item> getItems() { return Collections.emptyList(); }
+    }
+
+    public enum SortOption {
+        MOST_POPULAR,
+        MOST_RECENT,
+        LAST_UPDATED,
+        MOST_SUBSCRIBED
+    }
+
+    public enum TimeWindow {
+        ONE_WEEK,
+        THIRTY_DAYS,
+        THREE_MONTHS,
+        SIX_MONTHS,
+        ONE_YEAR,
+        ALL_TIME
     }
 
     public SteamWorkshopCatalog(Context context) {}
