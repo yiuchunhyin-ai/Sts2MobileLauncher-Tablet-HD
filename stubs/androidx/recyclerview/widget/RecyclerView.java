@@ -21,6 +21,9 @@ public class RecyclerView extends ViewGroup {
     public ViewHolder getChildViewHolder(View child) { return null; }
     public void scrollToPosition(int position) {}
 
+    public static class LayoutParams extends ViewGroup.MarginLayoutParams {
+        public LayoutParams(int width, int height) { super(width, height); }
+    }
     public static abstract class LayoutManager {}
     public static class State {}
     public static abstract class ItemAnimator {}

@@ -73,10 +73,15 @@ public final class R {
         public static int ic_ms_play_arrow_24;
         public static int ic_ms_refresh_24;
         public static int ic_ms_restart_alt_24;
+        public static int ic_ms_cloud_sync_24;
+        public static int ic_ms_grid_view_24;
+        public static int ic_ms_view_list_24;
         public static int ic_ms_speed_24;
         public static int ic_ms_block_24;
         public static int ic_expand_less_24;
         public static int ic_expand_more_24;
         public static int ic_folder_24;
+        public static int ic_upload_file_24;
+        public static int ic_edit_24;
     }
 }

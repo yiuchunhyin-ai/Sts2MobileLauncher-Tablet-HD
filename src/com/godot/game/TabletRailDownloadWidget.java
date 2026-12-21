@@ -115,18 +115,47 @@ public final class TabletRailDownloadWidget {
         return t;
     });
     private static volatile boolean openModsOnNextResume = false;
+    private static volatile int pendingNavOrderOnResume = 0;
+    private static volatile boolean pendingLaunchOnResume = false;
     private static volatile RailStatusSnapshot lastStatusSnapshot = new RailStatusSnapshot(true, true, 0, false, false);
 
     private TabletRailDownloadWidget() {
+    }
+
+    public static RailStatusSnapshot getLatestStatusSnapshot() {
+        return lastStatusSnapshot;
     }
 
     public static void requestOpenModsOnResume() {
         openModsOnNextResume = true;
     }
 
+    public static void requestOpenTabOnResume(int menuOrder) {
+        pendingNavOrderOnResume = menuOrder;
+    }
+
+    public static void requestLaunchOnResume() {
+        pendingLaunchOnResume = true;
+    }
+
     public static void onResume(GameSettingsActivity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
+        }
+        if (pendingLaunchOnResume) {
+            pendingLaunchOnResume = false;
+            pendingNavOrderOnResume = 0;
+            openModsOnNextResume = false;
+            activity.launchGame();
+            return;
+        }
+        if (pendingNavOrderOnResume > 0) {
+            int order = pendingNavOrderOnResume;
+            pendingNavOrderOnResume = 0;
+            int targetId = navIdForOrder(order);
+            if (targetId != 0) {
+                activity.tabletSelectNavTab(targetId);
+            }
         }
         if (openModsOnNextResume) {
             openModsOnNextResume = false;
@@ -143,6 +172,21 @@ public final class TabletRailDownloadWidget {
         try {
             TabletWorkshopAutoUpdateHelper.maybeAutoCheck(activity);
         } catch (Throwable ignored) {
+        }
+        try {
+            TabletWhatsNewDialog.maybeShow(activity);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static int navIdForOrder(int order) {
+        switch (order) {
+            case 1: return R.id.nav_game;
+            case 2: return R.id.nav_mods;
+            case 4: return R.id.nav_versions;
+            case 5: return R.id.nav_settings;
+            case 6: return R.id.nav_about;
+            default: return 0;
         }
     }
 

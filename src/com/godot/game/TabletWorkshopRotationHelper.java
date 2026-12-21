@@ -79,7 +79,11 @@ public final class TabletWorkshopRotationHelper {
 
     private static void restoreList(final SteamWorkshopActivity activity, final int firstVisible) {
         activity.tabletShowScreen(0);
-        if (activity.lastSearchResult != null) {
+        if (TabletWorkshopWorkspaceLayout.isFavoritesMode(activity)) {
+            TabletWorkshopWorkspaceLayout.refreshFavoritesList(activity);
+        } else if (TabletWorkshopWorkspaceLayout.isHistoryMode(activity)) {
+            TabletWorkshopWorkspaceLayout.refreshHistoryList(activity);
+        } else if (activity.lastSearchResult != null) {
             activity.tabletShowSearchResults(activity.lastSearchResult);
         }
         activity.tabletUpdateTopSpinner();

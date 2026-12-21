@@ -19,4 +19,5 @@ public class GameSettingsActivity extends Activity {
     public void refreshCurrentScreen() {}
     public void tabletOpenModsTab() {}
     public void tabletOpenWorkshopDownloads() {}
+    public void tabletSelectNavTab(int itemId) {}
 }

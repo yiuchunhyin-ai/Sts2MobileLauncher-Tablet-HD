@@ -12,14 +12,30 @@ public final class ExtraSettingsRepository {
         T run() throws Exception;
     }
 
+    public interface JsonMutator {
+        void apply(JSONObject root) throws Exception;
+    }
+
+    public static final class ModDependency {
+        public String id;
+        public String minVersion;
+    }
+
     public static final class ModEntry {
         public String modId;
+        public String pckName;
         public String displayName;
         public String category;
         public String version;
+        public String minGameVersion;
         public String authors;
         public String description;
-        public List<String> dependencies;
+        public List<ModDependency> dependencies;
+        public List<String> dependencyLabels;
+        public boolean declaredHasPck;
+        public boolean declaredHasDll;
+        public boolean hasPck;
+        public boolean hasDll;
         public File manifestFile;
         public String relativePath;
     }
@@ -64,6 +80,8 @@ public final class ExtraSettingsRepository {
     public boolean isModLoadingEnabled(JSONObject settings) { return false; }
     public boolean isModDisabled(JSONObject settings, ModEntry entry) { return false; }
     public boolean isModDisabled(JSONObject settings, String modId) { return false; }
+    public void saveSetting(JsonMutator mutator) throws Exception {}
+    public void setModDisabled(JSONObject settings, String modId, boolean disabled) {}
     public void setModsEnabled(List<ModEntry> modEntries, boolean enabled) {}
     public ModProfile createModProfileFromCurrent(String name) { return null; }
     public void applyModProfile(String profileId) {}

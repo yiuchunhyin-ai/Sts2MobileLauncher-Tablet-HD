@@ -55,24 +55,50 @@ public final class TabletWorkshopCollectionHelper {
         final String zhCn;
         final String zhTw;
         final String en;
+        final String group;
 
-        TagOption(String tagValue, String zhCn, String zhTw, String en) {
+        TagOption(String tagValue, String zhCn, String zhTw, String en, String group) {
             this.tagValue = tagValue;
             this.zhCn = zhCn;
             this.zhTw = zhTw;
             this.en = en;
+            this.group = group;
         }
     }
 
+    // 常用组（6 个已内置验证标签 + 全部）；扩展组为 STS2 候选标签，拼写差异只需改此表。
     private static final TagOption[] TAG_OPTIONS = new TagOption[] {
-        new TagOption("", "全部标签", "全部標籤", "All Tags"),
-        new TagOption("Characters", "角色", "角色", "Characters"),
-        new TagOption("Cards", "卡牌", "卡牌", "Cards"),
-        new TagOption("Relics", "遗物", "遺物", "Relics"),
-        new TagOption("UI", "界面", "介面", "UI"),
-        new TagOption("Quality of Life", "便捷", "便捷", "QoL"),
-        new TagOption("Skins", "皮肤", "皮膚", "Skins")
+        new TagOption("", "全部标签", "全部標籤", "All Tags", "common"),
+        new TagOption("Characters", "角色", "角色", "Characters", "common"),
+        new TagOption("Cards", "卡牌", "卡牌", "Cards", "common"),
+        new TagOption("Relics", "遗物", "遺物", "Relics", "common"),
+        new TagOption("UI", "界面", "介面", "UI", "common"),
+        new TagOption("Quality of Life", "便捷", "便捷", "QoL", "common"),
+        new TagOption("Skins", "皮肤", "皮膚", "Skins", "common"),
+        // 内容扩展
+        new TagOption("Potions", "药水", "藥水", "Potions", "content"),
+        new TagOption("Events", "事件", "事件", "Events", "content"),
+        new TagOption("Monsters", "怪物", "怪物", "Monsters", "content"),
+        new TagOption("Bosses", "首领", "首領", "Bosses", "content"),
+        new TagOption("Elites", "精英", "精英", "Elites", "content"),
+        new TagOption("Acts", "章节", "章節", "Acts", "content"),
+        new TagOption("Encounters", "遭遇", "遭遇", "Encounters", "content"),
+        // 玩法调整
+        new TagOption("Gameplay", "玩法", "玩法", "Gameplay", "gameplay"),
+        new TagOption("Balance", "平衡", "平衡", "Balance", "gameplay"),
+        new TagOption("Modifiers", "词条", "詞條", "Modifiers", "gameplay"),
+        new TagOption("Multiplayer", "联机", "連線", "Multiplayer", "gameplay"),
+        // 工具与视听
+        new TagOption("Localization", "汉化", "漢化", "Localization", "system"),
+        new TagOption("Audio", "音效", "音效", "Audio", "system"),
+        new TagOption("Visual", "美术", "美術", "Visual", "system"),
+        new TagOption("Tools", "工具", "工具", "Tools", "system"),
+        new TagOption("Libraries", "前置库", "前置庫", "Libraries", "system")
     };
+
+    private static final java.util.Set<String> EXPANDED_GROUPS = new java.util.HashSet<>(
+        java.util.Arrays.asList("common")
+    );
 
     private static final String PREFS_NAME = "tablet_workshop_prefs";
     private static final String KEY_SEARCH_HISTORY = "search_history";
@@ -132,6 +158,11 @@ public final class TabletWorkshopCollectionHelper {
         if (activity == null || listScreen == null) {
             return;
         }
+        // 宽屏工作台模式：标签已迁入左侧常驻筛选栏，隐藏顶部横向 tag bar 释放纵向空间
+        if (TabletWorkshopWorkspaceLayout.isWideWorkspace(activity)) {
+            activeTagBar = null;
+            return;
+        }
         HorizontalScrollView hsv = new HorizontalScrollView(activity);
         hsv.setHorizontalScrollBarEnabled(false);
         hsv.setClipToPadding(false);
@@ -170,6 +201,7 @@ public final class TabletWorkshopCollectionHelper {
                         return;
                     }
                     selectedTag = opt.tagValue;
+                    TabletWorkshopWorkspaceLayout.exitHistoryMode(activity);
                     rebuildTagChips(activity, chipRow);
                     String q = activity.currentQuery != null ? activity.currentQuery : "";
                     activity.tabletRequestFirstPage(q, false);
@@ -198,6 +230,164 @@ public final class TabletWorkshopCollectionHelper {
         LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cLp.setMarginStart(ExtraSettingsUi.dp(activity, 10));
         chipRow.addView(collectionBtn, cLp);
+    }
+
+    /** 在工坊左侧筛选栏渲染分组「分类」区块（常用默认展开，扩展组可折叠并自动展开选中项所在组）。 */
+    public static void populateSidebarCategories(final SteamWorkshopActivity activity, final LinearLayout container) {
+        if (activity == null || container == null) {
+            return;
+        }
+        container.removeAllViews();
+        String current = selectedTag != null ? selectedTag : "";
+        // 自动展开当前选中标签所属分组
+        for (TagOption opt : TAG_OPTIONS) {
+            if (!opt.tagValue.isEmpty() && opt.tagValue.equals(current)) {
+                EXPANDED_GROUPS.add(opt.group);
+                break;
+            }
+        }
+
+        // Section title
+        TextView section = ExtraSettingsUi.text(
+            activity,
+            TabletUiHelper.tr(activity, "分类", "分類", "Categories"),
+            12f,
+            ExtraSettingsUi.COLOR_MUTED,
+            Typeface.BOLD
+        );
+        section.setPadding(
+            ExtraSettingsUi.dp(activity, 12),
+            ExtraSettingsUi.dp(activity, 14),
+            ExtraSettingsUi.dp(activity, 12),
+            ExtraSettingsUi.dp(activity, 4)
+        );
+        container.addView(section);
+
+        String[] groups = new String[] { "common", "content", "gameplay", "system" };
+        String[] groupZhCn = new String[] { "常用", "内容扩展", "玩法调整", "工具与视听" };
+        String[] groupZhTw = new String[] { "常用", "內容擴展", "玩法調整", "工具與視聽" };
+        String[] groupEn = new String[] { "Common", "Content", "Gameplay", "Tools & Media" };
+
+        for (int g = 0; g < groups.length; g++) {
+            final String groupKey = groups[g];
+            boolean expanded = EXPANDED_GROUPS.contains(groupKey);
+            if (!"common".equals(groupKey)) {
+                LinearLayout header = ExtraSettingsUi.horizontal(activity);
+                header.setGravity(Gravity.CENTER_VERTICAL);
+                header.setClickable(true);
+                header.setFocusable(true);
+                ExtraSettingsUi.applyRipple(header);
+                header.setPadding(
+                    ExtraSettingsUi.dp(activity, 12),
+                    ExtraSettingsUi.dp(activity, 6),
+                    ExtraSettingsUi.dp(activity, 10),
+                    ExtraSettingsUi.dp(activity, 4)
+                );
+                TextView gLabel = ExtraSettingsUi.text(
+                    activity,
+                    TabletUiHelper.tr(activity, groupZhCn[g], groupZhTw[g], groupEn[g]),
+                    11.5f,
+                    ExtraSettingsUi.COLOR_MUTED,
+                    Typeface.BOLD
+                );
+                header.addView(gLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView chev = ExtraSettingsUi.text(activity, expanded ? "▾" : "▸", 12f, ExtraSettingsUi.COLOR_MUTED, Typeface.BOLD);
+                header.addView(chev);
+                header.setOnClickListener(new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        if (EXPANDED_GROUPS.contains(groupKey)) {
+                            EXPANDED_GROUPS.remove(groupKey);
+                        } else {
+                            EXPANDED_GROUPS.add(groupKey);
+                        }
+                        populateSidebarCategories(activity, container);
+                    }
+                });
+                container.addView(header);
+            }
+            if (!expanded) {
+                continue;
+            }
+            for (final TagOption opt : TAG_OPTIONS) {
+                if (!groupKey.equals(opt.group)) {
+                    continue;
+                }
+                boolean selected = current.equals(opt.tagValue)
+                    && !TabletWorkshopWorkspaceLayout.isLocalListMode(activity);
+                View row = TabletWorkshopWorkspaceLayout.buildSidebarRow(
+                    activity,
+                    TabletUiHelper.tr(activity, opt.zhCn, opt.zhTw, opt.en),
+                    0,
+                    selected,
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            TabletHaptics.performClick(v);
+                            boolean wasHistory = TabletWorkshopWorkspaceLayout.isLocalListMode(activity);
+                            if (!wasHistory && selectedTag.equals(opt.tagValue)) {
+                                return;
+                            }
+                            selectedTag = opt.tagValue;
+                            TabletWorkshopWorkspaceLayout.exitHistoryMode(activity);
+                            if (!TabletWorkshopWorkspaceLayout.isWideWorkspace(activity) && activity.drawerOpen) {
+                                activity.tabletCloseDrawer();
+                            }
+                            activity.tabletRebuildDrawerContent();
+                            String q = activity.currentQuery != null ? activity.currentQuery : "";
+                            activity.tabletRequestFirstPage(q, false);
+                        }
+                    }
+                );
+                container.addView(row);
+            }
+        }
+    }
+
+    /** 在工坊左侧筛选栏底部添加「+ 合集导入」入口。 */
+    public static void addSidebarCollectionButton(final SteamWorkshopActivity activity, LinearLayout container) {
+        if (activity == null || container == null) {
+            return;
+        }
+        TextView btn = ExtraSettingsUi.text(
+            activity,
+            "+ " + TabletUiHelper.tr(activity, "合集导入", "合集匯入", "Import Collection"),
+            13f,
+            ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER,
+            Typeface.BOLD
+        );
+        btn.setGravity(Gravity.CENTER);
+        btn.setSingleLine(true);
+        btn.setPadding(
+            ExtraSettingsUi.dp(activity, 12),
+            ExtraSettingsUi.dp(activity, 9),
+            ExtraSettingsUi.dp(activity, 12),
+            ExtraSettingsUi.dp(activity, 9)
+        );
+        btn.setBackground(TabletUiHelper.makeRoundedBg(
+            ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
+            ExtraSettingsUi.COLOR_PRIMARY,
+            ExtraSettingsUi.dp(activity, 1),
+            ExtraSettingsUi.dp(activity, 10)
+        ));
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TabletHaptics.performClick(v);
+                if (!TabletWorkshopWorkspaceLayout.isWideWorkspace(activity) && activity.drawerOpen) {
+                    activity.tabletCloseDrawer();
+                }
+                showCollectionImportDialog(activity, "");
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        lp.topMargin = ExtraSettingsUi.dp(activity, 12);
+        lp.leftMargin = ExtraSettingsUi.dp(activity, 6);
+        lp.rightMargin = ExtraSettingsUi.dp(activity, 6);
+        container.addView(btn, lp);
     }
 
     private static TextView buildChipView(Context ctx, String label, boolean selected, boolean accentOutline) {

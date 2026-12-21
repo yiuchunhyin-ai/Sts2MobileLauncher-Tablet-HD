@@ -1,15 +1,10 @@
 package com.google.android.material.navigationrail;
 
 import android.content.Context;
-import android.view.Menu;
-import android.widget.FrameLayout;
-import com.google.android.material.badge.BadgeDrawable;
+import com.google.android.material.navigation.NavigationBarView;
 
-public class NavigationRailView extends FrameLayout {
-    public NavigationRailView(Context context) { super(context); }
-    public Menu getMenu() { return null; }
-    public void setItemMinimumHeight(int minHeight) {}
-    public void inflateMenu(int menuRes) {}
-    public BadgeDrawable getOrCreateBadge(int menuItemId) { return null; }
-    public void removeBadge(int menuItemId) {}
+public class NavigationRailView extends NavigationBarView {
+    public NavigationRailView(Context context) {
+        super(context);
+    }
 }

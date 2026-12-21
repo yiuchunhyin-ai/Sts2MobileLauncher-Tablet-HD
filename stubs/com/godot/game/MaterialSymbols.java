@@ -7,6 +7,7 @@ import com.google.android.material.button.MaterialButton;
 
 public final class MaterialSymbols {
     public static Drawable drawable(Context context, String glyph, int tint, int sizeDp) { return null; }
+    public static Drawable drawable(Context context, String glyph, ColorStateList tint, int sizeDp) { return null; }
     public static Drawable drawable(Context context, int iconRes, int tint, int sizeDp) { return null; }
     public static Drawable drawable(Context context, int iconRes, ColorStateList tint, int sizeDp) { return null; }
     public static void applyButtonIcon(MaterialButton button, String glyph, ColorStateList tint, int sizeDp) {}

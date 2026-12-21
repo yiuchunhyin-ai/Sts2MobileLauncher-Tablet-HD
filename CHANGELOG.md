@@ -1,5 +1,22 @@
 # 更新日志 (Changelog)
 
+## v1.4.0 (2026-12-21) — 模组页重构、工坊工作台升级、收藏与浏览记录、启动过渡动画
+- **版本号升级**：`1.4.0`（`versionCode=1400`）。
+- **模组管理页重构**：
+  - 沿用全 App 统一冷灰蓝 + 薄荷绿配色，宽屏改为常驻左侧筛选栏 + 右侧两列卡片网格，移除「资料库」字样；
+  - 修复模组封面加载（`TabletModCoverLoader`：索引回调、URL 广播、OkHttp 复用与本地封面回退），并按标签自动填充左侧管理分类与卡片胶囊；
+  - 新增收藏状态筛选、`★` 收藏前缀、「新」导入角标、按名称/更新时间/大小排序（重复点击切换升降序，收藏置顶）、详情弹窗体积统计/可复制元数据/工坊直达、启用模组前置依赖检查与撤销提示；
+  - 右上角新增「检查更新」按钮并联动副标题显示可更新数量。
+- **创意工坊无缝直达 & 工作台重构**：
+  - `SteamWorkshopActivity` 挂载与主界面同步的左侧 `NavigationRailView`（`96dp`），互切使用 `FLAG_ACTIVITY_REORDER_TO_FRONT | FLAG_ACTIVITY_NO_ANIMATION` + `overridePendingTransition(0, 0)`；
+  - 宽屏（`>= 900dp`）常驻左侧筛选栏（含分组分类与「+ 合集导入」），子页面自动隐藏筛选栏保留轨道；修复点击「已下载」等原抽屉项时触发 `toggleDrawer(false)` 导致侧栏左移错位的问题；
+  - 新增离线**浏览记录**（`filesDir/workshop/browse-history.json`，上限 200 条，去重置顶，二次确认清空）；
+  - 新增离线**收藏**（`filesDir/workshop/favorites.json`，上限 500 条），详情页右上角增加 `☆`/`★` 收藏按钮，左侧栏新增「已收藏 (N)」视图，普通浏览/历史/收藏卡片标题统一显示金色 `★ ` 前缀；
+  - 新增顶栏**单列列表 / 双列网格**自由切换按钮并持久化记忆；
+  - 统一更新检查管线至 `TabletWorkshopAutoUpdateHelper`（请求前预过滤本地已安装项，移除旧版 24h/`busy=true` 冲突管线）。
+- **游戏启动过渡动画与体验增强**：新增 `TabletBootOverlayController`（实时计时、日志尾读取、`PixelCopy` 首帧非黑自动淡出与手动隐藏兜底）、`TabletHaptics` 轻触觉反馈、`TabletWhatsNewDialog` 版本更新说明弹窗；游戏页标题统一更名为「杀戮尖塔2 HD」。
+- **文档与截图更新**：清理全部历史优化截图与旧版优化描述，仅保留 `v1.4.0` 最新实机截图。
+
 ## v1.3.20 (2026-12-19) — 修复列表覆盖、任务置顶与可更新折叠、去掉 ⋯ 菜单
 - **版本号升级**：`1.3.20`（`versionCode=1033`）。
 - **修复列表覆盖头部**：RecyclerView 改 `clipToPadding=true`、设置不透明 `COLOR_SURFACE` 背景；摘要块与批量栏显隐变化时对 headerWrap 调 `requestLayout()`，卡片不再压住分段 Tab / 批量动作栏 / 可更新标题。

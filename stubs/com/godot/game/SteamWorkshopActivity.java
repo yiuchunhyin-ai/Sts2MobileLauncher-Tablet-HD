@@ -26,6 +26,12 @@ public class SteamWorkshopActivity extends Activity {
     public com.google.android.material.textfield.TextInputEditText searchInput;
     public SteamWorkshopCatalog.SearchResult lastSearchResult;
     public android.widget.LinearLayout detailActions;
+    public android.widget.LinearLayout drawer;
+    public android.widget.LinearLayout drawerContent;
+    public android.widget.FrameLayout drawerScrim;
+    public android.widget.TextView workshopListTitle;
+    public boolean drawerOpen;
+    public boolean hasMoreResults;
 
     public void tabletOpenWorkshopUrl(String url) {}
     public void tabletRunBg(String name, Runnable task) {}
@@ -63,4 +69,9 @@ public class SteamWorkshopActivity extends Activity {
     public void tabletOpenModsPage() {}
     public String tabletResolvePreferredBranch() { return ""; }
     public android.view.View tabletBuildAppBar(boolean backMode, int titleRes, Runnable navigation, boolean showSearch) { return null; }
+    public void tabletReplaceSearchItems(List<SteamWorkshopCatalog.Item> items, boolean showEmpty) {}
+    public void tabletUpdateLoadMoreView() {}
+    public void tabletRebuildDrawerContent() {}
+    public void tabletCloseDrawer() {}
+    public void tabletSetSearchGridColumns(int columns) {}
 }

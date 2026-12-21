@@ -4,29 +4,43 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Base64;
+import android.view.Gravity;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import com.google.android.material.button.MaterialButton;
 import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import org.json.JSONArray;
@@ -43,6 +57,216 @@ public final class TabletModAssistantHelper {
     private static final String KEY_ORIG_IDS = "orig_ids";
     private static final String KEY_SUSPECT_IDS = "suspect_ids";
     private static final String KEY_STEP = "step";
+    private static volatile String pendingOpenWorkshopItemId = "";
+    private static final java.util.concurrent.ExecutorService SIZE_EXECUTOR = Executors.newSingleThreadExecutor();
+
+    public static void requestOpenWorkshopItem(Context ctx, String publishedFileId) {
+        if (ctx == null || TextUtils.isEmpty(publishedFileId)) {
+            return;
+        }
+        pendingOpenWorkshopItemId = publishedFileId.trim();
+        try {
+            Intent intent = new Intent(ctx, SteamWorkshopActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+        } catch (Throwable ignored) {
+            pendingOpenWorkshopItemId = "";
+        }
+    }
+
+    public static void consumePendingWorkshopItem(final SteamWorkshopActivity activity) {
+        if (activity == null || TextUtils.isEmpty(pendingOpenWorkshopItemId)) {
+            return;
+        }
+        final String id = pendingOpenWorkshopItemId;
+        pendingOpenWorkshopItemId = "";
+        activity.getWindow().getDecorView().postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    try {
+                        activity.tabletOpenItemById(id);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }, 120L);
+    }
+
+    /** 开启单个模组时自动检测并启用已安装但未启用的前置依赖，弹出可撤销确认弹窗。 */
+    public static void onModEnabledCheckDeps(final ModsPage page, final ExtraSettingsRepository.ModEntry rootEntry) {
+        if (page == null || page.context == null || page.repository == null || rootEntry == null || page.cachedSettings == null) {
+            return;
+        }
+        List<ExtraSettingsRepository.ModEntry> allMods = page.tabletGetLoadedMods();
+        if (allMods == null || allMods.isEmpty()) {
+            return;
+        }
+        Map<String, ExtraSettingsRepository.ModEntry> byId = new HashMap<>();
+        Map<String, ExtraSettingsRepository.ModEntry> byPck = new HashMap<>();
+        for (ExtraSettingsRepository.ModEntry e : allMods) {
+            if (e == null) continue;
+            if (!TextUtils.isEmpty(e.modId)) {
+                byId.put(e.modId.trim().toLowerCase(Locale.ROOT), e);
+            }
+            if (!TextUtils.isEmpty(e.pckName)) {
+                byPck.put(e.pckName.trim().toLowerCase(Locale.ROOT), e);
+            }
+        }
+
+        final List<ExtraSettingsRepository.ModEntry> toEnable = new ArrayList<>();
+        Set<String> visited = new LinkedHashSet<>();
+        Queue<ExtraSettingsRepository.ModEntry> queue = new ArrayDeque<>();
+        queue.add(rootEntry);
+        if (!TextUtils.isEmpty(rootEntry.modId)) {
+            visited.add(rootEntry.modId.trim().toLowerCase(Locale.ROOT));
+        }
+
+        int depthGuard = 0;
+        while (!queue.isEmpty() && depthGuard < 200) {
+            depthGuard++;
+            ExtraSettingsRepository.ModEntry cur = queue.poll();
+            if (cur == null || cur.dependencies == null) {
+                continue;
+            }
+            for (ExtraSettingsRepository.ModDependency dep : cur.dependencies) {
+                if (dep == null || TextUtils.isEmpty(dep.id)) {
+                    continue;
+                }
+                String key = dep.id.trim().toLowerCase(Locale.ROOT);
+                ExtraSettingsRepository.ModEntry found = byId.get(key);
+                if (found == null) {
+                    found = byPck.get(key);
+                }
+                if (found == null || TextUtils.isEmpty(found.modId)) {
+                    continue;
+                }
+                String foundKey = found.modId.trim().toLowerCase(Locale.ROOT);
+                if (!visited.add(foundKey)) {
+                    continue;
+                }
+                queue.add(found);
+                boolean disabled = false;
+                try {
+                    disabled = page.repository.isModDisabled(page.cachedSettings, found);
+                } catch (Throwable ignored) {
+                }
+                if (disabled) {
+                    toEnable.add(found);
+                }
+            }
+        }
+
+        if (toEnable.isEmpty()) {
+            return;
+        }
+        try {
+            page.repository.saveSetting(new ExtraSettingsRepository.JsonMutator() {
+                @Override
+                public void apply(JSONObject root) throws Exception {
+                    for (ExtraSettingsRepository.ModEntry depEntry : toEnable) {
+                        page.repository.setModDisabled(root, depEntry.modId, false);
+                    }
+                }
+            });
+            page.cachedSettings = page.repository.loadSettingsJson();
+            page.tabletRecomputeIssuesAndBadge();
+            if (page.adapter != null) {
+                page.adapter.notifyDataSetChanged();
+            }
+            TabletModsPageLayout.refreshWideSidebarCounts(page);
+            showAutoEnabledDepsDialog(page, rootEntry, toEnable);
+        } catch (Exception e) {
+            if (page.actions != null) {
+                page.actions.showError(e);
+            }
+        }
+    }
+
+    private static void showAutoEnabledDepsDialog(
+        final ModsPage page,
+        final ExtraSettingsRepository.ModEntry rootEntry,
+        final List<ExtraSettingsRepository.ModEntry> autoEnabled
+    ) {
+        final Context ctx = page.context;
+        if (ctx == null) {
+            return;
+        }
+        String rootName = page.tabletDisplayNameFor(rootEntry);
+        if (TextUtils.isEmpty(rootName)) {
+            rootName = rootEntry.modId;
+        }
+        final StringBuilder names = new StringBuilder();
+        for (ExtraSettingsRepository.ModEntry dep : autoEnabled) {
+            String dn = page.tabletDisplayNameFor(dep);
+            if (TextUtils.isEmpty(dn)) dn = dep.modId;
+            if (names.length() > 0) names.append("\n");
+            names.append("• ").append(dn);
+        }
+        String msg = TabletUiHelper.tr(
+            ctx,
+            "开启「" + rootName + "」时，已自动启用以下已安装的前置依赖：\n\n" + names,
+            "開啟「" + rootName + "」時，已自動啟用以下已安裝的前置依賴：\n\n" + names,
+            "Auto-enabled installed dependencies for \"" + rootName + "\":\n\n" + names
+        );
+        new MaterialAlertDialogBuilder(ctx)
+            .setTitle(TabletUiHelper.tr(ctx, "已自动启用前置依赖", "已自動啟用前置依賴", "Dependencies Auto-Enabled"))
+            .setMessage(msg)
+            .setPositiveButton(TabletUiHelper.tr(ctx, "知道了", "知道了", "Got it"), null)
+            .setNegativeButton(TabletUiHelper.tr(ctx, "撤销", "復原", "Undo"), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    confirmUndoAutoEnabledDeps(page, rootEntry, autoEnabled);
+                }
+            })
+            .show();
+    }
+
+    private static void confirmUndoAutoEnabledDeps(
+        final ModsPage page,
+        final ExtraSettingsRepository.ModEntry rootEntry,
+        final List<ExtraSettingsRepository.ModEntry> autoEnabled
+    ) {
+        final Context ctx = page.context;
+        String rootName = page.tabletDisplayNameFor(rootEntry);
+        if (TextUtils.isEmpty(rootName)) rootName = rootEntry.modId;
+        new MaterialAlertDialogBuilder(ctx)
+            .setTitle(TabletUiHelper.tr(ctx, "撤销启用前置依赖", "復原啟用前置依賴", "Undo Dependencies"))
+            .setMessage(TabletUiHelper.tr(
+                ctx,
+                "确定要同时禁用这些前置依赖以及「" + rootName + "」吗？",
+                "確定要同時停用這些前置依賴以及「" + rootName + "」嗎？",
+                "Disable these dependencies and \"" + rootName + "\" as well?"
+            ))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(TabletUiHelper.tr(ctx, "确定撤销", "確定復原", "Undo"), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    try {
+                        page.repository.saveSetting(new ExtraSettingsRepository.JsonMutator() {
+                            @Override
+                            public void apply(JSONObject root) throws Exception {
+                                page.repository.setModDisabled(root, rootEntry.modId, true);
+                                for (ExtraSettingsRepository.ModEntry dep : autoEnabled) {
+                                    page.repository.setModDisabled(root, dep.modId, true);
+                                }
+                            }
+                        });
+                        page.cachedSettings = page.repository.loadSettingsJson();
+                        page.tabletRecomputeIssuesAndBadge();
+                        if (page.adapter != null) {
+                            page.adapter.notifyDataSetChanged();
+                        }
+                        TabletModsPageLayout.refreshWideSidebarCounts(page);
+                    } catch (Exception e) {
+                        if (page.actions != null) {
+                            page.actions.showError(e);
+                        }
+                    }
+                }
+            })
+            .show();
+    }
 
     public static final class ModRef {
         public final String modId;
@@ -168,6 +392,462 @@ public final class TabletModAssistantHelper {
             .setView(body)
             .setPositiveButton(android.R.string.ok, null)
             .show();
+    }
+
+    /** 宽屏模组卡片点击弹出的完整详情弹窗（替代网格内原位展开，避免同行高度错位）。 */
+    public static void showModDetailDialog(final ModsPage page, final ExtraSettingsRepository.ModEntry entry, final boolean enabled) {
+        if (page == null || page.context == null || entry == null) {
+            return;
+        }
+        final Context ctx = page.context;
+        // 打开详情自动清除「新」徽章
+        if (TabletModMetaStore.isNew(ctx, entry.modId)) {
+            TabletModMetaStore.clearNew(ctx, entry.modId);
+            if (page.adapter != null) {
+                page.adapter.notifyDataSetChanged();
+            }
+            TabletModsPageLayout.refreshWideSidebarCounts(page);
+        }
+        String displayName = page.tabletDisplayNameFor(entry);
+        if (TextUtils.isEmpty(displayName)) {
+            displayName = !TextUtils.isEmpty(entry.displayName) ? entry.displayName : entry.modId;
+        }
+        final boolean selected = page.selectedModIds != null && page.selectedModIds.contains(entry.modId);
+        final String workshopId = TabletModCoverLoader.lookupPublishedFileId(entry.modId, entry);
+
+        LinearLayout root = ExtraSettingsUi.vertical(ctx);
+        int padH = ExtraSettingsUi.dp(ctx, 20);
+        root.setPadding(padH, ExtraSettingsUi.dp(ctx, 18), padH, ExtraSettingsUi.dp(ctx, 8));
+
+        // 顶部头部：封面 + 标题 + 作者·版本 + 状态标签 + 右上角收藏星标
+        LinearLayout header = ExtraSettingsUi.horizontal(ctx);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        final int coverPx = ExtraSettingsUi.dp(ctx, 64);
+        final int coverRadiusPx = ExtraSettingsUi.dp(ctx, 12);
+        ImageView cover = new ImageView(ctx);
+        cover.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), coverRadiusPx);
+            }
+        });
+        cover.setClipToOutline(true);
+        TabletModCoverLoader.bindCover(cover, entry, entry.modId, 12);
+        header.addView(cover, new LinearLayout.LayoutParams(coverPx, coverPx));
+
+        LinearLayout titleCol = ExtraSettingsUi.vertical(ctx);
+        LinearLayout titleRow = ExtraSettingsUi.horizontal(ctx);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView titleView = ExtraSettingsUi.text(ctx, displayName, 17f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.BOLD);
+        titleView.setMaxLines(2);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(titleView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView favBtn = ExtraSettingsUi.text(
+            ctx,
+            TabletModMetaStore.isFavorite(ctx, entry.modId) ? "★" : "☆",
+            22f,
+            TabletModMetaStore.isFavorite(ctx, entry.modId) ? Color.rgb(245, 202, 118) : ExtraSettingsUi.COLOR_MUTED,
+            Typeface.BOLD
+        );
+        favBtn.setPadding(ExtraSettingsUi.dp(ctx, 10), ExtraSettingsUi.dp(ctx, 2), ExtraSettingsUi.dp(ctx, 4), ExtraSettingsUi.dp(ctx, 2));
+        favBtn.setClickable(true);
+        favBtn.setFocusable(true);
+        favBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TabletHaptics.vibrateToggle(ctx);
+                boolean nowFav = TabletModMetaStore.toggleFavorite(ctx, entry.modId);
+                favBtn.setText(nowFav ? "★" : "☆");
+                favBtn.setTextColor(nowFav ? Color.rgb(245, 202, 118) : ExtraSettingsUi.COLOR_MUTED);
+                page.tabletSetFilter(TextUtils.isEmpty(page.filter) ? "all" : page.filter);
+                TabletModsPageLayout.refreshWideSidebarCounts(page);
+            }
+        });
+        titleRow.addView(favBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        titleCol.addView(titleRow);
+
+        StringBuilder metaSb = new StringBuilder();
+        if (!TextUtils.isEmpty(entry.authors)) {
+            metaSb.append(entry.authors.trim());
+        }
+        if (!TextUtils.isEmpty(entry.version)) {
+            if (metaSb.length() > 0) metaSb.append("  ·  ");
+            metaSb.append("v").append(entry.version.trim().replaceFirst("^[vV]", ""));
+        }
+        if (metaSb.length() > 0) {
+            TextView metaView = ExtraSettingsUi.caption(ctx, metaSb.toString());
+            LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            metaLp.topMargin = ExtraSettingsUi.dp(ctx, 4);
+            titleCol.addView(metaView, metaLp);
+        }
+
+        LinearLayout tagRow = ExtraSettingsUi.horizontal(ctx);
+        tagRow.setGravity(Gravity.CENTER_VERTICAL);
+        List<String> modTags = TabletModsPageLayout.extractTags(entry);
+        if (!modTags.isEmpty()) {
+            int maxT = Math.min(modTags.size(), 3);
+            for (int i = 0; i < maxT; i++) {
+                TextView tg = buildDialogTag(ctx, modTags.get(i), ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Color.argb(60, 143, 150, 165), Color.argb(26, 255, 255, 255));
+                LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) tLp.setMarginStart(ExtraSettingsUi.dp(ctx, 5));
+                tagRow.addView(tg, tLp);
+            }
+        } else {
+            String cat = page.tabletDisplayCategory(entry);
+            if (!TextUtils.isEmpty(cat)) {
+                tagRow.addView(buildDialogTag(ctx, cat, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Color.argb(60, 143, 150, 165), Color.argb(26, 255, 255, 255)));
+            }
+        }
+        int statusColor = enabled ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_MUTED;
+        int statusBg = enabled ? Color.argb(34, 166, 211, 183) : Color.argb(24, 255, 255, 255);
+        int statusStroke = enabled ? Color.argb(90, 166, 211, 183) : Color.argb(56, 143, 150, 165);
+        TextView statusTag = buildDialogTag(
+            ctx,
+            enabled ? TabletUiHelper.tr(ctx, "已启用", "已啟用", "Enabled") : TabletUiHelper.tr(ctx, "已禁用", "已停用", "Disabled"),
+            statusColor,
+            statusStroke,
+            statusBg
+        );
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.setMarginStart(ExtraSettingsUi.dp(ctx, 6));
+        tagRow.addView(statusTag, stLp);
+        LinearLayout.LayoutParams trLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        trLp.topMargin = ExtraSettingsUi.dp(ctx, 6);
+        titleCol.addView(tagRow, trLp);
+
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tcLp.setMarginStart(ExtraSettingsUi.dp(ctx, 14));
+        header.addView(titleCol, tcLp);
+        root.addView(header);
+
+        // 分隔线
+        View div = new View(ctx);
+        div.setBackgroundColor(Color.argb(46, 143, 150, 165));
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(ctx, 1));
+        divLp.topMargin = ExtraSettingsUi.dp(ctx, 14);
+        divLp.bottomMargin = ExtraSettingsUi.dp(ctx, 12);
+        root.addView(div, divLp);
+
+        // 中部可滚动内容
+        ScrollView scroll = new ScrollView(ctx);
+        scroll.setVerticalScrollBarEnabled(true);
+        LinearLayout body = ExtraSettingsUi.vertical(ctx);
+
+        String cleanedDesc = TabletUiHelper.formatWorkshopDetailDescription(entry.description);
+        if (cleanedDesc.isEmpty()) {
+            cleanedDesc = TabletUiHelper.tr(ctx, "没有提供描述。", "沒有提供描述。", "No description provided.");
+        }
+        TextView descView = ExtraSettingsUi.body(ctx, cleanedDesc);
+        descView.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE);
+        descView.setLineSpacing(ExtraSettingsUi.dp(ctx, 3), 1f);
+        body.addView(descView);
+
+        // 异常/警告块
+        List<ModsPage.ModIssue> issues = page.issuesByModId != null ? page.issuesByModId.get(entry.modId) : null;
+        if (issues != null && !issues.isEmpty()) {
+            LinearLayout issueBox = ExtraSettingsUi.vertical(ctx);
+            GradientDrawable ibg = new GradientDrawable();
+            ibg.setColor(Color.argb(32, 255, 193, 7));
+            ibg.setStroke(ExtraSettingsUi.dp(ctx, 1), Color.argb(110, 255, 201, 111));
+            ibg.setCornerRadius(ExtraSettingsUi.dp(ctx, 10));
+            issueBox.setBackground(ibg);
+            int ip = ExtraSettingsUi.dp(ctx, 10);
+            issueBox.setPadding(ip, ip, ip, ip);
+            for (ModsPage.ModIssue issue : issues) {
+                if (issue == null || TextUtils.isEmpty(issue.message)) continue;
+                TextView itv = ExtraSettingsUi.caption(ctx, "• " + issue.message);
+                itv.setTextColor(ExtraSettingsUi.COLOR_WARNING);
+                issueBox.addView(itv);
+            }
+            LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ibLp.topMargin = ExtraSettingsUi.dp(ctx, 12);
+            body.addView(issueBox, ibLp);
+        }
+
+        // 详细信息行（支持点击复制 ID / 路径 + 异步显示文件大小）
+        LinearLayout infoBox = ExtraSettingsUi.vertical(ctx);
+        GradientDrawable infBg = new GradientDrawable();
+        infBg.setColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+        infBg.setCornerRadius(ExtraSettingsUi.dp(ctx, 10));
+        infoBox.setBackground(infBg);
+        int np = ExtraSettingsUi.dp(ctx, 12);
+        infoBox.setPadding(np, ExtraSettingsUi.dp(ctx, 10), np, ExtraSettingsUi.dp(ctx, 10));
+
+        addCopyableDialogInfoLine(ctx, page, infoBox, "ID", entry.modId);
+        if (!TextUtils.isEmpty(entry.relativePath)) {
+            addCopyableDialogInfoLine(ctx, page, infoBox, TabletUiHelper.tr(ctx, "路径", "路徑", "Path"), entry.relativePath);
+        }
+        final TextView sizeValView = addDialogInfoLineReturningValue(
+            ctx,
+            infoBox,
+            TabletUiHelper.tr(ctx, "体积", "體積", "Size"),
+            TabletUiHelper.tr(ctx, "计算中…", "計算中…", "Calculating…")
+        );
+        final File modDir = entry.manifestFile != null ? entry.manifestFile.getParentFile() : null;
+        final Handler uiHandler = new Handler(Looper.getMainLooper());
+        SIZE_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                final String sizeText = formatFolderSize(computeDirSize(modDir));
+                uiHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        sizeValView.setText(sizeText);
+                    }
+                });
+            }
+        });
+        String deps = (entry.dependencyLabels != null && !entry.dependencyLabels.isEmpty())
+            ? TextUtils.join(", ", entry.dependencyLabels)
+            : "—";
+        addDialogInfoLine(ctx, infoBox, TabletUiHelper.tr(ctx, "依赖", "依賴", "Deps"), deps);
+        if (!TextUtils.isEmpty(entry.minGameVersion)) {
+            addDialogInfoLine(ctx, infoBox, TabletUiHelper.tr(ctx, "最低游戏版本", "最低遊戲版本", "Min Game"), entry.minGameVersion);
+        }
+        if (!TextUtils.isEmpty(workshopId)) {
+            addCopyableDialogInfoLine(ctx, page, infoBox, TabletUiHelper.tr(ctx, "工坊 ID", "工坊 ID", "Workshop ID"), workshopId);
+        }
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        infoLp.topMargin = ExtraSettingsUi.dp(ctx, 12);
+        body.addView(infoBox, infoLp);
+
+        scroll.addView(body, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        scLp.weight = 1f;
+        root.addView(scroll, scLp);
+
+        // 底部动作栏
+        LinearLayout actionsRow = ExtraSettingsUi.horizontal(ctx);
+        actionsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        actLp.topMargin = ExtraSettingsUi.dp(ctx, 14);
+
+        final AlertDialog dialog = new MaterialAlertDialogBuilder(ctx)
+            .setView(root)
+            .setPositiveButton(TabletUiHelper.tr(ctx, "关闭", "關閉", "Close"), null)
+            .create();
+
+        if (!TextUtils.isEmpty(workshopId)) {
+            MaterialButton btnWs = buildDialogActionBtn(
+                ctx,
+                TabletUiHelper.tr(ctx, "查看工坊", "查看工坊", "Workshop"),
+                R.drawable.ic_steam_24,
+                ExtraSettingsUi.COLOR_PRIMARY,
+                Color.argb(34, 166, 211, 183)
+            );
+            btnWs.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    dialog.dismiss();
+                    requestOpenWorkshopItem(ctx, workshopId);
+                }
+            });
+            actionsRow.addView(btnWs, dialogBtnLp(ctx, false));
+        }
+
+        MaterialButton btnSelect = buildDialogActionBtn(
+            ctx,
+            selected ? TabletUiHelper.tr(ctx, "取消选择", "取消選擇", "Unselect") : TabletUiHelper.tr(ctx, "多选", "多選", "Select"),
+            R.drawable.ic_check_circle_24,
+            ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
+            ExtraSettingsUi.COLOR_SECONDARY_CONTAINER
+        );
+        btnSelect.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                page.tabletToggleSelected(entry.modId);
+            }
+        });
+
+        MaterialButton btnNote = buildDialogActionBtn(
+            ctx,
+            TabletUiHelper.tr(ctx, "备注", "備註", "Note"),
+            R.drawable.ic_edit_24,
+            ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
+            ExtraSettingsUi.COLOR_SECONDARY_CONTAINER
+        );
+        btnNote.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                page.tabletOpenModNote(entry);
+            }
+        });
+
+        MaterialButton btnInfo = buildDialogActionBtn(
+            ctx,
+            TabletUiHelper.tr(ctx, "完整信息", "完整資訊", "Info"),
+            R.drawable.ic_info_24,
+            ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
+            ExtraSettingsUi.COLOR_SECONDARY_CONTAINER
+        );
+        btnInfo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                page.tabletOpenModDetails(entry, enabled);
+            }
+        });
+
+        MaterialButton btnDelete = buildDialogActionBtn(
+            ctx,
+            TabletUiHelper.tr(ctx, "删除", "刪除", "Delete"),
+            R.drawable.ic_delete_24,
+            ExtraSettingsUi.COLOR_ERROR,
+            Color.argb(46, 255, 180, 171)
+        );
+        btnDelete.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                page.tabletConfirmDelete(entry);
+            }
+        });
+
+        actionsRow.addView(btnSelect, dialogBtnLp(ctx, !TextUtils.isEmpty(workshopId)));
+        actionsRow.addView(btnNote, dialogBtnLp(ctx, true));
+        actionsRow.addView(btnInfo, dialogBtnLp(ctx, true));
+        actionsRow.addView(btnDelete, dialogBtnLp(ctx, true));
+        root.addView(actionsRow, actLp);
+
+        dialog.show();
+    }
+
+    private static TextView buildDialogTag(Context ctx, String label, int textColor, int strokeColor, int bgColor) {
+        TextView tv = ExtraSettingsUi.text(ctx, label, 11f, textColor, Typeface.BOLD);
+        tv.setSingleLine(true);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(bgColor);
+        gd.setStroke(ExtraSettingsUi.dp(ctx, 1), strokeColor);
+        gd.setCornerRadius(ExtraSettingsUi.dp(ctx, 6));
+        tv.setBackground(gd);
+        tv.setPadding(ExtraSettingsUi.dp(ctx, 7), ExtraSettingsUi.dp(ctx, 2), ExtraSettingsUi.dp(ctx, 7), ExtraSettingsUi.dp(ctx, 2));
+        return tv;
+    }
+
+    private static void addDialogInfoLine(Context ctx, LinearLayout parent, String label, String value) {
+        addDialogInfoLineReturningValue(ctx, parent, label, value);
+    }
+
+    private static TextView addDialogInfoLineReturningValue(Context ctx, LinearLayout parent, String label, String value) {
+        LinearLayout row = ExtraSettingsUi.horizontal(ctx);
+        TextView k = ExtraSettingsUi.caption(ctx, label + "：");
+        k.setTextColor(ExtraSettingsUi.COLOR_MUTED);
+        k.setSingleLine(true);
+        row.addView(k, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView v = ExtraSettingsUi.caption(ctx, TextUtils.isEmpty(value) ? "—" : value);
+        v.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
+        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (parent.getChildCount() > 0) {
+            lp.topMargin = ExtraSettingsUi.dp(ctx, 5);
+        }
+        parent.addView(row, lp);
+        return v;
+    }
+
+    private static void addCopyableDialogInfoLine(final Context ctx, final ModsPage page, LinearLayout parent, final String label, final String value) {
+        if (TextUtils.isEmpty(value)) {
+            addDialogInfoLine(ctx, parent, label, "—");
+            return;
+        }
+        LinearLayout row = ExtraSettingsUi.horizontal(ctx);
+        row.setClickable(true);
+        row.setFocusable(true);
+        TextView k = ExtraSettingsUi.caption(ctx, label + "：");
+        k.setTextColor(ExtraSettingsUi.COLOR_MUTED);
+        k.setSingleLine(true);
+        row.addView(k, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView v = ExtraSettingsUi.caption(ctx, value);
+        v.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
+        row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView copyHint = ExtraSettingsUi.text(ctx, TabletUiHelper.tr(ctx, "复制", "複製", "Copy"), 10.5f, ExtraSettingsUi.COLOR_PRIMARY, Typeface.BOLD);
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cpLp.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
+        row.addView(copyHint, cpLp);
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                copyToClipboard(ctx, value);
+                TabletHaptics.vibrateToggle(ctx);
+                if (page != null) {
+                    page.tabletShowMessage(TabletUiHelper.tr(ctx, "已复制 " + label, "已複製 " + label, "Copied " + label));
+                }
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (parent.getChildCount() > 0) {
+            lp.topMargin = ExtraSettingsUi.dp(ctx, 5);
+        }
+        parent.addView(row, lp);
+    }
+
+    private static long computeDirSize(File dir) {
+        if (dir == null || !dir.exists()) {
+            return 0L;
+        }
+        if (dir.isFile()) {
+            return dir.length();
+        }
+        long sum = 0L;
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return 0L;
+        }
+        for (File f : children) {
+            sum += computeDirSize(f);
+        }
+        return sum;
+    }
+
+    private static String formatFolderSize(long bytes) {
+        if (bytes <= 0L) {
+            return "—";
+        }
+        if (bytes < 1024L) {
+            return bytes + " B";
+        }
+        double kb = bytes / 1024.0;
+        if (kb < 1024.0) {
+            return String.format(Locale.US, "%.1f KB", kb);
+        }
+        double mb = kb / 1024.0;
+        if (mb < 1024.0) {
+            return String.format(Locale.US, "%.2f MB", mb);
+        }
+        return String.format(Locale.US, "%.2f GB", mb / 1024.0);
+    }
+
+    private static MaterialButton buildDialogActionBtn(Context ctx, String text, int iconRes, int tint, int bg) {
+        MaterialButton btn = new MaterialButton(ctx);
+        btn.setText(text);
+        btn.setTextSize(12.5f);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setTextColor(tint);
+        btn.setBackgroundTintList(ColorStateList.valueOf(bg));
+        btn.setCornerRadius(ExtraSettingsUi.dp(ctx, 10));
+        btn.setMinHeight(0);
+        btn.setMinWidth(0);
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setSingleLine(true);
+        btn.setPadding(ExtraSettingsUi.dp(ctx, 10), ExtraSettingsUi.dp(ctx, 8), ExtraSettingsUi.dp(ctx, 10), ExtraSettingsUi.dp(ctx, 8));
+        if (iconRes != 0) {
+            MaterialSymbols.applyButtonIcon(btn, iconRes, ColorStateList.valueOf(tint), 16);
+        }
+        return btn;
+    }
+
+    private static LinearLayout.LayoutParams dialogBtnLp(Context ctx, boolean startGap) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        if (startGap) {
+            lp.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
+        }
+        return lp;
     }
 
     // --- Share Code Encoding / Decoding / Diff ---

@@ -277,14 +277,19 @@ def compile_tablet_java_to_smali():
             shutil.rmtree(d)
         os.makedirs(d, exist_ok=True)
 
+    repo_root = os.path.dirname(os.path.abspath(__file__))
+    stub_dir = os.path.join(repo_root, 'stubs')
+    src_dir = os.path.join(repo_root, 'src')
+    tools_dir = os.path.join(repo_root, 'tools')
+
     stub_files = []
-    for root, _, files in os.walk(os.path.join(BUILD_ROOT, 'stubs')):
+    for root, _, files in os.walk(stub_dir):
         for f in files:
             if f.endswith('.java'):
                 stub_files.append(os.path.join(root, f))
 
     src_files = []
-    for root, _, files in os.walk(os.path.join(BUILD_ROOT, 'src')):
+    for root, _, files in os.walk(src_dir):
         for f in files:
             if f.endswith('.java'):
                 src_files.append(os.path.join(root, f))
@@ -302,7 +307,7 @@ def compile_tablet_java_to_smali():
                     zf.write(full_p, rel_p)
 
     run([D8_BAT, '--min-api', '24', '--lib', ANDROID_JAR, '--output', out_dex, classes_jar])
-    run(['java', '-cp', f"{APKTOOL_JAR};{os.path.join(BUILD_ROOT, 'tools')}", 'DexToSmali', os.path.join(out_dex, 'classes.dex'), out_smali])
+    run(['java', '-cp', f"{APKTOOL_JAR};{tools_dir}", 'DexToSmali', os.path.join(out_dex, 'classes.dex'), out_smali])
 
     generated = []
     smali_pkg_dir = os.path.join(out_smali, 'com', 'godot', 'game')
@@ -637,6 +642,337 @@ def patch_mods_page(classes11):
         '.field public final repository:Lcom/godot/game/ExtraSettingsRepository;',
         'ModsPage.repository visibility',
     )
+    for priv_f, pub_f in [
+        ('.field private cachedSettings:Lorg/json/JSONObject;', '.field public cachedSettings:Lorg/json/JSONObject;'),
+        ('.field private filter:Ljava/lang/String;', '.field public filter:Ljava/lang/String;'),
+        ('.field private sortMode:Ljava/lang/String;', '.field public sortMode:Ljava/lang/String;'),
+        ('.field private searchInput:Landroid/widget/EditText;', '.field public searchInput:Landroid/widget/EditText;'),
+        ('.field private final selectedModIds:Ljava/util/Set;', '.field public final selectedModIds:Ljava/util/Set;'),
+        ('.field private final modNotesById:Ljava/util/Map;', '.field public final modNotesById:Ljava/util/Map;'),
+        ('.field private final issuesByModId:Ljava/util/Map;', '.field public final issuesByModId:Ljava/util/Map;'),
+    ]:
+        c = replace_once(c, priv_f, pub_f, f'ModsPage visibility {pub_f}')
+
+    # Expose ModIssue fields as public for TabletModsPageLayout / TabletModAssistantHelper
+    mi_path = os.path.join(classes11, 'ModsPage$ModIssue.smali')
+    if os.path.exists(mi_path):
+        with open(mi_path, 'r', encoding='utf-8') as f:
+            mi = f.read()
+        for old_m, new_m in [
+            ('.field static final TYPE_DEPENDENCY:', '.field public static final TYPE_DEPENDENCY:'),
+            ('.field static final TYPE_DEPENDENCY_DISABLED:', '.field public static final TYPE_DEPENDENCY_DISABLED:'),
+            ('.field static final TYPE_GAME_VERSION:', '.field public static final TYPE_GAME_VERSION:'),
+            ('.field static final TYPE_LOAD_ORDER:', '.field public static final TYPE_LOAD_ORDER:'),
+            ('.field static final TYPE_MISSING_DLL:', '.field public static final TYPE_MISSING_DLL:'),
+            ('.field static final TYPE_MISSING_PCK:', '.field public static final TYPE_MISSING_PCK:'),
+            ('.field final displayName:', '.field public final displayName:'),
+            ('.field final message:', '.field public final message:'),
+            ('.field final modId:', '.field public final modId:'),
+            ('.field final relatedModId:', '.field public final relatedModId:'),
+            ('.field final type:', '.field public final type:'),
+        ]:
+            mi = mi.replace(old_m, new_m, 1)
+        with open(mi_path, 'w', encoding='utf-8') as f:
+            f.write(mi)
+
+    # Delegate createModCardShell to TabletModsPageLayout.createWideModCardShell in wide 2-column workspace
+    old_card_shell_start = """.method private createModCardShell()Landroid/view/View;
+    .locals 15
+
+    .line 2135
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;"""
+    new_card_shell_start = """.method private createModCardShell()Landroid/view/View;
+    .locals 15
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_card_shell_legacy
+
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->createWideModCardShell(Landroid/content/Context;)Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0
+
+    :cond_card_shell_legacy
+    .line 2135
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;"""
+    c = replace_once(c, old_card_shell_start, new_card_shell_start, 'ModsPage.createModCardShell wide delegate')
+
+    # Delegate applyModCardStyle to TabletModsPageLayout.applyWideCardStyle in wide 2-column workspace
+    old_apply_style_start = """.method private applyModCardStyle(Lcom/google/android/material/card/MaterialCardView;ZZZ)V
+    .locals 4
+    .param p1, "card"    # Lcom/google/android/material/card/MaterialCardView;
+    .param p2, "enabled"    # Z
+    .param p3, "selected"    # Z
+    .param p4, "hasIssues"    # Z
+
+    .line 2713"""
+    new_apply_style_start = """.method private applyModCardStyle(Lcom/google/android/material/card/MaterialCardView;ZZZ)V
+    .locals 4
+    .param p1, "card"    # Lcom/google/android/material/card/MaterialCardView;
+    .param p2, "enabled"    # Z
+    .param p3, "selected"    # Z
+    .param p4, "hasIssues"    # Z
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_apply_style_legacy
+
+    invoke-static {v0, p1, p2, p3, p4}, Lcom/godot/game/TabletModsPageLayout;->applyWideCardStyle(Landroid/content/Context;Lcom/google/android/material/card/MaterialCardView;ZZZ)V
+
+    return-void
+
+    :cond_apply_style_legacy
+    .line 2713"""
+    c = replace_once(c, old_apply_style_start, new_apply_style_start, 'ModsPage.applyModCardStyle wide delegate')
+
+    # Extend filterMods with "dep_issues" and wide sidebar category/group filter
+    old_filter_missing = """    .line 914
+    :cond_4
+    const-string v6, "missing"
+
+    iget-object v7, p0, Lcom/godot/game/ModsPage;->filter:Ljava/lang/String;
+
+    invoke-virtual {v6, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v6
+
+    if-eqz v6, :cond_5
+
+    if-nez v5, :cond_5
+
+    .line 915
+    goto :goto_2
+
+    .line 917
+    :cond_5"""
+    new_filter_missing = """    .line 914
+    :cond_4
+    const-string v6, "missing"
+
+    iget-object v7, p0, Lcom/godot/game/ModsPage;->filter:Ljava/lang/String;
+
+    invoke-virtual {v6, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v6
+
+    if-eqz v6, :cond_filter_dep
+
+    if-nez v5, :cond_filter_dep
+
+    .line 915
+    goto :goto_2
+
+    :cond_filter_dep
+    const-string v6, "dep_issues"
+
+    iget-object v7, p0, Lcom/godot/game/ModsPage;->filter:Ljava/lang/String;
+
+    invoke-virtual {v6, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v6
+
+    if-eqz v6, :cond_filter_fav
+
+    invoke-static {p0, v3}, Lcom/godot/game/TabletModsPageLayout;->hasDependencyIssue(Lcom/godot/game/ModsPage;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Z
+
+    move-result v6
+
+    if-nez v6, :cond_filter_fav
+
+    goto :goto_2
+
+    :cond_filter_fav
+    const-string v6, "favorites"
+
+    iget-object v7, p0, Lcom/godot/game/ModsPage;->filter:Ljava/lang/String;
+
+    invoke-virtual {v6, v7}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+
+    move-result v6
+
+    if-eqz v6, :cond_filter_type
+
+    iget-object v6, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    iget-object v7, v3, Lcom/godot/game/ExtraSettingsRepository$ModEntry;->modId:Ljava/lang/String;
+
+    invoke-static {v6, v7}, Lcom/godot/game/TabletModMetaStore;->isFavorite(Landroid/content/Context;Ljava/lang/String;)Z
+
+    move-result v6
+
+    if-nez v6, :cond_filter_type
+
+    goto :goto_2
+
+    :cond_filter_type
+    iget-object v6, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v6}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v6
+
+    if-eqz v6, :cond_5
+
+    invoke-static {p0, v3}, Lcom/godot/game/TabletModsPageLayout;->matchesWideTypeFilter(Lcom/godot/game/ModsPage;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Z
+
+    move-result v6
+
+    if-nez v6, :cond_5
+
+    goto :goto_2
+
+    .line 917
+    :cond_5"""
+    c = replace_once(c, old_filter_missing, new_filter_missing, 'ModsPage.filterMods dep_issues & wide type filter')
+
+    # In rebuildFilteredList: in wide 2-column workspace, flatten sorted filtered list directly so favorites-first & size/name/date sort are preserved verbatim
+    old_rebuild_buckets_start = """    .line 821
+    :cond_2
+    invoke-direct {p0, v0}, Lcom/godot/game/ModsPage;->buildModGroups(Ljava/util/List;)Ljava/util/List;"""
+    new_rebuild_buckets_start = """    .line 821
+    :cond_2
+    iget-object v1, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v1}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_rebuild_use_buckets
+
+    invoke-interface {v0}, Ljava/util/List;->iterator()Ljava/util/Iterator;
+
+    move-result-object v1
+
+    :goto_flat_loop
+    invoke-interface {v1}, Ljava/util/Iterator;->hasNext()Z
+
+    move-result v2
+
+    if-eqz v2, :cond_flat_done
+
+    invoke-interface {v1}, Ljava/util/Iterator;->next()Ljava/lang/Object;
+
+    move-result-object v2
+
+    check-cast v2, Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    iget-object v3, p0, Lcom/godot/game/ModsPage;->listItems:Ljava/util/List;
+
+    const-string v4, ""
+
+    invoke-static {v4, v2}, Lcom/godot/game/ModsPage$ListItem;->mod(Ljava/lang/String;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Lcom/godot/game/ModsPage$ListItem;
+
+    move-result-object v4
+
+    invoke-interface {v3, v4}, Ljava/util/List;->add(Ljava/lang/Object;)Z
+
+    goto :goto_flat_loop
+
+    :cond_flat_done
+    goto :goto_2
+
+    :cond_rebuild_use_buckets
+    invoke-direct {p0, v0}, Lcom/godot/game/ModsPage;->buildModGroups(Ljava/util/List;)Ljava/util/List;"""
+    c = replace_once(c, old_rebuild_buckets_start, new_rebuild_buckets_start, 'ModsPage.rebuildFilteredList flat sorted wide list')
+
+    # Delegate sortMods to TabletModsPageLayout.sortWideMods in wide 2-column workspace
+    old_sort_start = """    .local p1, "mods":Ljava/util/List;, "Ljava/util/List<Lcom/godot/game/ExtraSettingsRepository$ModEntry;>;"
+    const-string v0, "name\""""
+    new_sort_start = """    .local p1, "mods":Ljava/util/List;, "Ljava/util/List<Lcom/godot/game/ExtraSettingsRepository$ModEntry;>;"
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_sort_legacy
+
+    invoke-static {p0, p1}, Lcom/godot/game/TabletModsPageLayout;->sortWideMods(Lcom/godot/game/ModsPage;Ljava/util/List;)V
+
+    return-void
+
+    :cond_sort_legacy
+    const-string v0, "name\""""
+    c = replace_once(c, old_sort_start, new_sort_start, 'ModsPage.sortMods wide delegate')
+
+    # In rebuildFilteredList: in wide 2-column workspace, flatten buckets into clean 2-col card grid (no group headers) and refresh sidebar counts
+    old_rebuild_group = """    .line 827
+    :cond_3
+    iget-object v4, p0, Lcom/godot/game/ModsPage;->collapsedGroupIds:Ljava/util/Set;
+
+    iget-object v5, v3, Lcom/godot/game/ModsPage$ModGroupBucket;->id:Ljava/lang/String;
+
+    invoke-interface {v4, v5}, Ljava/util/Set;->contains(Ljava/lang/Object;)Z
+
+    move-result v4
+
+    .line 828
+    .local v4, "collapsed":Z
+    iget-object v5, p0, Lcom/godot/game/ModsPage;->listItems:Ljava/util/List;
+
+    invoke-static {v3, v4}, Lcom/godot/game/ModsPage$ListItem;->group(Lcom/godot/game/ModsPage$ModGroupBucket;Z)Lcom/godot/game/ModsPage$ListItem;
+
+    move-result-object v6
+
+    invoke-interface {v5, v6}, Ljava/util/List;->add(Ljava/lang/Object;)Z
+
+    .line 829
+    if-nez v4, :cond_4"""
+    new_rebuild_group = """    .line 827
+    :cond_3
+    iget-object v4, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v4}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v4
+
+    if-eqz v4, :cond_rebuild_add_group
+
+    const/4 v4, 0x0
+
+    goto :goto_rebuild_entries
+
+    :cond_rebuild_add_group
+    iget-object v4, p0, Lcom/godot/game/ModsPage;->collapsedGroupIds:Ljava/util/Set;
+
+    iget-object v5, v3, Lcom/godot/game/ModsPage$ModGroupBucket;->id:Ljava/lang/String;
+
+    invoke-interface {v4, v5}, Ljava/util/Set;->contains(Ljava/lang/Object;)Z
+
+    move-result v4
+
+    .line 828
+    .local v4, "collapsed":Z
+    iget-object v5, p0, Lcom/godot/game/ModsPage;->listItems:Ljava/util/List;
+
+    invoke-static {v3, v4}, Lcom/godot/game/ModsPage$ListItem;->group(Lcom/godot/game/ModsPage$ModGroupBucket;Z)Lcom/godot/game/ModsPage$ListItem;
+
+    move-result-object v6
+
+    invoke-interface {v5, v6}, Ljava/util/List;->add(Ljava/lang/Object;)Z
+
+    :goto_rebuild_entries
+    .line 829
+    if-nez v4, :cond_4"""
+    c = replace_once(c, old_rebuild_group, new_rebuild_group, 'ModsPage.rebuildFilteredList flatten in wide workspace')
+
+    old_rebuild_end = """    .line 838
+    invoke-direct {p0}, Lcom/godot/game/ModsPage;->updateWarningBadge()V"""
+    new_rebuild_end = """    .line 838
+    invoke-direct {p0}, Lcom/godot/game/ModsPage;->updateWarningBadge()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletModsPageLayout;->refreshWideSidebarCounts(Lcom/godot/game/ModsPage;)V"""
+    c = replace_once(c, old_rebuild_end, new_rebuild_end, 'ModsPage.rebuildFilteredList refreshWideSidebarCounts')
 
     old_top_margin = """    iget-object v6, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
@@ -675,7 +1011,7 @@ def patch_mods_page(classes11):
 
     c = replace_once(c, old_top_margin, new_top_margin, 'ModsPage.createModCardShell topMargin')
 
-    # In build(): after topBar + compactActions + recyclerView + adapter are built, apply TabletModsPageLayout in wide mode
+    # In build(): stash topBar + compactActions, wait until recyclerView + adapter are ready before assembling workspace
     old_build_header_hook = """    .line 180
     invoke-direct {p0}, Lcom/godot/game/ModsPage;->buildTopBar()Landroid/view/View;
 
@@ -706,6 +1042,12 @@ def patch_mods_page(classes11):
 
     iget-object v5, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
+    invoke-static {v5}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v6
+
+    if-nez v6, :cond_mods_hdr_done
+
     invoke-static {v5}, Lcom/godot/game/ExtraSettingsUi;->isWideLayout(Landroid/content/Context;)Z
 
     move-result v6
@@ -719,6 +1061,7 @@ def patch_mods_page(classes11):
     :cond_mods_port_hdr
     invoke-static {v5, v2}, Lcom/godot/game/TabletModsPageLayout;->stylePortraitTopBar(Landroid/content/Context;Landroid/view/View;)V
 
+    :cond_mods_hdr_done
     :goto_mods_hdr_done"""
 
     c = replace_once(c, old_build_header_hook, new_build_header_hook, 'ModsPage.build header hook')
@@ -750,6 +1093,71 @@ def patch_mods_page(classes11):
     :cond_skip_wide_mods_rv"""
 
     c = replace_once(c, old_rv_attach, new_rv_attach, 'ModsPage.build wide recyclerView')
+
+    old_rv_add_to_col = """    .line 194
+    iget-object v6, p0, Lcom/godot/game/ModsPage;->recyclerView:Landroidx/recyclerview/widget/RecyclerView;
+
+    new-instance v7, Landroid/widget/LinearLayout$LayoutParams;
+
+    const/high16 v8, 0x3f800000    # 1.0f
+
+    invoke-direct {v7, v3, v4, v8}, Landroid/widget/LinearLayout$LayoutParams;-><init>(IIF)V
+
+    invoke-virtual {v1, v6, v7}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V"""
+
+    new_rv_add_to_col = """    .line 194
+    iget-object v6, p0, Lcom/godot/game/ModsPage;->recyclerView:Landroidx/recyclerview/widget/RecyclerView;
+
+    iget-object v7, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v7}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v7
+
+    if-eqz v7, :cond_rv_col_legacy
+
+    invoke-virtual {v1, v4}, Landroid/widget/LinearLayout;->getChildAt(I)Landroid/view/View;
+
+    move-result-object v7
+
+    const/4 v8, 0x1
+
+    invoke-virtual {v1, v8}, Landroid/widget/LinearLayout;->getChildAt(I)Landroid/view/View;
+
+    move-result-object v8
+
+    iget-object v5, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    move-object/from16 v2, p0
+
+    move-object v3, v5
+
+    move-object v4, v1
+
+    move-object v5, v7
+
+    move-object v7, v6
+
+    move-object v6, v8
+
+    invoke-static/range {v2 .. v7}, Lcom/godot/game/TabletModsPageLayout;->applyWideWorkspace(Lcom/godot/game/ModsPage;Landroid/content/Context;Landroid/widget/LinearLayout;Landroid/view/View;Landroid/view/View;Landroidx/recyclerview/widget/RecyclerView;)V
+
+    const/4 v3, -0x1
+
+    goto :goto_rv_col_done
+
+    :cond_rv_col_legacy
+    new-instance v7, Landroid/widget/LinearLayout$LayoutParams;
+
+    const/high16 v8, 0x3f800000    # 1.0f
+
+    invoke-direct {v7, v3, v4, v8}, Landroid/widget/LinearLayout$LayoutParams;-><init>(IIF)V
+
+    invoke-virtual {v1, v6, v7}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    :goto_rv_col_done"""
+
+    c = replace_once(c, old_rv_add_to_col, new_rv_add_to_col, 'ModsPage.build attach wide workspace')
 
     # Constrain bottomPanelParams in landscape
     old_bp = """.method private bottomPanelParams()Landroid/widget/FrameLayout$LayoutParams;
@@ -837,6 +1245,251 @@ def patch_mods_page(classes11):
 
     :cond_0
     return-void
+.end method
+
+.method public tabletSetFilter(Ljava/lang/String;)V
+    .locals 0
+    .param p1, "value"    # Ljava/lang/String;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->setFilter(Ljava/lang/String;)V
+
+    return-void
+.end method
+
+.method public tabletSetSortMode(Ljava/lang/String;)V
+    .locals 0
+    .param p1, "value"    # Ljava/lang/String;
+
+    iput-object p1, p0, Lcom/godot/game/ModsPage;->sortMode:Ljava/lang/String;
+
+    invoke-direct {p0}, Lcom/godot/game/ModsPage;->rebuildFilteredList()V
+
+    return-void
+.end method
+
+.method public tabletOpenProfilesMenu(Landroid/view/View;)V
+    .locals 0
+    .param p1, "anchor"    # Landroid/view/View;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->showProfilesMenu(Landroid/view/View;)V
+
+    return-void
+.end method
+
+.method public tabletOpenGroupManage()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/ModsPage;->showGroupManageSheet()V
+
+    return-void
+.end method
+
+.method public tabletOpenModDetails(Lcom/godot/game/ExtraSettingsRepository$ModEntry;Z)V
+    .locals 0
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+    .param p2, "enabled"    # Z
+
+    invoke-direct {p0, p1, p2}, Lcom/godot/game/ModsPage;->showModDetails(Lcom/godot/game/ExtraSettingsRepository$ModEntry;Z)V
+
+    return-void
+.end method
+
+.method public tabletOpenModNote(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+    .locals 0
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->showModNoteDialog(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    return-void
+.end method
+
+.method public tabletConfirmDelete(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+    .locals 0
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->confirmDelete(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    return-void
+.end method
+
+.method public tabletToggleSelected(Ljava/lang/String;)V
+    .locals 0
+    .param p1, "modId"    # Ljava/lang/String;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->toggleSelected(Ljava/lang/String;)V
+
+    return-void
+.end method
+
+.method public tabletRecomputeIssuesAndBadge()V
+    .locals 1
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->loadedSnapshot:Lcom/godot/game/ModsPage$LoadedMods;
+
+    if-eqz v0, :cond_0
+
+    iget-object v0, v0, Lcom/godot/game/ModsPage$LoadedMods;->mods:Ljava/util/List;
+
+    invoke-direct {p0, v0}, Lcom/godot/game/ModsPage;->rebuildModIssues(Ljava/util/List;)V
+
+    :cond_0
+    invoke-direct {p0}, Lcom/godot/game/ModsPage;->updateWarningBadge()V
+
+    return-void
+.end method
+
+.method public tabletGetLoadedMods()Ljava/util/List;
+    .locals 1
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->loadedSnapshot:Lcom/godot/game/ModsPage$LoadedMods;
+
+    if-eqz v0, :cond_0
+
+    iget-object v0, v0, Lcom/godot/game/ModsPage$LoadedMods;->mods:Ljava/util/List;
+
+    return-object v0
+
+    :cond_0
+    invoke-static {}, Ljava/util/Collections;->emptyList()Ljava/util/List;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletGetUserGroups()Ljava/util/List;
+    .locals 1
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->loadedSnapshot:Lcom/godot/game/ModsPage$LoadedMods;
+
+    if-eqz v0, :cond_0
+
+    iget-object v0, v0, Lcom/godot/game/ModsPage$LoadedMods;->userGroups:Ljava/util/List;
+
+    return-object v0
+
+    :cond_0
+    invoke-static {}, Ljava/util/Collections;->emptyList()Ljava/util/List;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletGetGroupAssignments()Ljava/util/Map;
+    .locals 1
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->loadedSnapshot:Lcom/godot/game/ModsPage$LoadedMods;
+
+    if-eqz v0, :cond_0
+
+    iget-object v0, v0, Lcom/godot/game/ModsPage$LoadedMods;->groupAssignments:Ljava/util/Map;
+
+    return-object v0
+
+    :cond_0
+    invoke-static {}, Ljava/util/Collections;->emptyMap()Ljava/util/Map;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public tabletGroupIdForEntry(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Ljava/lang/String;
+    .locals 3
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    if-eqz p1, :cond_0
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage;->loadedSnapshot:Lcom/godot/game/ModsPage$LoadedMods;
+
+    if-eqz v0, :cond_0
+
+    new-instance v1, Ljava/util/LinkedHashSet;
+
+    iget-object v2, v0, Lcom/godot/game/ModsPage$LoadedMods;->userGroups:Ljava/util/List;
+
+    invoke-direct {v1, v2}, Ljava/util/LinkedHashSet;-><init>(Ljava/util/Collection;)V
+
+    iget-object v0, v0, Lcom/godot/game/ModsPage$LoadedMods;->groupAssignments:Ljava/util/Map;
+
+    invoke-direct {p0, p1, v1, v0}, Lcom/godot/game/ModsPage;->groupIdForEntry(Lcom/godot/game/ExtraSettingsRepository$ModEntry;Ljava/util/Set;Ljava/util/Map;)Ljava/lang/String;
+
+    move-result-object v0
+
+    return-object v0
+
+    :cond_0
+    const-string v0, ""
+
+    return-object v0
+.end method
+
+.method public tabletGroupLabel(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+    .locals 0
+    .param p1, "groupId"    # Ljava/lang/String;
+    .param p2, "fallback"    # Ljava/lang/String;
+
+    invoke-direct {p0, p1, p2}, Lcom/godot/game/ModsPage;->groupLabel(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object p1
+
+    return-object p1
+.end method
+
+.method public tabletNormalizeGroupId(Ljava/lang/String;)Ljava/lang/String;
+    .locals 0
+    .param p1, "groupName"    # Ljava/lang/String;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->normalizeGroupId(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object p1
+
+    return-object p1
+.end method
+
+.method public tabletIsLibraryLike(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Z
+    .locals 0
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->isLibraryLike(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Z
+
+    move-result p1
+
+    return p1
+.end method
+
+.method public tabletIsMissingPayload(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Z
+    .locals 0
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->isMissingPayload(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Z
+
+    move-result p1
+
+    return p1
+.end method
+
+.method public tabletDisplayNameFor(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Ljava/lang/String;
+    .locals 0
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->displayNameFor(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Ljava/lang/String;
+
+    move-result-object p1
+
+    return-object p1
+.end method
+
+.method public tabletDisplayCategory(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Ljava/lang/String;
+    .locals 0
+    .param p1, "entry"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    invoke-direct {p0, p1}, Lcom/godot/game/ModsPage;->displayCategory(Lcom/godot/game/ExtraSettingsRepository$ModEntry;)Ljava/lang/String;
+
+    move-result-object p1
+
+    return-object p1
 .end method"""
     c = replace_once(c, old_profiles_click_none, new_profiles_click_none, 'ModsPage.showProfilesMenu click & bridges')
 
@@ -920,6 +1573,210 @@ def patch_mods_page(classes11):
     :cond_mvh_inline_more
     invoke-static {v0}, Lcom/godot/game/ModsPage;->-$$Nest$fgetfullDescriptionModIds(Lcom/godot/game/ModsPage;)Ljava/util/Set;"""
     mvh = replace_once(mvh, old_mvh_more, new_mvh_more, 'ModsPage$ModViewHolder wide dialog show_more')
+
+    # Wide 2-col card: skip null details/handle, bind TabletModsPageLayout card + dialog click + keep long-press multi-select
+    old_mvh_bind_details = """    .line 2296
+    if-eqz v5, :cond_2
+
+    .line 2297
+    invoke-direct {p0, p2, v2}, Lcom/godot/game/ModsPage$ModViewHolder;->rebuildDetails(Lcom/godot/game/ExtraSettingsRepository$ModEntry;Z)V
+
+    goto :goto_1
+
+    .line 2300
+    :cond_2
+    iget-object v2, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    iget-object v7, p0, Lcom/godot/game/ModsPage$ModViewHolder;->details:Landroid/widget/LinearLayout;
+
+    invoke-static {v2, v7, v3}, Lcom/godot/game/ModsPage;->-$$Nest$msetDetailsExpandedImmediately(Lcom/godot/game/ModsPage;Landroid/view/View;Z)V
+
+    .line 2302
+    :goto_1
+    new-instance v2, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda10;
+
+    invoke-direct {v2, p0, p2}, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda10;-><init>(Lcom/godot/game/ModsPage$ModViewHolder;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    .line 2309
+    .local v2, "itemClick":Landroid/view/View$OnClickListener;
+    iget-object v3, p0, Lcom/godot/game/ModsPage$ModViewHolder;->card:Lcom/google/android/material/card/MaterialCardView;
+
+    invoke-virtual {v3, v2}, Lcom/google/android/material/card/MaterialCardView;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+
+    .line 2310
+    iget-object v3, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    invoke-static {v3, p1}, Lcom/godot/game/ModsPage;->-$$Nest$mfindBucket(Lcom/godot/game/ModsPage;Ljava/lang/String;)Lcom/godot/game/ModsPage$ModGroupBucket;
+
+    move-result-object v3
+
+    .line 2311
+    .local v3, "bucket":Lcom/godot/game/ModsPage$ModGroupBucket;
+    iget-object v7, p0, Lcom/godot/game/ModsPage$ModViewHolder;->handle:Landroid/widget/ImageView;
+
+    new-instance v8, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda11;
+
+    invoke-direct {v8, p0, v3, p2}, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda11;-><init>(Lcom/godot/game/ModsPage$ModViewHolder;Lcom/godot/game/ModsPage$ModGroupBucket;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    invoke-virtual {v7, v8}, Landroid/widget/ImageView;->setOnLongClickListener(Landroid/view/View$OnLongClickListener;)V
+
+    .line 2312
+    iget-object v7, p0, Lcom/godot/game/ModsPage$ModViewHolder;->handle:Landroid/widget/ImageView;
+
+    new-instance v8, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda1;
+
+    invoke-direct {v8, p0, p2}, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda1;-><init>(Lcom/godot/game/ModsPage$ModViewHolder;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    invoke-virtual {v7, v8}, Landroid/widget/ImageView;->setOnClickListener(Landroid/view/View$OnClickListener;)V"""
+    new_mvh_bind_details = """    .line 2296
+    iget-object v7, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    iget-object v8, v7, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v8}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+
+    move-result v8
+
+    if-eqz v8, :cond_mvh_legacy_bind
+
+    iget-object v2, p0, Lcom/godot/game/ModsPage$ModViewHolder;->card:Lcom/google/android/material/card/MaterialCardView;
+
+    move-object v0, v7
+
+    move v3, v1
+
+    move-object v1, v2
+
+    move-object v2, p2
+
+    move v5, v6
+
+    invoke-static/range {v0 .. v5}, Lcom/godot/game/TabletModsPageLayout;->bindWideModCard(Lcom/godot/game/ModsPage;Lcom/google/android/material/card/MaterialCardView;Lcom/godot/game/ExtraSettingsRepository$ModEntry;ZZZ)V
+
+    goto :goto_mvh_long_click
+
+    :cond_mvh_legacy_bind
+    if-eqz v5, :cond_2
+
+    .line 2297
+    invoke-direct {p0, p2, v2}, Lcom/godot/game/ModsPage$ModViewHolder;->rebuildDetails(Lcom/godot/game/ExtraSettingsRepository$ModEntry;Z)V
+
+    goto :goto_1
+
+    .line 2300
+    :cond_2
+    iget-object v2, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    iget-object v7, p0, Lcom/godot/game/ModsPage$ModViewHolder;->details:Landroid/widget/LinearLayout;
+
+    invoke-static {v2, v7, v3}, Lcom/godot/game/ModsPage;->-$$Nest$msetDetailsExpandedImmediately(Lcom/godot/game/ModsPage;Landroid/view/View;Z)V
+
+    .line 2302
+    :goto_1
+    new-instance v2, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda10;
+
+    invoke-direct {v2, p0, p2}, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda10;-><init>(Lcom/godot/game/ModsPage$ModViewHolder;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    .line 2309
+    .local v2, "itemClick":Landroid/view/View$OnClickListener;
+    iget-object v3, p0, Lcom/godot/game/ModsPage$ModViewHolder;->card:Lcom/google/android/material/card/MaterialCardView;
+
+    invoke-virtual {v3, v2}, Lcom/google/android/material/card/MaterialCardView;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+
+    .line 2310
+    iget-object v3, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    invoke-static {v3, p1}, Lcom/godot/game/ModsPage;->-$$Nest$mfindBucket(Lcom/godot/game/ModsPage;Ljava/lang/String;)Lcom/godot/game/ModsPage$ModGroupBucket;
+
+    move-result-object v3
+
+    .line 2311
+    .local v3, "bucket":Lcom/godot/game/ModsPage$ModGroupBucket;
+    iget-object v7, p0, Lcom/godot/game/ModsPage$ModViewHolder;->handle:Landroid/widget/ImageView;
+
+    new-instance v8, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda11;
+
+    invoke-direct {v8, p0, v3, p2}, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda11;-><init>(Lcom/godot/game/ModsPage$ModViewHolder;Lcom/godot/game/ModsPage$ModGroupBucket;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    invoke-virtual {v7, v8}, Landroid/widget/ImageView;->setOnLongClickListener(Landroid/view/View$OnLongClickListener;)V
+
+    .line 2312
+    iget-object v7, p0, Lcom/godot/game/ModsPage$ModViewHolder;->handle:Landroid/widget/ImageView;
+
+    new-instance v8, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda1;
+
+    invoke-direct {v8, p0, p2}, Lcom/godot/game/ModsPage$ModViewHolder$$ExternalSyntheticLambda1;-><init>(Lcom/godot/game/ModsPage$ModViewHolder;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    invoke-virtual {v7, v8}, Landroid/widget/ImageView;->setOnClickListener(Landroid/view/View$OnClickListener;)V
+
+    :goto_mvh_long_click"""
+    mvh = replace_once(mvh, old_mvh_bind_details, new_mvh_bind_details, 'ModsPage$ModViewHolder bind wide delegate')
+
+    # Guard applyExpandState when details == null
+    old_mvh_expand = """    .line 2363
+    if-nez p1, :cond_0
+
+    .line 2364
+    return-void"""
+    new_mvh_expand = """    .line 2363
+    if-eqz p1, :cond_expand_ret
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage$ModViewHolder;->details:Landroid/widget/LinearLayout;
+
+    if-nez v0, :cond_0
+
+    :cond_expand_ret
+    return-void"""
+    mvh = replace_once(mvh, old_mvh_expand, new_mvh_expand, 'ModsPage$ModViewHolder applyExpandState null guard')
+
+    # Guard applySelectionState for wide 2-col card (no details)
+    old_mvh_sel = """    .line 2351
+    iget-object v2, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    invoke-static {v2}, Lcom/godot/game/ModsPage;->-$$Nest$fgetexpandedModIds(Lcom/godot/game/ModsPage;)Ljava/util/Set;"""
+    new_mvh_sel = """    iget-object v2, p0, Lcom/godot/game/ModsPage$ModViewHolder;->details:Landroid/widget/LinearLayout;
+
+    if-nez v2, :cond_sel_legacy
+
+    iget-object v2, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    iget-object v3, p0, Lcom/godot/game/ModsPage$ModViewHolder;->card:Lcom/google/android/material/card/MaterialCardView;
+
+    invoke-static {v2, v3, p1, v0}, Lcom/godot/game/TabletModsPageLayout;->updateWideCardSelection(Lcom/godot/game/ModsPage;Lcom/google/android/material/card/MaterialCardView;Lcom/godot/game/ExtraSettingsRepository$ModEntry;Z)V
+
+    return-void
+
+    :cond_sel_legacy
+    .line 2351
+    iget-object v2, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    invoke-static {v2}, Lcom/godot/game/ModsPage;->-$$Nest$fgetexpandedModIds(Lcom/godot/game/ModsPage;)Ljava/util/Set;"""
+    mvh = replace_once(mvh, old_mvh_sel, new_mvh_sel, 'ModsPage$ModViewHolder applySelectionState wide delegate')
+
+    # Refresh wide sidebar counts + haptics + auto-enable prerequisites when per-card switch changes
+    old_mvh_switch_warn = """    .line 2287
+    iget-object v0, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    invoke-static {v0}, Lcom/godot/game/ModsPage;->-$$Nest$mupdateWarningBadge(Lcom/godot/game/ModsPage;)V"""
+    new_mvh_switch_warn = """    .line 2287
+    iget-object v0, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    invoke-static {v0}, Lcom/godot/game/ModsPage;->-$$Nest$mupdateWarningBadge(Lcom/godot/game/ModsPage;)V
+
+    iget-object v0, p0, Lcom/godot/game/ModsPage$ModViewHolder;->this$0:Lcom/godot/game/ModsPage;
+
+    iget-object v2, v0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
+
+    invoke-static {v2}, Lcom/godot/game/TabletHaptics;->vibrateToggle(Landroid/content/Context;)V
+
+    if-eqz p4, :cond_skip_auto_deps
+
+    invoke-static {v0, p2}, Lcom/godot/game/TabletModAssistantHelper;->onModEnabledCheckDeps(Lcom/godot/game/ModsPage;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+
+    :cond_skip_auto_deps
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->refreshWideSidebarCounts(Lcom/godot/game/ModsPage;)V"""
+    mvh = replace_once(mvh, old_mvh_switch_warn, new_mvh_switch_warn, 'ModsPage$ModViewHolder switch refreshWideSidebarCounts')
+
     with open(mvh_path, 'w', encoding='utf-8') as f:
         f.write(mvh)
 
@@ -3390,6 +4247,7 @@ def patch_package_and_strings(new_pkg, app_name_zh, app_name_en, app_name_hant):
             is_en = os.path.basename(root) == 'values'
             title = app_name_hant if is_hant else (app_name_en if is_en else app_name_zh)
             c = re.sub(r'<string name="godot_project_name_string">.*?</string>', f'<string name="godot_project_name_string">{title}</string>', c)
+            c = re.sub(r'<string name="game_home_title">.*?</string>', f'<string name="game_home_title">{title}</string>', c)
             c = c.replace('<string name="welcome_title">欢迎来到 StS2 手机版</string>', f'<string name="welcome_title">欢迎来到 {title}</string>')
             c = c.replace('<string name="welcome_title">Welcome to StS2 Mobile</string>', f'<string name="welcome_title">Welcome to {title}</string>')
             c = c.replace('<string name="welcome_title">歡迎使用 StS2 手機版</string>', f'<string name="welcome_title">歡迎使用 {title}</string>')
@@ -4462,6 +5320,14 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
         assert new_pkg.encode('utf-16le') in manifest_bin, f"{new_pkg} missing in AndroidManifest.xml"
         assert b'Lcom/godot/game/TabletGamePageLayout;' in c11
         assert b'Lcom/godot/game/TabletModsPageLayout;' in c11
+        assert b'Lcom/godot/game/TabletModCoverLoader;' in c11
+        assert b'Lcom/godot/game/TabletBootOverlayController;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopHistoryStore;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopFavoritesStore;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopWorkspaceLayout;' in c11
+        assert b'Lcom/godot/game/TabletHaptics;' in c11
+        assert b'Lcom/godot/game/TabletModMetaStore;' in c11
+        assert b'Lcom/godot/game/TabletWhatsNewDialog;' in c11
         assert b'Lcom/godot/game/TabletVersionManagerLayout;' in c11
         assert b'Lcom/godot/game/TabletSettingsPageLayout;' in c11
         assert b'Lcom/godot/game/TabletAboutPageLayout;' in c11
@@ -5927,6 +6793,605 @@ def patch_workshop_downloads_refactor(classes11):
     print("Workshop background download manager, service & UI hooks patched.")
 
 
+def patch_boot_overlay(classes11):
+    print("\n=== 11i. Patching GodotApp.smali (Boot Animation Overlay) & SteamWorkshopActivity.onResume ===")
+    ga_path = os.path.join(classes11, 'GodotApp.smali')
+    with open(ga_path, 'r', encoding='utf-8') as f:
+        ga = f.read()
+
+    if 'TabletBootOverlayController;->attach' not in ga:
+        ga = replace_once(
+            ga,
+            """    .line 172
+    invoke-direct {p0}, Lcom/godot/game/GodotApp;->applyConfiguredScreenOrientation()V""",
+            """    .line 172
+    invoke-direct {p0}, Lcom/godot/game/GodotApp;->applyConfiguredScreenOrientation()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletBootOverlayController;->attach(Lcom/godot/game/GodotApp;)V""",
+            'GodotApp.onCreate attach boot overlay',
+        )
+
+    if 'TabletBootOverlayController;->onMainLoopStarted' not in ga:
+        ga = replace_once(
+            ga,
+            """    .line 1015
+    invoke-super {p0}, Lorg/godotengine/godot/GodotActivity;->onGodotMainLoopStarted()V""",
+            """    .line 1015
+    invoke-super {p0}, Lorg/godotengine/godot/GodotActivity;->onGodotMainLoopStarted()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletBootOverlayController;->onMainLoopStarted(Lcom/godot/game/GodotApp;)V""",
+            'GodotApp.onGodotMainLoopStarted notify boot overlay',
+        )
+
+    if 'TabletBootOverlayController;->detach' not in ga:
+        ga = replace_once(
+            ga,
+            """    .line 988
+    :cond_0
+    iget-object v0, p0, Lcom/godot/game/GodotApp;->inGameOverlayController:Lcom/godot/game/InGameOverlayController;""",
+            """    .line 988
+    :cond_0
+    invoke-static {p0}, Lcom/godot/game/TabletBootOverlayController;->detach(Lcom/godot/game/GodotApp;)V
+
+    iget-object v0, p0, Lcom/godot/game/GodotApp;->inGameOverlayController:Lcom/godot/game/InGameOverlayController;""",
+            'GodotApp.onDestroy detach boot overlay',
+        )
+
+    with open(ga_path, 'w', encoding='utf-8') as f:
+        f.write(ga)
+
+    sw_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_path, 'r', encoding='utf-8') as f:
+        sw = f.read()
+
+    if 'TabletModAssistantHelper;->consumePendingWorkshopItem' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 206
+    const/4 v0, 0x1
+
+    iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->resumed:Z""",
+            """    .line 206
+    const/4 v0, 0x1
+
+    iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->resumed:Z
+
+    invoke-static {p0}, Lcom/godot/game/TabletModAssistantHelper;->consumePendingWorkshopItem(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            'SteamWorkshopActivity.onResume consume pending workshop item',
+        )
+
+    with open(sw_path, 'w', encoding='utf-8') as f:
+        f.write(sw)
+    print("Boot overlay & Workshop deep-link hooks patched.")
+
+
+def patch_workshop_workspace(classes11):
+    print("\n=== 13. Workshop seamless NavigationRail + persistent sidebar + browsing history ===")
+
+    # 1. GameSettingsActivity: zero-animation REORDER_TO_FRONT jump + tabletSelectNavTab bridge
+    gs_path = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gs_path, 'r', encoding='utf-8') as f:
+        gs = f.read()
+
+    old_open_ws = """.method public openSteamWorkshop()V
+    .locals 2
+
+    .line 1015
+    :try_start_0
+    new-instance v0, Landroid/content/Intent;
+
+    const-class v1, Lcom/godot/game/SteamWorkshopActivity;
+
+    invoke-direct {v0, p0, v1}, Landroid/content/Intent;-><init>(Landroid/content/Context;Ljava/lang/Class;)V
+
+    invoke-virtual {p0, v0}, Lcom/godot/game/GameSettingsActivity;->startActivity(Landroid/content/Intent;)V
+    :try_end_0
+    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0"""
+    new_open_ws = """.method public openSteamWorkshop()V
+    .locals 2
+
+    .line 1015
+    :try_start_0
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->openWorkshopFromSettings(Lcom/godot/game/GameSettingsActivity;)V
+    :try_end_0
+    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0"""
+    if 'TabletWorkshopWorkspaceLayout;->openWorkshopFromSettings' not in gs:
+        gs = replace_once(gs, old_open_ws, new_open_ws, 'GameSettingsActivity.openSteamWorkshop seamless transition')
+
+    if '.method public tabletSelectNavTab(I)V' not in gs:
+        bridge = """.method public tabletSelectNavTab(I)V
+    .locals 0
+    .param p1, "itemId"    # I
+
+    invoke-direct {p0, p1}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
+
+    return-void
+.end method
+
+"""
+        gs = replace_once(gs, '.method public tabletOpenModsTab()V', bridge + '.method public tabletOpenModsTab()V', 'GameSettingsActivity.tabletSelectNavTab bridge')
+
+    with open(gs_path, 'w', encoding='utf-8') as f:
+        f.write(gs)
+
+    # 2. SteamWorkshopActivity: public fields, bridges, persistent sidebar, history hooks, zero-anim back
+    sw_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_path, 'r', encoding='utf-8') as f:
+        sw = f.read()
+
+    for priv_field, pub_field in (
+        (
+            '.field private drawer:Landroid/widget/LinearLayout;',
+            '.field public drawer:Landroid/widget/LinearLayout;',
+        ),
+        (
+            '.field private drawerContent:Landroid/widget/LinearLayout;',
+            '.field public drawerContent:Landroid/widget/LinearLayout;',
+        ),
+        (
+            '.field private drawerScrim:Landroid/widget/FrameLayout;',
+            '.field public drawerScrim:Landroid/widget/FrameLayout;',
+        ),
+        (
+            '.field private drawerOpen:Z',
+            '.field public drawerOpen:Z',
+        ),
+        (
+            '.field private hasMoreResults:Z',
+            '.field public hasMoreResults:Z',
+        ),
+        (
+            '.field private workshopListTitle:Landroid/widget/TextView;',
+            '.field public workshopListTitle:Landroid/widget/TextView;',
+        ),
+    ):
+        if priv_field in sw:
+            sw = sw.replace(priv_field, pub_field, 1)
+
+    if '.method public tabletReplaceSearchItems(' not in sw:
+        ws_bridges = """.method public tabletReplaceSearchItems(Ljava/util/List;Z)V
+    .locals 1
+    .param p1, "items"    # Ljava/util/List;
+    .param p2, "showEmpty"    # Z
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->searchAdapter:Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;
+
+    if-eqz v0, :cond_ret
+
+    invoke-virtual {v0, p1, p2}, Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;->replace(Ljava/util/List;Z)V
+
+    :cond_ret
+    return-void
+.end method
+
+.method public tabletUpdateLoadMoreView()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->updateLoadMoreView()V
+
+    return-void
+.end method
+
+.method public tabletRebuildDrawerContent()V
+    .locals 0
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->rebuildDrawerContent()V
+
+    return-void
+.end method
+
+.method public tabletCloseDrawer()V
+    .locals 1
+
+    const/4 v0, 0x0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->toggleDrawer(Z)V
+
+    return-void
+.end method
+
+"""
+        sw = replace_once(sw, '.method public tabletBuildContent()Landroid/view/View;', ws_bridges + '.method public tabletBuildContent()Landroid/view/View;', 'SteamWorkshopActivity workspace bridges')
+
+    if 'TabletWorkshopWorkspaceLayout;->wrapRootContent' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 495
+    iget-object v5, p0, Lcom/godot/game/SteamWorkshopActivity;->drawer:Landroid/widget/LinearLayout;
+
+    neg-int v6, v3
+
+    int-to-float v6, v6
+
+    invoke-virtual {v5, v6}, Landroid/widget/LinearLayout;->setTranslationX(F)V
+
+    .line 496
+    return-object v0""",
+            """    .line 495
+    iget-object v5, p0, Lcom/godot/game/SteamWorkshopActivity;->drawer:Landroid/widget/LinearLayout;
+
+    neg-int v6, v3
+
+    int-to-float v6, v6
+
+    invoke-virtual {v5, v6}, Landroid/widget/LinearLayout;->setTranslationX(F)V
+
+    .line 496
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->wrapRootContent(Lcom/godot/game/SteamWorkshopActivity;Landroid/widget/FrameLayout;)Landroid/view/View;
+
+    move-result-object v0
+
+    return-object v0""",
+            'SteamWorkshopActivity.buildContent wrapRootContent',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->hideMenuButtonIfWide' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 578
+    .local v6, "nav":Lcom/google/android/material/button/MaterialButton;
+    if-eqz p1, :cond_1""",
+            """    .line 578
+    .local v6, "nav":Lcom/google/android/material/button/MaterialButton;
+    invoke-static {p0, v6, p1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->hideMenuButtonIfWide(Lcom/godot/game/SteamWorkshopActivity;Landroid/view/View;Z)V
+
+    if-eqz p1, :cond_1""",
+            'SteamWorkshopActivity.buildAppBar hideMenuButtonIfWide',
+        )
+
+    if 'cond_ws_toggle_normal' not in sw:
+        sw = replace_once(
+            sw,
+            """.method private toggleDrawer(Z)V
+    .locals 7
+    .param p1, "open"    # Z
+
+    .line 704""",
+            """.method private toggleDrawer(Z)V
+    .locals 7
+    .param p1, "open"    # Z
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->isWideWorkspace(Landroid/content/Context;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_ws_toggle_normal
+
+    const/4 v0, 0x0
+
+    iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->drawerOpen:Z
+
+    return-void
+
+    :cond_ws_toggle_normal
+    .line 704""",
+            'SteamWorkshopActivity.toggleDrawer wide-mode guard',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->afterRebuildDrawerContent' not in sw:
+        sw = replace_once(
+            sw,
+            """    invoke-virtual {v2, v1}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    .line 881
+    return-void""",
+            """    invoke-virtual {v2, v1}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->drawerContent:Landroid/widget/LinearLayout;
+
+    invoke-static {p0, v1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->afterRebuildDrawerContent(Lcom/godot/game/SteamWorkshopActivity;Landroid/widget/LinearLayout;)V
+
+    .line 881
+    return-void""",
+            'SteamWorkshopActivity.rebuildDrawerContent inject history and categories',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->onScreenChanged' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 699
+    :cond_5
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->refreshDownloadProgressBindings()V
+
+    .line 701
+    :goto_3
+    return-void""",
+            """    .line 699
+    :cond_5
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->refreshDownloadProgressBindings()V
+
+    .line 701
+    :goto_3
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->onScreenChanged(Lcom/godot/game/SteamWorkshopActivity;I)V
+
+    return-void""",
+            'SteamWorkshopActivity.showScreen onScreenChanged',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->recordItemViewed' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 1557
+    .local v0, "item":Lcom/godot/game/SteamWorkshopCatalog$Item;
+    iput-object p1, p0, Lcom/godot/game/SteamWorkshopActivity;->lastDetailResult:Lcom/godot/game/SteamWorkshopCatalog$Detail;""",
+            """    .line 1557
+    .local v0, "item":Lcom/godot/game/SteamWorkshopCatalog$Item;
+    iput-object p1, p0, Lcom/godot/game/SteamWorkshopActivity;->lastDetailResult:Lcom/godot/game/SteamWorkshopCatalog$Detail;
+
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->recordItemViewed(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$Detail;)V""",
+            'SteamWorkshopActivity.showDetailResult recordItemViewed',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->exitHistoryMode' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 1053
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->catalog:Lcom/godot/game/SteamWorkshopCatalog;""",
+            """    .line 1053
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->exitHistoryMode(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->catalog:Lcom/godot/game/SteamWorkshopCatalog;""",
+            'SteamWorkshopActivity.requestFirstPage exitHistoryMode',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->onResume' not in sw:
+        sw = replace_once(
+            sw,
+            """    invoke-static {p0}, Lcom/godot/game/TabletModAssistantHelper;->consumePendingWorkshopItem(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            """    invoke-static {p0}, Lcom/godot/game/TabletModAssistantHelper;->consumePendingWorkshopItem(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->onResume(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            'SteamWorkshopActivity.onResume workspace bind',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->onPause' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 224
+    const/4 v0, 0x0
+
+    iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->resumed:Z""",
+            """    .line 224
+    const/4 v0, 0x0
+
+    iput-boolean v0, p0, Lcom/godot/game/SteamWorkshopActivity;->resumed:Z
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->onPause(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            'SteamWorkshopActivity.onPause workspace unbind',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->onDestroy' not in sw:
+        sw = replace_once(
+            sw,
+            """    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->onActivityDestroyed(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            """    invoke-static {p0}, Lcom/godot/game/TabletWorkshopDownloadsPage;->onActivityDestroyed(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->onDestroy(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            'SteamWorkshopActivity.onDestroy workspace cleanup',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->onBackPressed' not in sw:
+        sw = replace_once(
+            sw,
+            """    :cond_ws_back_continue
+    .line 451""",
+            """    :cond_ws_back_continue
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->onBackPressed(Lcom/godot/game/SteamWorkshopActivity;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_ws_hist_back_done
+
+    return-void
+
+    :cond_ws_hist_back_done
+    .line 451""",
+            'SteamWorkshopActivity.onBackPressed history exit',
+        )
+        sw = replace_once(
+            sw,
+            """    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onBackPressed()V
+
+    .line 461
+    return-void""",
+            """    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onBackPressed()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->afterBackFinishTransition(Landroid/app/Activity;)V
+
+    .line 461
+    return-void""",
+            'SteamWorkshopActivity.onBackPressed zero-anim exit',
+        )
+
+    if '.method public tabletCloseDrawer()' in sw and '.method public tabletSetSearchGridColumns(' not in sw:
+        sw = replace_once(
+            sw,
+            """.method public tabletCloseDrawer()V
+    .locals 1
+
+    const/4 v0, 0x0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->toggleDrawer(Z)V
+
+    return-void
+.end method""",
+            """.method public tabletCloseDrawer()V
+    .locals 1
+
+    const/4 v0, 0x0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->toggleDrawer(Z)V
+
+    return-void
+.end method
+
+.method public tabletSetSearchGridColumns(I)V
+    .locals 3
+    .param p1, "columns"    # I
+
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity;->searchList:Landroidx/recyclerview/widget/RecyclerView;
+
+    if-nez v0, :cond_col_ok
+
+    return-void
+
+    :cond_col_ok
+    invoke-virtual {v0}, Landroidx/recyclerview/widget/RecyclerView;->getLayoutManager()Landroidx/recyclerview/widget/RecyclerView$LayoutManager;
+
+    move-result-object v1
+
+    instance-of v2, v1, Landroidx/recyclerview/widget/GridLayoutManager;
+
+    if-eqz v2, :cond_col_ret
+
+    check-cast v1, Landroidx/recyclerview/widget/GridLayoutManager;
+
+    invoke-virtual {v1, p1}, Landroidx/recyclerview/widget/GridLayoutManager;->setSpanCount(I)V
+
+    new-instance v2, Lcom/godot/game/SteamWorkshopActivity$WorkshopSpanSizeLookup;
+
+    invoke-direct {v2, p0, p1}, Lcom/godot/game/SteamWorkshopActivity$WorkshopSpanSizeLookup;-><init>(Lcom/godot/game/SteamWorkshopActivity;I)V
+
+    invoke-virtual {v1, v2}, Landroidx/recyclerview/widget/GridLayoutManager;->setSpanSizeLookup(Landroidx/recyclerview/widget/GridLayoutManager$SpanSizeLookup;)V
+
+    invoke-virtual {v0}, Landroidx/recyclerview/widget/RecyclerView;->invalidateItemDecorations()V
+
+    iget-object v1, p0, Lcom/godot/game/SteamWorkshopActivity;->searchAdapter:Lcom/godot/game/SteamWorkshopActivity$WorkshopListAdapter;
+
+    if-eqz v1, :cond_col_ret
+
+    invoke-virtual {v1}, Landroidx/recyclerview/widget/RecyclerView$Adapter;->notifyDataSetChanged()V
+
+    :cond_col_ret
+    return-void
+.end method""",
+            'SteamWorkshopActivity.tabletSetSearchGridColumns bridge',
+        )
+
+    # Dynamic persisted column count (1 col list / 2 col grid) on wide screens
+    old_ws_cols = """    new-instance v5, Landroidx/recyclerview/widget/GridLayoutManager;
+
+    const/4 v2, 0x2
+
+    invoke-direct {v5, p0, v2}, Landroidx/recyclerview/widget/GridLayoutManager;-><init>(Landroid/content/Context;I)V"""
+    new_ws_cols = """    new-instance v5, Landroidx/recyclerview/widget/GridLayoutManager;
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->getListColumns(Landroid/content/Context;)I
+
+    move-result v2
+
+    invoke-direct {v5, p0, v2}, Landroidx/recyclerview/widget/GridLayoutManager;-><init>(Landroid/content/Context;I)V"""
+    if 'TabletWorkshopWorkspaceLayout;->getListColumns' not in sw:
+        sw = replace_once(sw, old_ws_cols, new_ws_cols, 'SteamWorkshopActivity.buildListScreen persisted column count')
+
+    # List screen column toggle icon button (before search icon)
+    if 'TabletWorkshopWorkspaceLayout;->attachColumnToggleButton' not in sw:
+        sw = replace_once(
+            sw,
+            """    invoke-virtual {v4, v7}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    iput-object v7, p0, Lcom/godot/game/SteamWorkshopActivity;->workshopListSearchButton:Lcom/google/android/material/button/MaterialButton;
+
+    :cond_tablet_ws_search_done""",
+            """    invoke-virtual {v4, v7}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    iput-object v7, p0, Lcom/godot/game/SteamWorkshopActivity;->workshopListSearchButton:Lcom/google/android/material/button/MaterialButton;
+
+    invoke-static {p0, v4}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->attachColumnToggleButton(Lcom/godot/game/SteamWorkshopActivity;Landroid/widget/LinearLayout;)V
+
+    :cond_tablet_ws_search_done""",
+            'SteamWorkshopActivity.buildAppBar attachColumnToggleButton',
+        )
+
+    # Detail screen favorite star button (left of Open in Steam)
+    if 'TabletWorkshopWorkspaceLayout;->attachDetailFavoriteButton' not in sw:
+        sw = replace_once(
+            sw,
+            """    invoke-virtual {v4, v1}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    goto :goto_3
+
+    .line 621
+    .end local v1    # "web":Lcom/google/android/material/button/MaterialButton;""",
+            """    invoke-virtual {v4, v1}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    invoke-static {p0, v4}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->attachDetailFavoriteButton(Lcom/godot/game/SteamWorkshopActivity;Landroid/widget/LinearLayout;)V
+
+    goto :goto_3
+
+    .line 621
+    .end local v1    # "web":Lcom/google/android/material/button/MaterialButton;""",
+            'SteamWorkshopActivity.buildAppBar attachDetailFavoriteButton',
+        )
+
+    # Unify legacy checkTrackedUpdates into TabletWorkshopAutoUpdateHelper (single lock, single timestamp, no busy lockout)
+    old_check_manual = """.method private checkTrackedUpdates()V
+    .locals 1
+
+    .line 3322
+    const/4 v0, 0x1
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopActivity;->checkTrackedUpdates(Z)V
+
+    .line 3323
+    return-void
+.end method"""
+    new_check_manual = """.method private checkTrackedUpdates()V
+    .locals 0
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopAutoUpdateHelper;->manualCheck(Landroid/content/Context;)V
+
+    return-void
+.end method"""
+    if 'TabletWorkshopAutoUpdateHelper;->manualCheck' not in sw:
+        sw = replace_once(sw, old_check_manual, new_check_manual, 'SteamWorkshopActivity.checkTrackedUpdates -> unified manualCheck')
+
+    old_check_auto = """    iget-boolean v2, p0, Lcom/godot/game/SteamWorkshopActivity;->libraryVisible:Z
+
+    invoke-direct {p0, v2}, Lcom/godot/game/SteamWorkshopActivity;->checkTrackedUpdates(Z)V"""
+    new_check_auto = """    invoke-static {p0}, Lcom/godot/game/TabletWorkshopAutoUpdateHelper;->maybeAutoCheck(Landroid/content/Context;)V"""
+    if 'TabletWorkshopAutoUpdateHelper;->maybeAutoCheck' not in sw:
+        sw = replace_once(sw, old_check_auto, new_check_auto, 'SteamWorkshopActivity auto update -> unified maybeAutoCheck')
+
+    with open(sw_path, 'w', encoding='utf-8') as f:
+        f.write(sw)
+
+    # 3. WorkshopItemHolder: ★ gold prefix on favorited cards in browse/history/favorites lists
+    holder_path = os.path.join(classes11, 'SteamWorkshopActivity$WorkshopItemHolder.smali')
+    with open(holder_path, 'r', encoding='utf-8') as f:
+        wh = f.read()
+    if 'TabletWorkshopWorkspaceLayout;->formatItemTitle' not in wh:
+        wh = replace_once(
+            wh,
+            """    .line 1475
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity$WorkshopItemHolder;->title:Landroid/widget/TextView;
+
+    invoke-virtual {p1}, Lcom/godot/game/SteamWorkshopCatalog$Item;->getTitle()Ljava/lang/String;
+
+    move-result-object v1
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V""",
+            """    .line 1475
+    iget-object v0, p0, Lcom/godot/game/SteamWorkshopActivity$WorkshopItemHolder;->title:Landroid/widget/TextView;
+
+    invoke-virtual {p1}, Lcom/godot/game/SteamWorkshopCatalog$Item;->getTitle()Ljava/lang/String;
+
+    move-result-object v1
+
+    iget-object v2, p0, Lcom/godot/game/SteamWorkshopActivity$WorkshopItemHolder;->this$0:Lcom/godot/game/SteamWorkshopActivity;
+
+    invoke-static {v2, p1, v1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->formatItemTitle(Landroid/content/Context;Lcom/godot/game/SteamWorkshopCatalog$Item;Ljava/lang/String;)Ljava/lang/CharSequence;
+
+    move-result-object v1
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V""",
+            'WorkshopItemHolder.bind favorite star prefix',
+        )
+        with open(holder_path, 'w', encoding='utf-8') as f:
+            f.write(wh)
+    print("Workshop workspace, persistent sidebar, favorites, column toggle, and unified update hooks patched.")
+
+
 def main():
     global ORIG_UNPACKED, ORIG_BACKUP
     parser = argparse.ArgumentParser()
@@ -5986,6 +7451,8 @@ def main():
     patch_more_diagnostics_nav()
     patch_llm_log_analysis()
     patch_workshop_downloads_refactor(classes11)
+    patch_boot_overlay(classes11)
+    patch_workshop_workspace(classes11)
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

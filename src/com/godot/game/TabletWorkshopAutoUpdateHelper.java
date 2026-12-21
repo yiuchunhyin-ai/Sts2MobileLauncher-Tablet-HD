@@ -59,6 +59,21 @@ public final class TabletWorkshopAutoUpdateHelper {
         return context.getApplicationContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
+    public static int getLastAvailableCount(Context context) {
+        if (context == null) {
+            return 0;
+        }
+        try {
+            return WorkshopUpdateBlockStore.countUpdatableExcludingBlocked(context);
+        } catch (Throwable ignored) {
+            try {
+                return prefs(context).getInt(KEY_LAST_AVAILABLE, 0);
+            } catch (Throwable ignored2) {
+                return 0;
+            }
+        }
+    }
+
     /** 最近一次成功检查时间（取持久化记录与库条目 max(lastCheckedAtMs)，兼容已下载页顶栏的手动检查）。 */
     public static long getLastCheckAtMs(Context context) {
         if (context == null) {
@@ -144,11 +159,15 @@ public final class TabletWorkshopAutoUpdateHelper {
             boolean noEntries = false;
             try {
                 SteamWorkshopLibrary library = new SteamWorkshopLibrary(app);
+                SteamWorkshopLibrary.Scope scope = library.getCurrentScope();
+                java.io.File scopeRoot = scope != null ? scope.rootDir : null;
                 List<SteamWorkshopLibrary.Entry> entries = library.listEntries();
                 List<String> ids = new ArrayList<>();
                 if (entries != null) {
                     for (SteamWorkshopLibrary.Entry entry : entries) {
-                        if (entry != null && !TextUtils.isEmpty(entry.publishedFileId)) {
+                        if (entry != null
+                            && !TextUtils.isEmpty(entry.publishedFileId)
+                            && WorkshopUpdateBlockStore.isInstalledLocally(app, entry, scopeRoot)) {
                             ids.add(entry.publishedFileId);
                         }
                     }
