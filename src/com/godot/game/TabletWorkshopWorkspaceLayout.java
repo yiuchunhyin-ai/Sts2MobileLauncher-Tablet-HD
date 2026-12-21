@@ -57,6 +57,76 @@ public final class TabletWorkshopWorkspaceLayout {
     private static final WeakHashMap<SteamWorkshopActivity, Holder> HOLDERS = new WeakHashMap<>();
     private static final ExecutorService HISTORY_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private static volatile boolean pendingOpenDownloadsOnResume = false;
+
+    public static void openWorkshopDownloadsFromMods(Context ctx) {
+        if (ctx == null) {
+            return;
+        }
+        pendingOpenDownloadsOnResume = true;
+        try {
+            Intent intent = new Intent(ctx, SteamWorkshopActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            if (!(ctx instanceof Activity)) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            ctx.startActivity(intent);
+            if (ctx instanceof Activity) {
+                ((Activity) ctx).overridePendingTransition(0, 0);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 若当前为默认浏览条件（无搜索/无标签/非订阅），立即渲染上次缓存首屏（SWR）。 */
+    public static void maybeShowCachedDefaultFirstPage(final SteamWorkshopActivity activity) {
+        if (activity == null || activity.destroyed || activity.showingSubscriptions) {
+            return;
+        }
+        String q = activity.currentQuery != null ? activity.currentQuery.trim() : "";
+        String tag = TabletWorkshopCollectionHelper.getSelectedTag();
+        if (!q.isEmpty() || (tag != null && !tag.isEmpty()) || isLocalListMode(activity)) {
+            return;
+        }
+        final Context appCtx = activity.getApplicationContext();
+        HISTORY_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                final TabletWorkshopCacheHelper.CachedPage cached = TabletWorkshopCacheHelper.loadDefaultFirstPage(appCtx);
+                if (cached == null || cached.items.isEmpty()) {
+                    return;
+                }
+                MAIN_HANDLER.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (activity.destroyed || isLocalListMode(activity) || activity.lastSearchResult != null) {
+                            return;
+                        }
+                        activity.tabletReplaceSearchItems(cached.items, false);
+                    }
+                });
+            }
+        });
+    }
+
+    public static void maybeCacheDefaultFirstPage(SteamWorkshopActivity activity, SteamWorkshopCatalog.SearchResult result) {
+        if (activity == null || result == null || result.getPage() != 1 || activity.showingSubscriptions) {
+            return;
+        }
+        String q = activity.currentQuery != null ? activity.currentQuery.trim() : "";
+        String tag = TabletWorkshopCollectionHelper.getSelectedTag();
+        if (!q.isEmpty() || (tag != null && !tag.isEmpty())) {
+            return;
+        }
+        final Context appCtx = activity.getApplicationContext();
+        final SteamWorkshopCatalog.SearchResult res = result;
+        HISTORY_EXECUTOR.execute(new Runnable() {
+            @Override
+            public void run() {
+                TabletWorkshopCacheHelper.saveDefaultFirstPage(appCtx, res);
+            }
+        });
+    }
 
     private static final class Holder implements TabletWorkshopDownloadManager.DownloadObserver {
         final SteamWorkshopActivity activity;
@@ -836,6 +906,17 @@ public final class TabletWorkshopWorkspaceLayout {
             return;
         }
         h.bind();
+        if (pendingOpenDownloadsOnResume) {
+            pendingOpenDownloadsOnResume = false;
+            MAIN_HANDLER.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (!activity.destroyed) {
+                        TabletWorkshopDownloadsPage.showDownloadManager(activity);
+                    }
+                }
+            }, 120L);
+        }
         if (h.currentScreen == 0) {
             if (h.listMode == MODE_FAVORITES) {
                 refreshFavoritesList(activity);
@@ -1107,6 +1188,7 @@ public final class TabletWorkshopWorkspaceLayout {
         final Context appCtx = activity.getApplicationContext();
         final SteamWorkshopCatalog.Item item = detail.getItem();
         syncDetailFavoriteButton(activity, item);
+        TabletWorkshopCacheHelper.putDetail(detail);
         HISTORY_EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {

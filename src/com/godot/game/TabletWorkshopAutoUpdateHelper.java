@@ -133,15 +133,27 @@ public final class TabletWorkshopAutoUpdateHelper {
         startCheck(app, false);
     }
 
+    public interface UpdateCallback {
+        void onComplete(boolean ok, boolean noEntries, SteamWorkshopLibrary.UpdateSummary summary);
+    }
+
     /** 手动检查更新：无视限频，始终立即执行。 */
     public static void manualCheck(Context context) {
+        manualCheck(context, null);
+    }
+
+    public static void manualCheck(Context context, UpdateCallback callback) {
         if (context == null) {
             return;
         }
-        startCheck(context.getApplicationContext(), true);
+        startCheck(context.getApplicationContext(), true, callback);
     }
 
     private static void startCheck(final Context app, final boolean manual) {
+        startCheck(app, manual, null);
+    }
+
+    private static void startCheck(final Context app, final boolean manual, final UpdateCallback callback) {
         if (!RUNNING.compareAndSet(false, true)) {
             notifyStateChanged();
             return;
@@ -223,7 +235,13 @@ public final class TabletWorkshopAutoUpdateHelper {
                     } catch (Throwable ignored) {
                     }
                 }
-                if (manual) {
+                if (callback != null) {
+                    try {
+                        callback.onComplete(finalOk, finalNoEntries, finalSummary);
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (manual && callback == null) {
                     try {
                         Toast.makeText(app, manualResultMessage(app, finalOk, finalNoEntries, finalSummary), Toast.LENGTH_SHORT).show();
                     } catch (Throwable ignored) {

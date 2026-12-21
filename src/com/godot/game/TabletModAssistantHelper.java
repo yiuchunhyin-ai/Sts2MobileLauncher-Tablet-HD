@@ -619,9 +619,8 @@ public final class TabletModAssistantHelper {
         scLp.weight = 1f;
         root.addView(scroll, scLp);
 
-        // 底部动作栏
-        LinearLayout actionsRow = ExtraSettingsUi.horizontal(ctx);
-        actionsRow.setGravity(Gravity.CENTER_VERTICAL);
+        // 底部动作栏：改为 2 + 3 双行布局，避免 5 按钮挤在一行导致文字截断（如「查看工」「完整信」）
+        LinearLayout actionsWrap = ExtraSettingsUi.vertical(ctx);
         LinearLayout.LayoutParams actLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         actLp.topMargin = ExtraSettingsUi.dp(ctx, 14);
 
@@ -630,13 +629,32 @@ public final class TabletModAssistantHelper {
             .setPositiveButton(TabletUiHelper.tr(ctx, "关闭", "關閉", "Close"), null)
             .create();
 
+        // 第 1 行：主要操作（查看工坊 / 完整信息）
+        LinearLayout rowPrimary = ExtraSettingsUi.horizontal(ctx);
+        rowPrimary.setGravity(Gravity.CENTER_VERTICAL);
+
+        MaterialButton btnInfo = buildDialogActionBtn(
+            ctx,
+            TabletUiHelper.tr(ctx, "完整信息", "完整資訊", "Full Info"),
+            R.drawable.ic_info_24,
+            ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
+            ExtraSettingsUi.COLOR_SECONDARY_CONTAINER
+        );
+        btnInfo.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dialog.dismiss();
+                page.tabletOpenModDetails(entry, enabled);
+            }
+        });
+
         if (!TextUtils.isEmpty(workshopId)) {
             MaterialButton btnWs = buildDialogActionBtn(
                 ctx,
                 TabletUiHelper.tr(ctx, "查看工坊", "查看工坊", "Workshop"),
                 R.drawable.ic_steam_24,
                 ExtraSettingsUi.COLOR_PRIMARY,
-                Color.argb(34, 166, 211, 183)
+                Color.argb(38, 166, 211, 183)
             );
             btnWs.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -645,8 +663,16 @@ public final class TabletModAssistantHelper {
                     requestOpenWorkshopItem(ctx, workshopId);
                 }
             });
-            actionsRow.addView(btnWs, dialogBtnLp(ctx, false));
+            rowPrimary.addView(btnWs, dialogBtnLp(ctx, false));
+            rowPrimary.addView(btnInfo, dialogBtnLp(ctx, true));
+        } else {
+            rowPrimary.addView(btnInfo, dialogBtnLp(ctx, false));
         }
+        actionsWrap.addView(rowPrimary, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 第 2 行：次要操作（多选 / 备注 / 删除）
+        LinearLayout rowSecondary = ExtraSettingsUi.horizontal(ctx);
+        rowSecondary.setGravity(Gravity.CENTER_VERTICAL);
 
         MaterialButton btnSelect = buildDialogActionBtn(
             ctx,
@@ -678,21 +704,6 @@ public final class TabletModAssistantHelper {
             }
         });
 
-        MaterialButton btnInfo = buildDialogActionBtn(
-            ctx,
-            TabletUiHelper.tr(ctx, "完整信息", "完整資訊", "Info"),
-            R.drawable.ic_info_24,
-            ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
-            ExtraSettingsUi.COLOR_SECONDARY_CONTAINER
-        );
-        btnInfo.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                dialog.dismiss();
-                page.tabletOpenModDetails(entry, enabled);
-            }
-        });
-
         MaterialButton btnDelete = buildDialogActionBtn(
             ctx,
             TabletUiHelper.tr(ctx, "删除", "刪除", "Delete"),
@@ -708,11 +719,14 @@ public final class TabletModAssistantHelper {
             }
         });
 
-        actionsRow.addView(btnSelect, dialogBtnLp(ctx, !TextUtils.isEmpty(workshopId)));
-        actionsRow.addView(btnNote, dialogBtnLp(ctx, true));
-        actionsRow.addView(btnInfo, dialogBtnLp(ctx, true));
-        actionsRow.addView(btnDelete, dialogBtnLp(ctx, true));
-        root.addView(actionsRow, actLp);
+        rowSecondary.addView(btnSelect, dialogBtnLp(ctx, false));
+        rowSecondary.addView(btnNote, dialogBtnLp(ctx, true));
+        rowSecondary.addView(btnDelete, dialogBtnLp(ctx, true));
+        LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        secLp.topMargin = ExtraSettingsUi.dp(ctx, 8);
+        actionsWrap.addView(rowSecondary, secLp);
+
+        root.addView(actionsWrap, actLp);
 
         dialog.show();
     }

@@ -7,9 +7,11 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -39,22 +41,22 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /**
- * 游戏启动动画覆盖层（借鉴 SlayTheAmethystModded 的 BootOverlayController）：
- * - GodotApp.onCreate() 完成后 0ms 覆盖冷启动黑屏；
- * - 纯 Canvas 双环星轨动画（零位图分配，硬件加速，低开销不拖慢 Godot 加载）；
- * - 展示已启用 MOD 数量、实时已用时间计时器、低频扫描 godot.log 尾部的加载阶段文案；
- * - 三重自动安全退出：
- *   1) onGodotMainLoopStarted 后用 PixelCopy 对 SurfaceView 采样 16x9 缩略图，非纯黑像素 >= 3% 自动淡出；
- *   2) godot.log 出现游戏进度/主画面就绪关键字自动淡出；
- *   3) 3 秒后右下角淡入轻量「隐藏遮罩」按钮兜底。
+ * 游戏启动动画覆盖层 v2（「尖塔星门 · 符文星轨」）：
+ * - GodotApp.onCreate() 后 0ms 覆盖黑屏；
+ * - 移除右下角「隐藏遮罩」按钮，依靠三重自动检测安全淡出：
+ *   1) onGodotMainLoopStarted + PixelCopy 连续 2 帧采样非纯黑像素 >= 3%（参考 BootOverlayFrameDismissGate）；
+ *   2) godot.log 出现主画面/预加载就绪关键字；
+ *   3) 最长等待兜底超时（避免极端异常设备永久卡死遮罩）。
+ * - 纯 Canvas 硬件加速绘制（粒子数组预分配、零 GC、低 CPU 开销不拖慢 Godot 加载）：
+ *   深空漂浮余烬微粒 + 24 符文刻度环 + SweepGradient 流光主环 + 反向双星轨 + 能量脉冲涟漪 + 棱镜尖塔徽标 + 极光流动进度条。
  */
 public final class TabletBootOverlayController {
     private static final String TAG = "Sts2BootOverlay";
-    private static final long MIN_VISIBLE_MS = 1400L;
+    private static final long MIN_VISIBLE_MS = 1600L;
     private static final long LOG_POLL_INTERVAL_MS = 480L;
-    private static final long PIXEL_CHECK_INTERVAL_MS = 1100L;
-    private static final long SKIP_BTN_SHOW_DELAY_MS = 3000L;
-    private static final long FADE_OUT_MS = 450L;
+    private static final long PIXEL_CHECK_INTERVAL_MS = 950L;
+    private static final long FADE_OUT_MS = 520L;
+    private static final int REQUIRED_NON_BLACK_FRAMES = 2;
     private static final int LOG_TAIL_MAX_BYTES = 32 * 1024;
     private static final int SAMPLE_W = 16;
     private static final int SAMPLE_H = 9;
@@ -86,10 +88,7 @@ public final class TabletBootOverlayController {
         MAIN.post(new Runnable() {
             @Override
             public void run() {
-                if (activity.isFinishing() || activity.isDestroyed()) {
-                    return;
-                }
-                if (SESSIONS.containsKey(activity)) {
+                if (activity.isFinishing() || activity.isDestroyed() || SESSIONS.containsKey(activity)) {
                     return;
                 }
                 Session session = new Session(activity);
@@ -128,16 +127,18 @@ public final class TabletBootOverlayController {
         final GodotApp activity;
         final long startMs = SystemClock.elapsedRealtime();
         FrameLayout root;
-        OrbitRingView orbitView;
+        SpireParticleFieldView particleView;
+        SpireGateView gateView;
+        AuroraBarView auroraBar;
         TextView stageView;
         TextView modCountView;
         TextView timerView;
-        TextView skipBtn;
         Bitmap sampleBitmap;
         volatile boolean disposed = false;
         volatile boolean dismissing = false;
         volatile boolean mainLoopStarted = false;
         volatile boolean pixelCopyInFlight = false;
+        int consecutiveNonBlack = 0;
         volatile long lastLogLength = -1L;
         int idleTipIndex = 0;
         String lastLogStage = "";
@@ -152,13 +153,8 @@ public final class TabletBootOverlayController {
                 if (timerView != null) {
                     timerView.setText(formatElapsed(elapsedMs));
                 }
-                if (skipBtn != null && skipBtn.getVisibility() != View.VISIBLE && elapsedMs >= SKIP_BTN_SHOW_DELAY_MS) {
-                    skipBtn.setVisibility(View.VISIBLE);
-                    skipBtn.setAlpha(0f);
-                    skipBtn.animate().alpha(1f).setDuration(260L).start();
-                }
-                if (TextUtils.isEmpty(lastLogStage) && stageView != null && elapsedMs > 5000L && (elapsedMs / 4000L) != idleTipIndex) {
-                    idleTipIndex = (int) (elapsedMs / 4000L);
+                if (TextUtils.isEmpty(lastLogStage) && stageView != null && elapsedMs > 5000L && (elapsedMs / 4200L) != idleTipIndex) {
+                    idleTipIndex = (int) (elapsedMs / 4200L);
                     stageView.setText(pickIdleTip(activity, idleTipIndex));
                 }
                 MAIN.postDelayed(this, 500L);
@@ -199,47 +195,63 @@ public final class TabletBootOverlayController {
                 return;
             }
             root = new FrameLayout(activity);
-            root.setClickable(true); // 拦截启动期间误触背后黑屏
+            root.setClickable(true);
             root.setFocusable(true);
             root.setBackground(buildBackgroundDrawable());
 
-            // 中央内容列
+            // 1. 全屏漂浮星尘余烬层
+            particleView = new SpireParticleFieldView(activity);
+            root.addView(particleView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+
+            // 2. 中央「尖塔星门 · 符文星轨」视觉焦点
             LinearLayout center = ExtraSettingsUi.vertical(activity);
             center.setGravity(Gravity.CENTER_HORIZONTAL);
 
-            int orbPx = ExtraSettingsUi.dp(activity, 108);
-            orbitView = new OrbitRingView(activity);
-            center.addView(orbitView, new LinearLayout.LayoutParams(orbPx, orbPx));
+            int gatePx = ExtraSettingsUi.dp(activity, 152);
+            gateView = new SpireGateView(activity);
+            center.addView(gateView, new LinearLayout.LayoutParams(gatePx, gatePx));
 
             TextView title = new TextView(activity);
-            title.setText(TabletUiHelper.tr(activity, "正在启动杀戮尖塔 2", "正在啟動殺戮尖塔 2", "Launching Slay the Spire 2"));
-            title.setTextSize(21f);
+            title.setText(TabletUiHelper.tr(activity, "杀戮尖塔 2 HD", "殺戮尖塔 2 HD", "Slay the Spire 2 HD"));
+            title.setTextSize(23f);
             title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            title.setTextColor(Color.rgb(241, 244, 250));
+            title.setTextColor(Color.rgb(241, 245, 250));
+            title.setLetterSpacing(0.06f);
             title.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            tLp.topMargin = ExtraSettingsUi.dp(activity, 20);
+            tLp.topMargin = ExtraSettingsUi.dp(activity, 18);
             center.addView(title, tLp);
 
             stageView = new TextView(activity);
-            stageView.setText(TabletUiHelper.tr(activity, "正在初始化游戏引擎…", "正在初始化遊戲引擎…", "Initializing game engine…"));
+            stageView.setText(TabletUiHelper.tr(activity, "正在唤醒尖塔星门…", "正在喚醒尖塔星門…", "Awakening the Spire…"));
             stageView.setTextSize(13f);
             stageView.setTextColor(Color.rgb(166, 211, 183));
             stageView.setGravity(Gravity.CENTER);
             stageView.setMaxLines(2);
             stageView.setEllipsize(TextUtils.TruncateAt.END);
-            int maxW = ExtraSettingsUi.dp(activity, 460);
-            stageView.setMaxWidth(maxW);
+            stageView.setMaxWidth(ExtraSettingsUi.dp(activity, 480));
             LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sLp.topMargin = ExtraSettingsUi.dp(activity, 10);
+            sLp.topMargin = ExtraSettingsUi.dp(activity, 8);
             center.addView(stageView, sLp);
 
-            // 元信息胶囊：已启用模组数 · 已用时间
+            // 细长极光流动进度条
+            auroraBar = new AuroraBarView(activity);
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ExtraSettingsUi.dp(activity, 248),
+                ExtraSettingsUi.dp(activity, 4)
+            );
+            barLp.topMargin = ExtraSettingsUi.dp(activity, 16);
+            center.addView(auroraBar, barLp);
+
+            // 元信息胶囊：已启用模组数 · 实时耗时
             LinearLayout metaPill = ExtraSettingsUi.horizontal(activity);
             metaPill.setGravity(Gravity.CENTER_VERTICAL);
             GradientDrawable pillBg = new GradientDrawable();
-            pillBg.setColor(Color.argb(120, 25, 29, 38));
-            pillBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(54, 143, 150, 165));
+            pillBg.setColor(Color.argb(115, 22, 27, 36));
+            pillBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(58, 166, 211, 183));
             pillBg.setCornerRadius(ExtraSettingsUi.dp(activity, 999));
             metaPill.setBackground(pillBg);
             metaPill.setPadding(ExtraSettingsUi.dp(activity, 14), ExtraSettingsUi.dp(activity, 5), ExtraSettingsUi.dp(activity, 14), ExtraSettingsUi.dp(activity, 5));
@@ -247,13 +259,13 @@ public final class TabletBootOverlayController {
             modCountView = new TextView(activity);
             modCountView.setText(TabletUiHelper.tr(activity, "正在读取模组配置…", "正在讀取模組設定…", "Reading mod config…"));
             modCountView.setTextSize(12f);
-            modCountView.setTextColor(Color.rgb(194, 199, 211));
+            modCountView.setTextColor(Color.rgb(200, 206, 218));
             metaPill.addView(modCountView);
 
             TextView sep = new TextView(activity);
             sep.setText("  ·  ");
             sep.setTextSize(12f);
-            sep.setTextColor(Color.rgb(120, 128, 142));
+            sep.setTextColor(Color.rgb(112, 124, 138));
             metaPill.addView(sep);
 
             timerView = new TextView(activity);
@@ -267,42 +279,26 @@ public final class TabletBootOverlayController {
             mLp.topMargin = ExtraSettingsUi.dp(activity, 14);
             center.addView(metaPill, mLp);
 
-            FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            );
             root.addView(center, cLp);
 
-            // 右下角「隐藏遮罩」兜底按钮（延迟 3s 显示）
-            skipBtn = new TextView(activity);
-            skipBtn.setText(TabletUiHelper.tr(activity, "隐藏遮罩", "隱藏遮罩", "Hide overlay"));
-            skipBtn.setTextSize(12f);
-            skipBtn.setTextColor(Color.rgb(194, 199, 211));
-            GradientDrawable skipBg = new GradientDrawable();
-            skipBg.setColor(Color.argb(145, 25, 29, 38));
-            skipBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(72, 143, 150, 165));
-            skipBg.setCornerRadius(ExtraSettingsUi.dp(activity, 999));
-            skipBtn.setBackground(skipBg);
-            skipBtn.setPadding(ExtraSettingsUi.dp(activity, 14), ExtraSettingsUi.dp(activity, 7), ExtraSettingsUi.dp(activity, 14), ExtraSettingsUi.dp(activity, 7));
-            skipBtn.setClickable(true);
-            skipBtn.setFocusable(true);
-            skipBtn.setVisibility(View.GONE);
-            skipBtn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    fadeOutAndDispose("user_skip");
-                }
-            });
-            FrameLayout.LayoutParams skLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
-            int margin = ExtraSettingsUi.dp(activity, 24);
-            skLp.setMargins(margin, margin, margin, margin);
-            root.addView(skipBtn, skLp);
-
-            host.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            orbitView.start();
+            host.addView(root, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            ));
+            particleView.start();
+            gateView.start();
+            auroraBar.start();
 
             loadModCountAsync();
             MAIN.postDelayed(tickRunnable, 500L);
             MAIN.postDelayed(logPollRunnable, 600L);
             MAIN.postDelayed(pixelCheckRunnable, MIN_VISIBLE_MS);
-            Log.i(TAG, "attached boot overlay");
+            Log.i(TAG, "attached boot overlay v2 (no skip button)");
         }
 
         void markMainLoopStarted() {
@@ -444,17 +440,21 @@ public final class TabletBootOverlayController {
                         for (int y = 0; y < SAMPLE_H; y++) {
                             for (int x = 0; x < SAMPLE_W; x++) {
                                 int px = target.getPixel(x, y);
-                                int r = Color.red(px);
-                                int g = Color.green(px);
-                                int b = Color.blue(px);
-                                if (r > NON_BLACK_THRESHOLD || g > NON_BLACK_THRESHOLD || b > NON_BLACK_THRESHOLD) {
+                                if (Color.red(px) > NON_BLACK_THRESHOLD
+                                    || Color.green(px) > NON_BLACK_THRESHOLD
+                                    || Color.blue(px) > NON_BLACK_THRESHOLD) {
                                     nonBlack++;
                                 }
                             }
                         }
-                        // 超过 3% 的采样点非纯黑 => Godot 原生进度条或画面已真正渲染出来
+                        // 连续 2 帧采样非纯黑 >= 3%，防止 Godot 初始闪帧导致过早淡出
                         if (nonBlack * 100 >= total * 3) {
-                            fadeOutAndDispose("pixel_non_black:" + nonBlack + "/" + total);
+                            consecutiveNonBlack++;
+                            if (consecutiveNonBlack >= REQUIRED_NON_BLACK_FRAMES) {
+                                fadeOutAndDispose("pixel_confirmed:" + nonBlack + "/" + total);
+                            }
+                        } else {
+                            consecutiveNonBlack = 0;
                         }
                     }
                 }, MAIN);
@@ -477,7 +477,7 @@ public final class TabletBootOverlayController {
             }
             root.setClickable(false);
             root.setFocusable(false);
-            root.animate().alpha(0f).setDuration(FADE_OUT_MS).withEndAction(new Runnable() {
+            root.animate().alpha(0f).scaleX(1.03f).scaleY(1.03f).setDuration(FADE_OUT_MS).withEndAction(new Runnable() {
                 @Override
                 public void run() {
                     disposeImmediate();
@@ -492,9 +492,17 @@ public final class TabletBootOverlayController {
             disposed = true;
             stopCallbacks();
             SESSIONS.remove(activity);
-            if (orbitView != null) {
-                orbitView.stop();
-                orbitView = null;
+            if (particleView != null) {
+                particleView.stop();
+                particleView = null;
+            }
+            if (gateView != null) {
+                gateView.stop();
+                gateView = null;
+            }
+            if (auroraBar != null) {
+                auroraBar.stop();
+                auroraBar = null;
             }
             if (root != null) {
                 if (root.getParent() instanceof ViewGroup) {
@@ -569,9 +577,7 @@ public final class TabletBootOverlayController {
         String[] lines = tail.split("\\r?\\n");
         for (int i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) {
             String raw = lines[i].trim();
-            if (raw.isEmpty()) {
-                continue;
-            }
+            if (raw.isEmpty()) continue;
             String low = raw.toLowerCase(Locale.ROOT);
             if (low.contains(".pck")) {
                 return TabletUiHelper.tr(ctx, "正在挂载模组资源包…", "正在掛載模組資源包…", "Mounting mod resource packs…");
@@ -603,64 +609,165 @@ public final class TabletBootOverlayController {
         if (slot == 1) {
             return TabletUiHelper.tr(ctx, "正在后台初始化模组资源与补丁…", "正在背景初始化模組資源與修補…", "Initializing mod assets & patches in background…");
         }
-        return TabletUiHelper.tr(ctx, "游戏加载进度条出现后本画面会自动淡出", "遊戲載入進度條出現後本畫面會自動淡出", "This overlay fades out automatically when loading appears");
+        return TabletUiHelper.tr(ctx, "游戏画面就绪后本动画会自动淡出", "遊戲畫面就緒後本動畫會自動淡出", "This animation fades out automatically when ready");
     }
 
     private static String formatElapsed(long ms) {
         long sec = Math.max(0L, ms / 1000L);
-        long m = sec / 60L;
-        long s = sec % 60L;
-        return String.format(Locale.US, "%02d:%02d", m, s);
+        return String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L);
     }
 
     private static GradientDrawable buildBackgroundDrawable() {
-        GradientDrawable gd = new GradientDrawable(
+        return new GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
-            new int[] { Color.rgb(18, 26, 26), Color.rgb(15, 17, 23), Color.rgb(13, 19, 25) }
+            new int[] { Color.rgb(12, 22, 26), Color.rgb(11, 14, 21), Color.rgb(10, 20, 24) }
         );
-        return gd;
     }
 
-    /** 轻量化双环星轨 + 呼吸光晕纯 Canvas 动画视图（贴合全 App 薄荷绿主题）。 */
-    private static final class OrbitRingView extends View {
-        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint arcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint innerArcPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint centerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final android.graphics.Path centerPath = new android.graphics.Path();
-        private final RectF outerRect = new RectF();
-        private final RectF innerRect = new RectF();
+    /** 28 颗漂浮余烬微粒背景（预分配数组，零 GC，轻量化硬件加速）。 */
+    private static final class SpireParticleFieldView extends View {
+        private static final int COUNT = 28;
+        private final float[] px = new float[COUNT];
+        private final float[] py = new float[COUNT];
+        private final float[] speed = new float[COUNT];
+        private final float[] radius = new float[COUNT];
+        private final float[] phase = new float[COUNT];
+        private final int[] colors = new int[COUNT];
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bgGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private ValueAnimator animator;
-        private float progress = 0f;
+        private float t = 0f;
+        private float lastW = 0f;
+        private float lastH = 0f;
 
-        OrbitRingView(Context context) {
+        SpireParticleFieldView(Context context) {
             super(context);
-            trackPaint.setStyle(Paint.Style.STROKE);
-            trackPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 3));
-            trackPaint.setColor(Color.argb(36, 166, 211, 183));
-
-            arcPaint.setStyle(Paint.Style.STROKE);
-            arcPaint.setStrokeCap(Paint.Cap.ROUND);
-            arcPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 3.5f));
-            arcPaint.setColor(Color.rgb(166, 211, 183));
-
-            innerArcPaint.setStyle(Paint.Style.STROKE);
-            innerArcPaint.setStrokeCap(Paint.Cap.ROUND);
-            innerArcPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 2.5f));
-            innerArcPaint.setColor(Color.argb(180, 120, 174, 212));
-
-            dotPaint.setStyle(Paint.Style.FILL);
-            dotPaint.setColor(Color.rgb(225, 245, 233));
+            long seed = 0x5A3E7B19L;
+            for (int i = 0; i < COUNT; i++) {
+                seed = seed * 6364136223846793005L + 1442695040888963407L;
+                px[i] = ((seed >>> 16) & 0xFFFF) / 65535f;
+                seed = seed * 6364136223846793005L + 1442695040888963407L;
+                py[i] = ((seed >>> 16) & 0xFFFF) / 65535f;
+                seed = seed * 6364136223846793005L + 1442695040888963407L;
+                speed[i] = 0.018f + (((seed >>> 16) & 0xFFFF) / 65535f) * 0.032f;
+                radius[i] = ExtraSettingsUi.dp(context, 1.4f + (i % 4) * 0.7f);
+                phase[i] = (i * 0.73f);
+                colors[i] = (i % 3 == 0)
+                    ? Color.rgb(120, 198, 224)
+                    : (i % 2 == 0 ? Color.rgb(166, 211, 183) : Color.rgb(218, 245, 228));
+            }
         }
 
         void start() {
-            if (animator != null && animator.isRunning()) {
-                return;
+            if (animator != null && animator.isRunning()) return;
+            animator = ValueAnimator.ofFloat(0f, 100f);
+            animator.setDuration(100000L);
+            animator.setRepeatCount(ValueAnimator.INFINITE);
+            animator.setInterpolator(new LinearInterpolator());
+            animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    t = (Float) animation.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            animator.start();
+        }
+
+        void stop() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
             }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            if (w != lastW || h != lastH) {
+                lastW = w;
+                lastH = h;
+                bgGlow.setShader(new RadialGradient(
+                    w * 0.5f, h * 0.45f, Math.max(w, h) * 0.55f,
+                    Color.argb(46, 86, 178, 152),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+                ));
+            }
+            canvas.drawRect(0, 0, w, h, bgGlow);
+
+            for (int i = 0; i < COUNT; i++) {
+                float yNorm = (py[i] - t * speed[i]) % 1f;
+                if (yNorm < 0f) yNorm += 1f;
+                float xNorm = px[i] + (float) Math.sin(t * 0.9f + phase[i]) * 0.012f;
+                float fade = (float) Math.sin(yNorm * Math.PI);
+                float twinkle = 0.55f + 0.45f * (float) Math.sin(t * 2.4f + phase[i]);
+                int alpha = Math.max(0, Math.min(255, (int) (fade * twinkle * 155f)));
+                int c = colors[i];
+                paint.setColor(Color.argb(alpha, Color.red(c), Color.green(c), Color.blue(c)));
+                canvas.drawCircle(xNorm * w, yNorm * h, radius[i], paint);
+            }
+        }
+    }
+
+    /** 「尖塔星门 · 符文星轨」核心动画：24 符文刻度 + SweepGradient 流光主环 + 反向双星轨 + 脉冲涟漪 + 棱镜尖塔徽标。 */
+    private static final class SpireGateView extends View {
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint ripplePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint sweepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint innerOrbitPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint cometPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint centerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint centerEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path spirePath = new Path();
+        private final RectF outerRect = new RectF();
+        private final RectF innerRect = new RectF();
+        private final android.graphics.Matrix rotMatrix = new android.graphics.Matrix();
+        private SweepGradient sweepShader;
+        private ValueAnimator animator;
+        private float progress = 0f;
+        private float lastDim = 0f;
+
+        SpireGateView(Context context) {
+            super(context);
+            trackPaint.setStyle(Paint.Style.STROKE);
+            trackPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 1.5f));
+            trackPaint.setColor(Color.argb(38, 166, 211, 183));
+
+            tickPaint.setStyle(Paint.Style.STROKE);
+            tickPaint.setStrokeCap(Paint.Cap.ROUND);
+            tickPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 1.8f));
+
+            ripplePaint.setStyle(Paint.Style.STROKE);
+            ripplePaint.setStrokeWidth(ExtraSettingsUi.dp(context, 1.5f));
+
+            sweepPaint.setStyle(Paint.Style.STROKE);
+            sweepPaint.setStrokeCap(Paint.Cap.ROUND);
+            sweepPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 4.2f));
+
+            innerOrbitPaint.setStyle(Paint.Style.STROKE);
+            innerOrbitPaint.setStrokeCap(Paint.Cap.ROUND);
+            innerOrbitPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 2.2f));
+            innerOrbitPaint.setColor(Color.argb(190, 122, 194, 224));
+
+            cometPaint.setStyle(Paint.Style.FILL);
+            cometPaint.setColor(Color.rgb(230, 250, 238));
+
+            centerEdgePaint.setStyle(Paint.Style.STROKE);
+            centerEdgePaint.setStrokeWidth(ExtraSettingsUi.dp(context, 1.2f));
+            centerEdgePaint.setColor(Color.argb(210, 222, 248, 234));
+        }
+
+        void start() {
+            if (animator != null && animator.isRunning()) return;
             animator = ValueAnimator.ofFloat(0f, 1f);
-            animator.setDuration(2400L);
+            animator.setDuration(2800L);
             animator.setRepeatCount(ValueAnimator.INFINITE);
             animator.setInterpolator(new LinearInterpolator());
             animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
@@ -685,51 +792,160 @@ public final class TabletBootOverlayController {
             super.onDraw(canvas);
             float w = getWidth();
             float h = getHeight();
+            if (w <= 0 || h <= 0) return;
             float cx = w * 0.5f;
             float cy = h * 0.5f;
-            float maxR = Math.min(w, h) * 0.44f;
-            float innerR = maxR * 0.68f;
+            float maxR = Math.min(w, h) * 0.42f;
+            float tickOuterR = maxR * 1.13f;
+            float tickInnerR = maxR * 1.06f;
+            float innerR = maxR * 0.69f;
 
-            // 呼吸光晕
+            if (lastDim != Math.min(w, h)) {
+                lastDim = Math.min(w, h);
+                sweepShader = new SweepGradient(
+                    cx, cy,
+                    new int[] {
+                        Color.TRANSPARENT,
+                        Color.argb(40, 120, 198, 224),
+                        Color.rgb(166, 211, 183),
+                        Color.rgb(225, 250, 235),
+                        Color.TRANSPARENT
+                    },
+                    new float[] { 0f, 0.48f, 0.80f, 0.94f, 1f }
+                );
+                sweepPaint.setShader(sweepShader);
+            }
+
             float pulse = 0.5f + 0.5f * (float) Math.sin(progress * Math.PI * 2.0);
-            float glowR = maxR * (0.9f + pulse * 0.25f);
+
+            // 1. 呼吸光晕
             glowPaint.setShader(new RadialGradient(
-                cx, cy, glowR,
-                Color.argb((int) (46 + pulse * 30), 166, 211, 183),
+                cx, cy, maxR * (0.95f + pulse * 0.25f),
+                Color.argb((int) (52 + pulse * 34), 130, 210, 186),
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP
             ));
-            canvas.drawCircle(cx, cy, glowR, glowPaint);
+            canvas.drawCircle(cx, cy, maxR * (0.95f + pulse * 0.25f), glowPaint);
 
-            // 外环底轨 & 旋转主弧
+            // 2. 周期扩散能量涟漪环
+            float rip1 = progress;
+            float ripR = maxR * (0.45f + rip1 * 0.72f);
+            ripplePaint.setColor(Color.argb((int) ((1f - rip1) * 90f), 166, 211, 183));
+            canvas.drawCircle(cx, cy, ripR, ripplePaint);
+
+            // 3. 外层 24 符文刻度环
+            for (int i = 0; i < 24; i++) {
+                double a = Math.toRadians(i * 15.0 + progress * 20f);
+                float cos = (float) Math.cos(a);
+                float sin = (float) Math.sin(a);
+                boolean major = (i % 6 == 0);
+                float wave = 0.45f + 0.55f * (float) Math.sin(progress * Math.PI * 2.0 - i * 0.45);
+                int alpha = Math.max(25, Math.min(220, (int) ((major ? 190 : 105) * wave)));
+                tickPaint.setColor(Color.argb(alpha, 166, 211, 183));
+                float rIn = major ? maxR * 1.02f : tickInnerR;
+                float rOut = major ? maxR * 1.16f : tickOuterR;
+                canvas.drawLine(cx + cos * rIn, cy + sin * rIn, cx + cos * rOut, cy + sin * rOut, tickPaint);
+            }
+
+            // 4. 外环底轨 + SweepGradient 流光旋转环
             outerRect.set(cx - maxR, cy - maxR, cx + maxR, cy + maxR);
             canvas.drawOval(outerRect, trackPaint);
             float outerAngle = progress * 360f;
-            canvas.drawArc(outerRect, outerAngle - 90f, 110f, false, arcPaint);
+            rotMatrix.setRotate(outerAngle, cx, cy);
+            sweepShader.setLocalMatrix(rotMatrix);
+            canvas.drawArc(outerRect, outerAngle - 20f, 320f, false, sweepPaint);
 
-            // 轨道高亮光点
-            double rad = Math.toRadians(outerAngle - 90f + 110f);
-            float dx = cx + (float) (Math.cos(rad) * maxR);
-            float dy = cy + (float) (Math.sin(rad) * maxR);
-            canvas.drawCircle(dx, dy, arcPaint.getStrokeWidth() * 0.9f, dotPaint);
+            // 主环彗星头部高光
+            double cRad = Math.toRadians(outerAngle - 22f);
+            float hx = cx + (float) Math.cos(cRad) * maxR;
+            float hy = cy + (float) Math.sin(cRad) * maxR;
+            canvas.drawCircle(hx, hy, sweepPaint.getStrokeWidth() * 0.95f, cometPaint);
 
-            // 内环反向细弧
+            // 5. 内环反向双星轨
             innerRect.set(cx - innerR, cy - innerR, cx + innerR, cy + innerR);
-            float innerAngle = -progress * 360f * 1.4f;
-            canvas.drawArc(innerRect, innerAngle, 86f, false, innerArcPaint);
-            canvas.drawArc(innerRect, innerAngle + 180f, 52f, false, innerArcPaint);
+            float innerAngle = -progress * 360f * 1.6f;
+            canvas.drawArc(innerRect, innerAngle, 96f, false, innerOrbitPaint);
+            canvas.drawArc(innerRect, innerAngle + 180f, 64f, false, innerOrbitPaint);
 
-            // 中心小菱形（呼应尖塔徽标）
-            float s = maxR * (0.19f + pulse * 0.03f);
-            centerPaint.setShader(new LinearGradient(cx, cy - s, cx, cy + s,
-                Color.rgb(200, 236, 214), Color.rgb(122, 186, 152), Shader.TileMode.CLAMP));
-            centerPath.reset();
-            centerPath.moveTo(cx, cy - s * 1.35f);
-            centerPath.lineTo(cx + s * 0.85f, cy);
-            centerPath.lineTo(cx, cy + s * 1.35f);
-            centerPath.lineTo(cx - s * 0.85f, cy);
-            centerPath.close();
-            canvas.drawPath(centerPath, centerPaint);
+            // 6. 中央呼吸棱镜尖塔徽标
+            float s = maxR * (0.24f + pulse * 0.035f);
+            centerPaint.setShader(new LinearGradient(
+                cx, cy - s * 1.4f, cx, cy + s * 1.4f,
+                Color.rgb(225, 250, 236),
+                Color.rgb(92, 168, 146),
+                Shader.TileMode.CLAMP
+            ));
+            spirePath.reset();
+            spirePath.moveTo(cx, cy - s * 1.45f);
+            spirePath.lineTo(cx + s * 0.78f, cy + s * 0.1f);
+            spirePath.lineTo(cx, cy + s * 1.35f);
+            spirePath.lineTo(cx - s * 0.78f, cy + s * 0.1f);
+            spirePath.close();
+            canvas.drawPath(spirePath, centerPaint);
+            canvas.drawPath(spirePath, centerEdgePaint);
+        }
+    }
+
+    /** 底部细长极光流动进度条。 */
+    private static final class AuroraBarView extends View {
+        private final Paint trackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private ValueAnimator animator;
+        private float pos = 0f;
+
+        AuroraBarView(Context context) {
+            super(context);
+            trackPaint.setColor(Color.argb(42, 143, 150, 165));
+        }
+
+        void start() {
+            if (animator != null && animator.isRunning()) return;
+            animator = ValueAnimator.ofFloat(-0.4f, 1.4f);
+            animator.setDuration(1900L);
+            animator.setRepeatCount(ValueAnimator.INFINITE);
+            animator.setInterpolator(new LinearInterpolator());
+            animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator animation) {
+                    pos = (Float) animation.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            animator.start();
+        }
+
+        void stop() {
+            if (animator != null) {
+                animator.cancel();
+                animator = null;
+            }
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = h * 0.5f;
+            rect.set(0, 0, w, h);
+            canvas.drawRoundRect(rect, r, r, trackPaint);
+
+            float segW = w * 0.36f;
+            float left = pos * w - segW * 0.5f;
+            float right = left + segW;
+            barPaint.setShader(new LinearGradient(
+                left, 0, right, 0,
+                new int[] { Color.TRANSPARENT, Color.rgb(120, 198, 224), Color.rgb(166, 211, 183), Color.TRANSPARENT },
+                new float[] { 0f, 0.35f, 0.65f, 1f },
+                Shader.TileMode.CLAMP
+            ));
+            canvas.save();
+            canvas.clipRect(0, 0, w, h);
+            rect.set(left, 0, right, h);
+            canvas.drawRoundRect(rect, r, r, barPaint);
+            canvas.restore();
         }
     }
 }

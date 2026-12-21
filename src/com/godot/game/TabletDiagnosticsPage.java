@@ -16,6 +16,12 @@ public final class TabletDiagnosticsPage {
     }
 
     public static View create(final GameSettingsActivity activity, final ExtraSettingsActions actions) {
+        // 进入诊断页后清除待消费的启动异常徽章点，避免圆点一直常亮
+        try {
+            StartupHealthTracker.clearPendingLaunchState(activity);
+            TabletRailDownloadWidget.notifyLocalStateChanged();
+        } catch (Throwable ignored) {
+        }
         ScrollView scroll = new ScrollView(activity);
         LinearLayout content = ExtraSettingsUi.vertical(activity);
         int pad = ExtraSettingsUi.dp(activity, 28);
@@ -47,6 +53,11 @@ public final class TabletDiagnosticsPage {
             new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
+                    try {
+                        StartupHealthTracker.clearPendingLaunchState(activity);
+                        TabletRailDownloadWidget.notifyLocalStateChanged();
+                    } catch (Throwable ignored) {
+                    }
                     TabletCrashDiagnosticsHelper.openDiagnostics(activity, actions);
                 }
             }

@@ -5325,6 +5325,7 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
         assert b'Lcom/godot/game/TabletWorkshopHistoryStore;' in c11
         assert b'Lcom/godot/game/TabletWorkshopFavoritesStore;' in c11
         assert b'Lcom/godot/game/TabletWorkshopWorkspaceLayout;' in c11
+        assert b'Lcom/godot/game/TabletWorkshopCacheHelper;' in c11
         assert b'Lcom/godot/game/TabletHaptics;' in c11
         assert b'Lcom/godot/game/TabletModMetaStore;' in c11
         assert b'Lcom/godot/game/TabletWhatsNewDialog;' in c11
@@ -7353,8 +7354,124 @@ def patch_workshop_workspace(classes11):
     if 'TabletWorkshopAutoUpdateHelper;->maybeAutoCheck' not in sw:
         sw = replace_once(sw, old_check_auto, new_check_auto, 'SteamWorkshopActivity auto update -> unified maybeAutoCheck')
 
+    if 'TabletWorkshopWorkspaceLayout;->maybeShowCachedDefaultFirstPage' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 1053
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->exitHistoryMode(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            """    .line 1053
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->exitHistoryMode(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->maybeShowCachedDefaultFirstPage(Lcom/godot/game/SteamWorkshopActivity;)V""",
+            'SteamWorkshopActivity.requestFirstPage SWR cache instant show',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->maybeCacheDefaultFirstPage' not in sw:
+        sw = replace_once(
+            sw,
+            """    .line 1083
+    iput-object p1, p0, Lcom/godot/game/SteamWorkshopActivity;->lastSearchResult:Lcom/godot/game/SteamWorkshopCatalog$SearchResult;""",
+            """    .line 1083
+    iput-object p1, p0, Lcom/godot/game/SteamWorkshopActivity;->lastSearchResult:Lcom/godot/game/SteamWorkshopCatalog$SearchResult;
+
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->maybeCacheDefaultFirstPage(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$SearchResult;)V""",
+            'SteamWorkshopActivity.showSearchResults SWR cache save',
+        )
+
     with open(sw_path, 'w', encoding='utf-8') as f:
         f.write(sw)
+
+    # 2b. SteamWorkshopCatalog: fix killer ConnectionPool(0, 1ms) & HTTP/1.1-only lock + reuse shared client
+    cat_path = os.path.join(classes11, 'SteamWorkshopCatalog.smali')
+    with open(cat_path, 'r', encoding='utf-8') as f:
+        cat = f.read()
+
+    old_tablet_client = """.method public final tabletHttpClient()Lokhttp3/OkHttpClient;
+    .locals 1
+
+    sget-object v0, Lcom/godot/game/WorkshopHttpRouteMode;->DEFAULT:Lcom/godot/game/WorkshopHttpRouteMode;
+
+    invoke-direct {p0, v0}, Lcom/godot/game/SteamWorkshopCatalog;->createWorkshopBrowseClient(Lcom/godot/game/WorkshopHttpRouteMode;)Lokhttp3/OkHttpClient;
+
+    move-result-object v0
+
+    return-object v0
+.end method"""
+    new_tablet_client = """.method public final tabletHttpClient()Lokhttp3/OkHttpClient;
+    .locals 1
+
+    invoke-static {}, Lcom/godot/game/TabletWorkshopCacheHelper;->getSharedClient()Lokhttp3/OkHttpClient;
+
+    move-result-object v0
+
+    return-object v0
+.end method"""
+    if 'TabletWorkshopCacheHelper;->getSharedClient' not in cat:
+        cat = replace_once(cat, old_tablet_client, new_tablet_client, 'SteamWorkshopCatalog.tabletHttpClient shared pool')
+
+    old_pool = """    .line 958
+    sget-object v0, Lokhttp3/Protocol;->HTTP_1_1:Lokhttp3/Protocol;
+
+    invoke-static {v0}, Lkotlin/collections/CollectionsKt;->listOf(Ljava/lang/Object;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->protocols(Ljava/util/List;)Lokhttp3/OkHttpClient$Builder;
+
+    .line 959
+    new-instance v0, Lokhttp3/ConnectionPool;
+
+    const-wide/16 v1, 0x1
+
+    sget-object v3, Ljava/util/concurrent/TimeUnit;->MILLISECONDS:Ljava/util/concurrent/TimeUnit;
+
+    const/4 v4, 0x0
+
+    invoke-direct {v0, v4, v1, v2, v3}, Lokhttp3/ConnectionPool;-><init>(IJLjava/util/concurrent/TimeUnit;)V
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->connectionPool(Lokhttp3/ConnectionPool;)Lokhttp3/OkHttpClient$Builder;"""
+    new_pool = """    .line 958
+    sget-object v0, Lokhttp3/Protocol;->HTTP_2:Lokhttp3/Protocol;
+
+    sget-object v1, Lokhttp3/Protocol;->HTTP_1_1:Lokhttp3/Protocol;
+
+    filled-new-array {v0, v1}, [Lokhttp3/Protocol;
+
+    move-result-object v0
+
+    invoke-static {v0}, Ljava/util/Arrays;->asList([Ljava/lang/Object;)Ljava/util/List;
+
+    move-result-object v0
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->protocols(Ljava/util/List;)Lokhttp3/OkHttpClient$Builder;
+
+    .line 959
+    new-instance v0, Lokhttp3/ConnectionPool;
+
+    const-wide/16 v1, 0x5
+
+    sget-object v3, Ljava/util/concurrent/TimeUnit;->MINUTES:Ljava/util/concurrent/TimeUnit;
+
+    const/16 v4, 0x8
+
+    invoke-direct {v0, v4, v1, v2, v3}, Lokhttp3/ConnectionPool;-><init>(IJLjava/util/concurrent/TimeUnit;)V
+
+    invoke-virtual {p0, v0}, Lokhttp3/OkHttpClient$Builder;->connectionPool(Lokhttp3/ConnectionPool;)Lokhttp3/OkHttpClient$Builder;"""
+    if 'const/16 v4, 0x8' not in cat:
+        cat = replace_once(cat, old_pool, new_pool, 'SteamWorkshopCatalog ConnectionPool(8, 5min) + HTTP/2')
+
+    with open(cat_path, 'w', encoding='utf-8') as f:
+        f.write(cat)
+
+    # 2c. AndroidManifest: clearTaskOnLaunch="true" on GameSettingsActivity so reopening APK returns to Game page
+    manifest_path = os.path.join(TARGET_BASE, 'AndroidManifest.xml')
+    with open(manifest_path, 'r', encoding='utf-8') as f:
+        mf = f.read()
+    old_gs_act = 'android:name="com.godot.game.GameSettingsActivity"'
+    if 'clearTaskOnLaunch' not in mf:
+        mf = replace_once(mf, old_gs_act, 'android:clearTaskOnLaunch="true" ' + old_gs_act, 'GameSettingsActivity clearTaskOnLaunch')
+        with open(manifest_path, 'w', encoding='utf-8') as f:
+            f.write(mf)
 
     # 3. WorkshopItemHolder: ★ gold prefix on favorited cards in browse/history/favorites lists
     holder_path = os.path.join(classes11, 'SteamWorkshopActivity$WorkshopItemHolder.smali')

@@ -567,7 +567,7 @@ public final class TabletWorkshopCollectionHelper {
             @Override
             public void run() {
                 try {
-                    OkHttpClient client = activity.catalog.tabletHttpClient();
+                    OkHttpClient client = TabletWorkshopCacheHelper.getSharedClient();
                     String url = "https://steamcommunity.com/sharedfiles/filedetails/?id=" + colId + "&l=schinese";
                     Request req = new Request.Builder()
                         .url(url)

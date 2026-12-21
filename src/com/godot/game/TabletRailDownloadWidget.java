@@ -117,9 +117,59 @@ public final class TabletRailDownloadWidget {
     private static volatile boolean openModsOnNextResume = false;
     private static volatile int pendingNavOrderOnResume = 0;
     private static volatile boolean pendingLaunchOnResume = false;
+    private static volatile boolean lifecycleHookInstalled = false;
+    private static volatile int startedActivities = 0;
+    private static volatile long backgroundedAtMs = 0L;
+    private static volatile boolean returnToGameOnForeground = false;
     private static volatile RailStatusSnapshot lastStatusSnapshot = new RailStatusSnapshot(true, true, 0, false, false);
 
     private TabletRailDownloadWidget() {
+    }
+
+    private static void ensureLifecycleHook(GameSettingsActivity activity) {
+        if (lifecycleHookInstalled || activity == null) {
+            return;
+        }
+        android.app.Application app = activity.getApplication();
+        if (app == null) {
+            return;
+        }
+        lifecycleHookInstalled = true;
+        startedActivities = 1;
+        app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(android.app.Activity a, android.os.Bundle b) {}
+
+            @Override
+            public void onActivityStarted(android.app.Activity a) {
+                boolean wasBg = (startedActivities == 0);
+                startedActivities++;
+                if (wasBg && backgroundedAtMs > 0L && (System.currentTimeMillis() - backgroundedAtMs) >= 1200L) {
+                    returnToGameOnForeground = true;
+                }
+                backgroundedAtMs = 0L;
+            }
+
+            @Override
+            public void onActivityResumed(android.app.Activity a) {}
+
+            @Override
+            public void onActivityPaused(android.app.Activity a) {}
+
+            @Override
+            public void onActivityStopped(android.app.Activity a) {
+                startedActivities = Math.max(0, startedActivities - 1);
+                if (startedActivities == 0) {
+                    backgroundedAtMs = System.currentTimeMillis();
+                }
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(android.app.Activity a, android.os.Bundle outState) {}
+
+            @Override
+            public void onActivityDestroyed(android.app.Activity a) {}
+        });
     }
 
     public static RailStatusSnapshot getLatestStatusSnapshot() {
@@ -142,24 +192,32 @@ public final class TabletRailDownloadWidget {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
+        ensureLifecycleHook(activity);
         if (pendingLaunchOnResume) {
             pendingLaunchOnResume = false;
             pendingNavOrderOnResume = 0;
             openModsOnNextResume = false;
+            returnToGameOnForeground = false;
             activity.launchGame();
             return;
         }
         if (pendingNavOrderOnResume > 0) {
             int order = pendingNavOrderOnResume;
             pendingNavOrderOnResume = 0;
+            returnToGameOnForeground = false;
             int targetId = navIdForOrder(order);
             if (targetId != 0) {
                 activity.tabletSelectNavTab(targetId);
             }
-        }
-        if (openModsOnNextResume) {
+        } else if (openModsOnNextResume) {
             openModsOnNextResume = false;
+            returnToGameOnForeground = false;
             activity.tabletOpenModsTab();
+        } else if (returnToGameOnForeground) {
+            returnToGameOnForeground = false;
+            if (activity.currentTabId != R.id.nav_game) {
+                activity.tabletSelectNavTab(R.id.nav_game);
+            }
         }
         Holder h = HOLDERS.get(activity);
         if (h == null) {

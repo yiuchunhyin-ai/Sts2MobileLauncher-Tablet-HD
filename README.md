@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.4.0-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.4.1-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.0">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.4.0-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.1">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.4.1-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.4.0`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.4.1`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
 
 - **横屏全面平板化 + 竖屏零回归**：游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多（设置与关于）均按平板双栏大屏重构；竖屏自动切换单列底栏布局，核心能力保持同步。
 - **创意工坊无缝直达 & 工作台重构**：与主界面共享统一的左侧 `NavigationRail`、零动画直达切换、常驻筛选侧栏（浏览 / 浏览记录 / 已收藏 / 分组分类 / 排序 / 时间筛选 / 合集导入），并支持 1 列列表 / 2 列网格自由切换与详情页收藏星标。
@@ -31,7 +31,7 @@
 - **游戏启动过渡动画**：针对大量 MOD 加载时的启动黑屏问题，加入 0ms 启动遮罩动画（实时计时 + 日志尾读取 + 首帧非黑画面自动淡出）。
 - **独立项目定位 & 不含游戏本体**：独立包名可与手机原版同机共存；需要用户自行导入合法拥有的 PC 版游戏数据。
 
-> 当前版本：**`v1.4.0`**（`versionCode = 1400`）  
+> 当前版本：**`v1.4.1`**（`versionCode = 1401`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -56,6 +56,16 @@
 
 ---
 
+## v1.4.1 更新亮点
+
+- **模组标签推理与详情弹窗优化**：过滤兜底泛型标签「内容」，优先保留原生标签并按名称/描述/ID 推理高置信度分类标签；详情弹窗底部 5 按钮改为 `2 + 3` 双行布局，解决文字截断；「允许加载 MOD」总开关移至左侧栏底部。
+- **检查更新操作闭环**：副标题新增可点击 `N 个可更新 ↑` 胶囊直达工坊下载抽屉，检查完毕弹窗引导「去工坊更新」，可更新卡片显示 `可更新` 标识。
+- **工坊与启动 5 项零风险提速**：工坊列表客户端启用 `ConnectionPool(8, 5min)` + `HTTP/2` 并复用单例连接池；默认首屏 SWR 磁盘缓存进页先显后刷；详情页 5 分钟内存 TTL 缓存写入；模组页单次 IO 缓存可更新 ID；启动遮罩双帧非黑确认门。
+- **启动过渡动画 v2**：移除右下角「隐藏遮罩」按钮，升级为「尖塔星门 · 符文星轨」动效（粒子场 + 符文星轨 + 极光进度条）。
+- **两项问题修复**：进入诊断页或运行异常诊断后自动清除 `pending_launch` 并刷新角标（解决诊断徽章常亮）；退出重进 App 自动回到「游戏」首页。
+
+---
+
 ## v1.4.0 更新亮点
 
 - **模组管理页重构**：采用与全 App 统一的冷灰蓝 + 薄荷绿配色，常驻左侧筛选栏（搜索 / 状态含已收藏 / 按标签自动填充分类 / 排序支持名称·更新时间·大小与升降序 / 导入 MOD / MOD 方案），右侧两列封面卡片（修复封面加载、支持 `★` 收藏与「新」徽章、点击弹窗详情与前置自动启用、长按多选），右上角新增「检查更新」按钮并显示可更新数量。
@@ -76,7 +86,7 @@
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或留白 | **专为平板大屏重构全模块横屏工作台**，同时兼容竖屏模式 |
 | 导航与快捷启动 | 无全局状态提示；工坊页与主页面割裂 | 全模块统一左侧 **`NavigationRail`** + **6 项状态红点 / 数字角标** + 底部常驻 **「▶ 启动」FAB** 与 **后台下载进度微件** |
 | 创意工坊体验 | 抽屉式筛选、前台单任务阻塞下载 | **常驻筛选栏 + 离线浏览记录/收藏 + 1/2 列切换** + `dataSync` 多并发后台下载与统一更新检查 |
-| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.4.0`** / `versionCode=1400`），内置 **API → Atom → latest** 三级容错直装更新 |
+| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.4.1`** / `versionCode=1401`），内置 **API → Atom → latest** 三级容错直装更新 |
 | 扩展能力 | 基础启动、本地 MOD 启禁 | 新增**启动过渡动画**、**Mod 分享口令与二分排障**、**局内快捷键条**、**崩溃归因与安全模式**、**AI 日志助手**、**存档锁定** |
 
 ---
@@ -85,7 +95,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.4.0](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.0)
+- **最新版本**：[Releases · v1.4.1](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.1)
 - **安装包**：`Slay-The-Spire-2-HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 
@@ -133,10 +143,10 @@
 
 ```powershell
 # 正式覆盖版（com.megacrit.sts2pad，与手机原版隔离）
-python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.4.0 --version-code 1400
+python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.4.1 --version-code 1401
 
 # 共存预览版（com.megacrit.sts2tab，可与原版/正式版同时安装）
-python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.4.0 --version-code 1400
+python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.4.1 --version-code 1401
 ```
 
 后续跟进上游原版升级详见 [UPGRADE_GUIDE.md](UPGRADE_GUIDE.md)。
