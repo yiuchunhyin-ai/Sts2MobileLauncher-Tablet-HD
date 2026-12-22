@@ -146,6 +146,7 @@ public final class TabletWorkshopWorkspaceLayout {
         boolean bound = false;
         boolean wideMode = false;
         boolean showingHistory = false;
+        boolean leavingForNav = false;
         int listMode = MODE_BROWSE;
         int currentScreen = 0;
 
@@ -573,10 +574,34 @@ public final class TabletWorkshopWorkspaceLayout {
             return;
         }
         TabletPageTransition.markCrossActivityFrom(3);
+        markLeavingForNav(activity);
         TabletRailDownloadWidget.requestOpenTabOnResume(menuOrder);
         Intent intent = new Intent(activity, GameSettingsActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         startActivityNoSystemAnim(activity, intent);
+    }
+
+    /** 标记当前正从工坊切往启动器其它模块（避免 onPause 清零 libraryReady 导致卡片短暂转圈）。 */
+    public static void markLeavingForNav(SteamWorkshopActivity activity) {
+        if (activity == null) {
+            return;
+        }
+        Holder h = HOLDERS.get(activity);
+        if (h != null) {
+            h.leavingForNav = true;
+        }
+    }
+
+    /** 供 SteamWorkshopActivity.onPause / buildDownloadControl 判断是否处于离页切换过渡中。 */
+    public static boolean isLeavingForNav(SteamWorkshopActivity activity) {
+        if (activity == null) {
+            return false;
+        }
+        if (activity.isFinishing()) {
+            return true;
+        }
+        Holder h = HOLDERS.get(activity);
+        return h != null && h.leavingForNav;
     }
 
     public static void requestLaunchFromWorkshop(SteamWorkshopActivity activity) {
@@ -591,6 +616,228 @@ public final class TabletWorkshopWorkspaceLayout {
     }
 
     // --- Layout assembly ---
+
+    private static final String TAG_SUPPLY_FOOTER = "tablet_ws_supply_footer";
+    private static final WeakHashMap<SteamWorkshopActivity, View> SUPPLY_FOOTERS = new WeakHashMap<>();
+    private static final WeakHashMap<SteamWorkshopActivity, TextView> CHANNEL_PILLS = new WeakHashMap<>();
+    private static volatile boolean sSyncingSupplySwitch = false;
+
+    public static void registerDownloadsChannelPill(SteamWorkshopActivity activity, TextView pill) {
+        if (activity != null && pill != null) {
+            CHANNEL_PILLS.put(activity, pill);
+        }
+    }
+
+    /** 任意入口（侧栏底栏 / 下载管理页胶囊 / 工坊设置）切换补给站开关后，立即同步所有可见 UI。 */
+    public static void syncSupplyStationUi(Context context) {
+        boolean on = SteamWorkshopPreferences.isSupplyStationEnabled(context);
+        for (java.util.Map.Entry<SteamWorkshopActivity, View> entry : new java.util.ArrayList<>(SUPPLY_FOOTERS.entrySet())) {
+            SteamWorkshopActivity act = entry.getKey();
+            View footer = entry.getValue();
+            if (act != null && !act.destroyed && footer != null) {
+                refreshSupplyFooterView(act, footer, on);
+            }
+        }
+        for (java.util.Map.Entry<SteamWorkshopActivity, TextView> entry : new java.util.ArrayList<>(CHANNEL_PILLS.entrySet())) {
+            SteamWorkshopActivity act = entry.getKey();
+            TextView pill = entry.getValue();
+            if (act != null && !act.destroyed && pill != null) {
+                TabletWorkshopDownloadsPage.refreshChannelPillStyle(act, pill);
+            }
+        }
+    }
+
+    private static void ensureSupplyFooterInDrawer(final SteamWorkshopActivity activity, LinearLayout drawer) {
+        if (activity == null || drawer == null) {
+            return;
+        }
+        View existing = drawer.findViewWithTag(TAG_SUPPLY_FOOTER);
+        if (existing != null) {
+            SUPPLY_FOOTERS.put(activity, existing);
+            refreshSupplyFooterView(activity, existing, SteamWorkshopPreferences.isSupplyStationEnabled(activity));
+            return;
+        }
+        LinearLayout card = ExtraSettingsUi.vertical(activity);
+        card.setTag(TAG_SUPPLY_FOOTER);
+        int ph = ExtraSettingsUi.dp(activity, 9);
+        int pv = ExtraSettingsUi.dp(activity, 5);
+        card.setPadding(ph, pv, ph, pv);
+
+        LinearLayout topRow = ExtraSettingsUi.horizontal(activity);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView title = ExtraSettingsUi.text(
+            activity,
+            TabletUiHelper.tr(activity, "免登录下载", "免登入下載", "No-login DL"),
+            12f,
+            ExtraSettingsUi.COLOR_ON_SURFACE,
+            Typeface.BOLD
+        );
+        title.setSingleLine(true);
+        title.setIncludeFontPadding(false);
+        topRow.addView(title, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+
+        TextView helpBtn = ExtraSettingsUi.text(activity, "?", 11f, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Typeface.BOLD);
+        helpBtn.setGravity(Gravity.CENTER);
+        helpBtn.setIncludeFontPadding(false);
+        helpBtn.setBackground(TabletUiHelper.makeRoundedBg(
+            ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+            ExtraSettingsUi.COLOR_OUTLINE,
+            ExtraSettingsUi.dp(activity, 1),
+            ExtraSettingsUi.dp(activity, 9)
+        ));
+        int hSz = ExtraSettingsUi.dp(activity, 17);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(hSz, hSz);
+        hLp.setMarginStart(ExtraSettingsUi.dp(activity, 5));
+        helpBtn.setClickable(true);
+        helpBtn.setFocusable(true);
+        ExtraSettingsUi.applyRipple(helpBtn);
+        helpBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showSupplyStationAboutDialog(activity);
+            }
+        });
+        topRow.addView(helpBtn, hLp);
+
+        // 弹性占位：确保「免登录下载 (?)」与右侧开关之间绝不重叠
+        topRow.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        final com.google.android.material.materialswitch.MaterialSwitch sw =
+            new com.google.android.material.materialswitch.MaterialSwitch(activity);
+        sw.setTag("ws_supply_sw");
+        sw.setScaleX(0.75f);
+        sw.setScaleY(0.75f);
+        sw.setMinWidth(0);
+        sw.setMinHeight(0);
+        sw.setPadding(0, 0, 0, 0);
+        sw.setChecked(SteamWorkshopPreferences.isSupplyStationEnabled(activity));
+        TabletThemeManager.tintSwitch(sw);
+        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override
+            public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
+                if (sSyncingSupplySwitch) {
+                    return;
+                }
+                SteamWorkshopPreferences.setSupplyStationEnabled(activity, isChecked);
+                TabletHaptics.vibrateToggle(activity);
+                syncSupplyStationUi(activity);
+            }
+        });
+        // 使用 WRAP_CONTENT 宽度（不强行裁窄 MaterialSwitch），避免滑轨绘制向左溢出遮挡 ? 图标
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ExtraSettingsUi.dp(activity, 26)
+        );
+        topRow.addView(sw, swLp);
+        card.addView(topRow, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ExtraSettingsUi.dp(activity, 26)
+        ));
+
+        TextView sub = ExtraSettingsUi.caption(activity, "");
+        sub.setTag("ws_supply_sub");
+        sub.setTextSize(9.5f);
+        sub.setIncludeFontPadding(false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        subLp.topMargin = ExtraSettingsUi.dp(activity, 1);
+        card.addView(sub, subLp);
+
+        card.setClickable(true);
+        card.setFocusable(true);
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sw.performClick();
+            }
+        });
+
+        LinearLayout.LayoutParams footerLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        footerLp.topMargin = ExtraSettingsUi.dp(activity, 4);
+        drawer.addView(card, footerLp);
+        SUPPLY_FOOTERS.put(activity, card);
+        refreshSupplyFooterView(activity, card, SteamWorkshopPreferences.isSupplyStationEnabled(activity));
+    }
+
+    private static void refreshSupplyFooterView(Context ctx, View card, boolean on) {
+        if (ctx == null || card == null) {
+            return;
+        }
+        card.setBackground(TabletUiHelper.makeRoundedBg(
+            on ? TabletThemeManager.selectedRowFill() : ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+            on ? ExtraSettingsUi.COLOR_PRIMARY : TabletThemeManager.subtleDivider(),
+            ExtraSettingsUi.dp(ctx, 1),
+            ExtraSettingsUi.dp(ctx, 12)
+        ));
+        View swView = card.findViewWithTag("ws_supply_sw");
+        if (swView instanceof com.google.android.material.materialswitch.MaterialSwitch) {
+            com.google.android.material.materialswitch.MaterialSwitch sw =
+                (com.google.android.material.materialswitch.MaterialSwitch) swView;
+            sSyncingSupplySwitch = true;
+            try {
+                sw.setChecked(on);
+                TabletThemeManager.tintSwitch(sw);
+            } finally {
+                sSyncingSupplySwitch = false;
+            }
+        }
+        View subView = card.findViewWithTag("ws_supply_sub");
+        if (subView instanceof TextView) {
+            TextView sub = (TextView) subView;
+            sub.setText(on
+                ? TabletUiHelper.tr(ctx, "补给站 · 无需登录 Steam", "補給站 · 無需登入 Steam", "Mirror · No Steam login")
+                : TabletUiHelper.tr(ctx, "当前走 Steam 通道", "目前走 Steam 通道", "Using Steam channel"));
+            sub.setTextColor(on ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
+        }
+    }
+
+    private static void showSupplyStationAboutDialog(final SteamWorkshopActivity activity) {
+        if (activity == null || activity.destroyed) {
+            return;
+        }
+        String msg = TabletUiHelper.tr(
+            activity,
+            "1. 无需登录 Steam，不收集账号、密码或令牌。\n"
+                + "2. 通过第三方补给站（apricityx）索引 + Steam CDN 加速下载，连接更稳定。\n"
+                + "3. 并非所有 MOD 都已收录；如果下载失败，会自动尝试切换 Steam 通道重试。\n\n"
+                + "提示：可在左侧栏底部、下载管理页顶栏或工坊设置中随时开关。",
+            "1. 無需登入 Steam，不收集帳號、密碼或權杖。\n"
+                + "2. 透過第三方補給站（apricityx）索引 + Steam CDN 加速下載，連線更穩定。\n"
+                + "3. 並非所有 MOD 都已收錄；若下載失敗，會自動切換 Steam 通道重試。\n\n"
+                + "提示：可在左側欄底部、下載管理頁頂欄或工坊設定中隨時開關。",
+            "1. No Steam login required; credentials are never shared.\n"
+                + "2. Uses apricityx's third-party index + Steam CDN for reliable downloads.\n"
+                + "3. Not every item is indexed; failures fall back to Steam automatically."
+        );
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(activity)
+            .setTitle(TabletUiHelper.tr(activity, "关于免登录下载（尖塔补给站）", "關於免登入下載（尖塔補給站）", "About No-login Downloads"))
+            .setMessage(msg)
+            .setPositiveButton(android.R.string.ok, null)
+            .setNeutralButton(
+                TabletUiHelper.tr(activity, "访问补给站", "造訪補給站", "Open Website"),
+                new android.content.DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(android.content.DialogInterface dialog, int which) {
+                        try {
+                            activity.startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://workshop.apricityx.top")));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }
+            )
+            .show();
+    }
 
     public static View wrapRootContent(SteamWorkshopActivity activity, FrameLayout originalRoot) {
         if (activity == null || originalRoot == null) {
@@ -629,6 +876,8 @@ public final class TabletWorkshopWorkspaceLayout {
         h.wideMode = isWideWorkspace(activity);
         HOLDERS.put(activity, h);
 
+        // v1.5.4: 横竖屏抽屉均挂载底部固定「免登录下载（补给站）」开关卡片，与模组页底栏对称
+        ensureSupplyFooterInDrawer(activity, drawer);
         if (!h.wideMode || page == null || drawer == null) {
             h.bind();
             return originalRoot;
@@ -936,6 +1185,9 @@ public final class TabletWorkshopWorkspaceLayout {
         }
         TabletDisplayRefreshHelper.onResumed(activity);
         Holder h = HOLDERS.get(activity);
+        if (h != null) {
+            h.leavingForNav = false;
+        }
         if (activity != null && activity.screenHost != null) {
             TabletPageTransition.consumeCrossActivityIntoWorkshop(activity.screenHost, h != null ? h.currentScreen : 0);
         }
@@ -976,11 +1228,9 @@ public final class TabletWorkshopWorkspaceLayout {
 
     public static void onPause(SteamWorkshopActivity activity) {
         TabletDisplayRefreshHelper.onPaused(activity);
-        // 主动关闭（切到模组等）时不做列表状态保存/重置/解绑，避免退出动画期间列表重绑出现转圈占位
-        if (activity != null && activity.isFinishing()) {
-            return;
-        }
-        if (activity != null && activity.screenHost != null) {
+        // 主动关闭或切到模组等导航页时不做屏幕重置与重绑，只轻量保存浏览快照并解绑观察者
+        boolean leaving = isLeavingForNav(activity);
+        if (activity != null && activity.screenHost != null && !leaving) {
             TabletPageTransition.resetScreenHost(activity.screenHost);
         }
         // 离页前保存当前浏览列表（含滚动位置），返回时直接恢复、不再自动重拉

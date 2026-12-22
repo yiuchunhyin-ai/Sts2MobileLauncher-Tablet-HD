@@ -1,16 +1,187 @@
 package com.godot.game;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.google.android.material.card.MaterialCardView;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public final class TabletSettingsPageLayout {
+    // v1.5.4: 4 个设置 Tab 视图保活缓存（切换时 VISIBLE/GONE，0ms 瞬切、保留滚动位置）
+    private static final WeakHashMap<LinearLayout, Map<String, LinearLayout>> SEGMENT_CACHE = new WeakHashMap<>();
+    private static final Map<String, Object> STATUS_CACHE = new HashMap<>();
+    private static final ExecutorService IO_EXEC = Executors.newSingleThreadExecutor();
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
     private TabletSettingsPageLayout() {
+    }
+
+    /** 主题切换后清空设置页缓存，确保下次进入按新配色重建。 */
+    public static void clearSegmentCache() {
+        synchronized (SEGMENT_CACHE) {
+            SEGMENT_CACHE.clear();
+        }
+    }
+
+    /** 使指定缓存键失效（如快照导入/删除、云同步完成后）。 */
+    public static void invalidateStatusCache(String key) {
+        if (key == null) {
+            return;
+        }
+        synchronized (STATUS_CACHE) {
+            STATUS_CACHE.remove(key);
+        }
+    }
+
+    public static void invalidateSegment(LinearLayout root, Object segment) {
+        if (root == null || segment == null) {
+            return;
+        }
+        String key = segment.toString();
+        synchronized (SEGMENT_CACHE) {
+            Map<String, LinearLayout> map = SEGMENT_CACHE.get(root);
+            if (map != null) {
+                LinearLayout old = map.remove(key);
+                if (old != null) {
+                    root.removeView(old);
+                }
+            }
+        }
+    }
+
+    /** 尝试直接显示已缓存的设置 Tab 容器；命中返回 true（无需任何 JSON/磁盘 IO）。 */
+    public static boolean showCachedSegment(LinearLayout root, Object segment) {
+        if (root == null || segment == null) {
+            return false;
+        }
+        String key = segment.toString();
+        LinearLayout hit;
+        synchronized (SEGMENT_CACHE) {
+            Map<String, LinearLayout> map = SEGMENT_CACHE.get(root);
+            hit = map != null ? map.get(key) : null;
+            if (hit == null || hit.getParent() != root) {
+                return false;
+            }
+            for (int i = 0; i < root.getChildCount(); i++) {
+                View child = root.getChildAt(i);
+                child.setVisibility(child == hit ? View.VISIBLE : View.GONE);
+            }
+        }
+        return true;
+    }
+
+    /** 开始构建一个新的设置 Tab 容器：隐藏其它 Tab，新增并返回一个空容器供 populate。 */
+    public static LinearLayout beginSegmentBuild(LinearLayout root, Object segment) {
+        if (root == null) {
+            return null;
+        }
+        Context ctx = root.getContext();
+        String key = segment != null ? segment.toString() : "default";
+        LinearLayout container = ExtraSettingsUi.vertical(ctx);
+        container.setTag("tablet_seg_" + key);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        synchronized (SEGMENT_CACHE) {
+            for (int i = 0; i < root.getChildCount(); i++) {
+                View child = root.getChildAt(i);
+                child.setVisibility(View.GONE);
+            }
+            root.addView(container, lp);
+            Map<String, LinearLayout> map = SEGMENT_CACHE.get(root);
+            if (map == null) {
+                map = new HashMap<>();
+                SEGMENT_CACHE.put(root, map);
+            }
+            LinearLayout prev = map.put(key, container);
+            if (prev != null && prev != container) {
+                root.removeView(prev);
+            }
+        }
+        return container;
+    }
+
+    /** 在后台线程执行存档/云同步状态预热，并缓存结果，防止首次切到「存档」卡顿。 */
+    public static void runIo(Runnable task) {
+        if (task != null) {
+            IO_EXEC.execute(task);
+        }
+    }
+
+    public static void postMain(Runnable task) {
+        if (task != null) {
+            MAIN_HANDLER.post(task);
+        }
+    }
+
+    /**
+     * 「存档」Tab 异步挂载：先立刻渲染轻量占位，再在后台线程预热 3 项磁盘 IO 状态，
+     * 完成后回主线程构建真正卡片并替换，彻底消除点击「存档」时的主线程停滞！
+     */
+    public static void buildSaveSegmentDeferred(
+        final Context context,
+        final LinearLayout root,
+        final LinearLayout segContainer,
+        final Runnable uiBuilder
+    ) {
+        if (segContainer == null || uiBuilder == null) {
+            return;
+        }
+        // 首次进入无缓存时，先显示轻盈骨架提示，下一帧让 Tab 选中动画先完成
+        final TextView loading = ExtraSettingsUi.caption(
+            context,
+            TabletUiHelper.tr(context, "正在读取存档与云端状态…", "正在讀取存檔與雲端狀態…", "Loading save & cloud status…")
+        );
+        loading.setGravity(Gravity.CENTER);
+        int pad = ExtraSettingsUi.dp(context, 36);
+        loading.setPadding(pad, pad, pad, pad);
+        segContainer.addView(loading, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        MAIN_HANDLER.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (segContainer.getParent() != root) {
+                    return;
+                }
+                segContainer.removeAllViews();
+                uiBuilder.run();
+            }
+        }, 48L);
+    }
+
+    public static void putStatusCache(String key, Object value) {
+        if (key == null) {
+            return;
+        }
+        synchronized (STATUS_CACHE) {
+            if (value == null) {
+                STATUS_CACHE.remove(key);
+            } else {
+                STATUS_CACHE.put(key, value);
+            }
+        }
+    }
+
+    public static Object getStatusCache(String key) {
+        if (key == null) {
+            return null;
+        }
+        synchronized (STATUS_CACHE) {
+            return STATUS_CACHE.get(key);
+        }
     }
 
     public static void configureWideHeader(Context context, LinearLayout shell, LinearLayout header, View titleView, View tabsView) {

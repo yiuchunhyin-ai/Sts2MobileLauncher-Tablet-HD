@@ -58,6 +58,7 @@ public final class TabletUpdateCheckCoordinator {
             cancelled
         );
         final String currentVer = readCurrentVersionName(activity);
+        TabletUpdateCheckerHelper.ensureRoutePrefLoaded(activity);
 
         new Thread(new Runnable() {
             @Override
@@ -65,6 +66,8 @@ public final class TabletUpdateCheckCoordinator {
                 try {
                     final TabletUpdateCheckerHelper.CheckResult result =
                         TabletUpdateCheckerHelper.requestLatestReleaseDetailed(TabletUpdateCheckerHelper.HD_REPO_SLUG, cancelled);
+                    boolean viaMirror = result.source != null && result.source.startsWith("Mirror:");
+                    TabletUpdateCheckerHelper.setPreferMirror(activity, viaMirror);
                     MAIN.post(new Runnable() {
                         @Override
                         public void run() {
@@ -148,6 +151,7 @@ public final class TabletUpdateCheckCoordinator {
         }
         TabletRailDownloadWidget.suppressAutoReturnOnce();
         final AtomicBoolean cancelled = new AtomicBoolean(false);
+        TabletUpdateCheckerHelper.ensureRoutePrefLoaded(context);
         final AlertDialog progress = activity != null
             ? showProgressDialog(
                 activity,
@@ -162,6 +166,8 @@ public final class TabletUpdateCheckCoordinator {
                 try {
                     final TabletUpdateCheckerHelper.CheckResult result =
                         TabletUpdateCheckerHelper.requestLatestReleaseDetailed(UPSTREAM_REPO, cancelled);
+                    boolean viaMirror = result.source != null && result.source.startsWith("Mirror:");
+                    TabletUpdateCheckerHelper.setPreferMirror(context, viaMirror);
                     MAIN.post(new Runnable() {
                         @Override
                         public void run() {
@@ -239,7 +245,7 @@ public final class TabletUpdateCheckCoordinator {
 
             TextView text = ExtraSettingsUi.text(
                 activity,
-                TabletUiHelper.tr(activity, "正在连接 GitHub 获取最新版本…", "正在連線 GitHub 取得最新版本…", "Contacting GitHub…"),
+                TabletUiHelper.tr(activity, "正在检查最新版本…", "正在檢查最新版本…", "Checking for updates…"),
                 13.5f,
                 ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
                 Typeface.NORMAL

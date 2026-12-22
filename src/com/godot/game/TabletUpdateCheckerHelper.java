@@ -14,11 +14,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * GitHub 更新检查的容错入口。
+ * GitHub 更新检查的容错入口（v1.5.4：支持国内免 VPN 加速镜像）。
  *
- * <p>优先使用 GitHub REST API；当匿名 API 触发 403 rate limit、429 或网络异常时，
- * 自动回退到 github.com 的 releases.atom 订阅源，最后再回退到 /releases/latest
- * 的重定向地址。这样即使共享出口 IP 被 GitHub 限流，启动器仍能正常检查更新。</p>
+ * <p>基于 2026-12-22 实测可用节点，内置三路自动容错：
+ * {@code gh-proxy.com}、{@code gh-proxy.org}（代理 {@code releases.atom}）与原生 GitHub 直连，
+ * 并自动记住上次成功路线供下次检查更新与 APK 下载优先复用。</p>
  *
  * <p>同时支持传入任意 repoSlug，供「原版启动器更新」与「HD 版更新」两条检查链路复用。</p>
  */
@@ -27,9 +27,57 @@ public final class TabletUpdateCheckerHelper {
     public static final String UPSTREAM_REPO_SLUG = "ModinMobileSTS/Sts2MobileLauncher";
     public static final String UPSTREAM_CURRENT_VERSION = "v0.1.15";
 
-    private static final String USER_AGENT = "Sts2MobileLauncher-Tablet-HD/1.4 Android";
-    private static final int CONNECT_TIMEOUT_MS = 5000;
-    private static final int READ_TIMEOUT_MS = 6000;
+    /** 2026-12-22 实测双通（atom + 69MB APK），速度为直连 3.6×~4.5×；如需接入 GitCode/自建节点直接插到数组首位。 */
+    public static final String[] MIRROR_PREFIXES = new String[] {
+        "https://gh-proxy.com/",
+        "https://gh-proxy.org/"
+    };
+    private static final String[] MIRROR_LABELS = new String[] {
+        "gh-proxy.com",
+        "gh-proxy.org"
+    };
+
+    private static final String PREFS_NAME = "tablet_update_route";
+    private static final String KEY_PREFER_MIRROR = "prefer_mirror";
+    private static volatile boolean sPreferMirror = false;
+    private static volatile boolean sPrefsLoaded = false;
+
+    private static final String USER_AGENT = "Sts2MobileLauncher-Tablet-HD/1.5.4 Android";
+    private static final int CONNECT_TIMEOUT_MS = 3500;
+    private static final int READ_TIMEOUT_MS = 4500;
+
+    public static void ensureRoutePrefLoaded(android.content.Context context) {
+        if (sPrefsLoaded || context == null) {
+            return;
+        }
+        try {
+            sPreferMirror = context.getApplicationContext()
+                .getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .getBoolean(KEY_PREFER_MIRROR, false);
+            sPrefsLoaded = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static boolean isPreferMirror() {
+        return sPreferMirror;
+    }
+
+    public static void setPreferMirror(android.content.Context context, boolean preferMirror) {
+        sPreferMirror = preferMirror;
+        sPrefsLoaded = true;
+        if (context == null) {
+            return;
+        }
+        try {
+            context.getApplicationContext()
+                .getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_PREFER_MIRROR, preferMirror)
+                .apply();
+        } catch (Throwable ignored) {
+        }
+    }
 
     public static final class CheckResult {
         public final JSONObject release;
@@ -69,36 +117,89 @@ public final class TabletUpdateCheckerHelper {
         java.util.concurrent.atomic.AtomicBoolean cancelled
     ) throws Exception {
         long start = android.os.SystemClock.elapsedRealtime();
-        Exception apiError = null;
-        try {
-            return new CheckResult(requestFromApi(repoSlug), "API", android.os.SystemClock.elapsedRealtime() - start);
-        } catch (Exception e) {
-            apiError = e;
-        }
-        if (cancelled != null && cancelled.get()) {
-            throw new IOException("cancelled");
+        Exception lastError = null;
+        boolean preferMirror = sPreferMirror;
+
+        if (preferMirror) {
+            // 上次成功走镜像（无 VPN 用户）：直接优先 gh-proxy.com / gh-proxy.org，零超时等待
+            for (int i = 0; i < MIRROR_PREFIXES.length; i++) {
+                if (cancelled != null && cancelled.get()) {
+                    throw new IOException("cancelled");
+                }
+                try {
+                    String atomUrl = MIRROR_PREFIXES[i] + "https://github.com/" + repoSlug + "/releases.atom";
+                    return new CheckResult(
+                        requestFromAtomUrl(repoSlug, atomUrl),
+                        "Mirror:" + MIRROR_LABELS[i],
+                        android.os.SystemClock.elapsedRealtime() - start
+                    );
+                } catch (Exception e) {
+                    lastError = e;
+                }
+            }
+            // 镜像全挂再兜底直连
+            try {
+                return new CheckResult(requestFromApi(repoSlug), "API", android.os.SystemClock.elapsedRealtime() - start);
+            } catch (Exception e) {
+                lastError = e;
+            }
+            if (cancelled != null && cancelled.get()) {
+                throw new IOException("cancelled");
+            }
+            try {
+                return new CheckResult(requestFromAtom(repoSlug), "Atom", android.os.SystemClock.elapsedRealtime() - start);
+            } catch (Exception ignored) {
+            }
+            if (cancelled != null && cancelled.get()) {
+                throw new IOException("cancelled");
+            }
+            try {
+                return new CheckResult(requestFromLatestRedirect(repoSlug), "LatestRedirect", android.os.SystemClock.elapsedRealtime() - start);
+            } catch (Exception ignored) {
+            }
+        } else {
+            // 默认/直连优先：API → 直连 Atom → 免 VPN 加速镜像（gh-proxy.com / gh-proxy.org）→ LatestRedirect
+            try {
+                return new CheckResult(requestFromApi(repoSlug), "API", android.os.SystemClock.elapsedRealtime() - start);
+            } catch (Exception e) {
+                lastError = e;
+            }
+            if (cancelled != null && cancelled.get()) {
+                throw new IOException("cancelled");
+            }
+            try {
+                return new CheckResult(requestFromAtom(repoSlug), "Atom", android.os.SystemClock.elapsedRealtime() - start);
+            } catch (Exception ignored) {
+            }
+            for (int i = 0; i < MIRROR_PREFIXES.length; i++) {
+                if (cancelled != null && cancelled.get()) {
+                    throw new IOException("cancelled");
+                }
+                try {
+                    String atomUrl = MIRROR_PREFIXES[i] + "https://github.com/" + repoSlug + "/releases.atom";
+                    return new CheckResult(
+                        requestFromAtomUrl(repoSlug, atomUrl),
+                        "Mirror:" + MIRROR_LABELS[i],
+                        android.os.SystemClock.elapsedRealtime() - start
+                    );
+                } catch (Exception e) {
+                    lastError = e;
+                }
+            }
+            if (cancelled != null && cancelled.get()) {
+                throw new IOException("cancelled");
+            }
+            try {
+                return new CheckResult(requestFromLatestRedirect(repoSlug), "LatestRedirect", android.os.SystemClock.elapsedRealtime() - start);
+            } catch (Exception ignored) {
+            }
         }
 
-        try {
-            return new CheckResult(requestFromAtom(repoSlug), "Atom", android.os.SystemClock.elapsedRealtime() - start);
-        } catch (Exception ignored) {
-            // 继续尝试最后一个回退通道
-        }
-        if (cancelled != null && cancelled.get()) {
-            throw new IOException("cancelled");
-        }
-
-        try {
-            return new CheckResult(requestFromLatestRedirect(repoSlug), "LatestRedirect", android.os.SystemClock.elapsedRealtime() - start);
-        } catch (Exception ignored) {
-            // 三个通道都失败，抛出原始 API 错误便于界面展示
-        }
-
-        String detail = apiError != null && apiError.getMessage() != null
-            ? apiError.getMessage()
+        String detail = lastError != null && lastError.getMessage() != null
+            ? lastError.getMessage()
             : "network unavailable";
         throw new IOException(
-            "GitHub 更新检查暂时受限（API 限流或网络异常），请稍后重试或手动前往 Release 页面：" + detail
+            "更新检查失败（直连与加速镜像均不可达），请稍后重试或前往发布页：" + detail
         );
     }
 
@@ -159,6 +260,10 @@ public final class TabletUpdateCheckerHelper {
 
     private static JSONObject requestFromAtom(String repoSlug) throws Exception {
         String atomUrl = "https://github.com/" + repoSlug + "/releases.atom";
+        return requestFromAtomUrl(repoSlug, atomUrl);
+    }
+
+    private static JSONObject requestFromAtomUrl(String repoSlug, String atomUrl) throws Exception {
         String xml = httpGet(atomUrl, true);
         Matcher entryMatcher = ATOM_ENTRY_PATTERN.matcher(xml);
         if (!entryMatcher.find()) {

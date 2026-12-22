@@ -369,6 +369,62 @@ public final class TabletWorkshopDownloadsPage {
             final Context dialogCtx = new android.view.ContextThemeWrapper(host, R.style.Theme_Sts2ExtraSettings);
             final boolean[] answered = { false };
 
+            if (prompt.isSupplyFallback) {
+                LinearLayout content = ExtraSettingsUi.vertical(dialogCtx);
+                content.setPadding(ExtraSettingsUi.dp(dialogCtx, 20), ExtraSettingsUi.dp(dialogCtx, 10), ExtraSettingsUi.dp(dialogCtx, 20), 0);
+                content.addView(ExtraSettingsUi.body(
+                    dialogCtx,
+                    TabletUiHelper.tr(
+                        dialogCtx,
+                        "未登录 Steam 时直接连接较不稳定。是否临时改用「免登录补给站」重新下载「" + prompt.item.getTitle() + "」？",
+                        "未登入 Steam 時直接連線較不穩定。是否臨時改用「免登入補給站」重新下載「" + prompt.item.getTitle() + "」？",
+                        "Steam anonymous download is unstable without signing in. Retry \"" + prompt.item.getTitle() + "\" via Spire Supply Station?"
+                    )
+                ));
+                if (!TextUtils.isEmpty(prompt.failureDetail)) {
+                    TextView reasonTv = ExtraSettingsUi.caption(
+                        dialogCtx,
+                        TabletUiHelper.tr(dialogCtx, "原因：", "原因：", "Reason: ") + prompt.failureDetail
+                    );
+                    LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    );
+                    rLp.topMargin = ExtraSettingsUi.dp(dialogCtx, 8);
+                    content.addView(reasonTv, rLp);
+                }
+                androidx.appcompat.app.AlertDialog dlg = new MaterialAlertDialogBuilder(dialogCtx)
+                    .setTitle(TabletUiHelper.tr(dialogCtx, "Steam 匿名下载未成功", "Steam 匿名下載未成功", "Steam anonymous download failed"))
+                    .setView(content)
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                        answered[0] = true;
+                        manager.cancelTask(prompt.item.getPublishedFileId());
+                    })
+                    .setNeutralButton(TabletUiHelper.tr(dialogCtx, "仅本次使用", "僅本次使用", "Once only"), (d, w) -> {
+                        answered[0] = true;
+                        manager.retryWithSupplyStation(prompt.item.getPublishedFileId(), false);
+                    })
+                    .setPositiveButton(TabletUiHelper.tr(dialogCtx, "开启补给站并重试", "開啟補給站並重試", "Enable & Retry"), (d, w) -> {
+                        answered[0] = true;
+                        manager.retryWithSupplyStation(prompt.item.getPublishedFileId(), true);
+                    })
+                    .setOnDismissListener(d -> {
+                        prompt.showing = false;
+                        boolean deferred = manager.consumePromptDeferFlag();
+                        if (!answered[0] && !deferred) {
+                            // 关闭弹窗时保留任务为失败态，避免用户误丢队列
+                            manager.pauseTask(prompt.item.getPublishedFileId());
+                        }
+                        if (!deferred) {
+                            manager.tryPresentPendingPromptOnForeground();
+                        }
+                    })
+                    .create();
+                manager.setActivePromptDialog(host, dlg);
+                dlg.show();
+                return true;
+            }
+
             if (prompt.isPrereq) {
                 LinearLayout content = ExtraSettingsUi.vertical(dialogCtx);
                 content.setPadding(ExtraSettingsUi.dp(dialogCtx, 20), ExtraSettingsUi.dp(dialogCtx, 8), ExtraSettingsUi.dp(dialogCtx, 20), 0);
@@ -970,6 +1026,25 @@ public final class TabletWorkshopDownloadsPage {
         }
         final LinearLayout row = (LinearLayout) first;
         final TabletWorkshopDownloadManager manager = TabletWorkshopDownloadManager.getInstance(activity);
+        // v1.5.4: 下载管理页顶栏联动通道切换胶囊（免登录补给站 ⇄ Steam 直连）
+        final TextView channelPill = buildPillButton(
+            activity,
+            channelLabel(activity),
+            SteamWorkshopPreferences.isSupplyStationEnabled(activity) ? ExtraSettingsUi.COLOR_PRIMARY_CONTAINER : ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+            SteamWorkshopPreferences.isSupplyStationEnabled(activity) ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_OUTLINE,
+            SteamWorkshopPreferences.isSupplyStationEnabled(activity) ? ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER : ExtraSettingsUi.COLOR_ON_SURFACE
+        );
+        channelPill.setTag("ws_dl_channel_pill");
+        channelPill.setOnClickListener(v -> showChannelPickerDialog(activity, channelPill));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        cLp.setMarginEnd(ExtraSettingsUi.dp(activity, 6));
+        int insertAtChannel = Math.max(0, row.getChildCount() - 1);
+        row.addView(channelPill, insertAtChannel, cLp);
+        TabletWorkshopWorkspaceLayout.registerDownloadsChannelPill(activity, channelPill);
+
         final TextView pill = buildPillButton(
             activity,
             concurrencyLabel(activity, manager.getMaxConcurrent()),
@@ -986,6 +1061,49 @@ public final class TabletWorkshopDownloadsPage {
         lp.setMarginEnd(ExtraSettingsUi.dp(activity, 6));
         int insertAt = Math.max(0, row.getChildCount() - 1);
         row.addView(pill, insertAt, lp);
+    }
+
+    public static String channelLabel(Context ctx) {
+        boolean on = SteamWorkshopPreferences.isSupplyStationEnabled(ctx);
+        return on
+            ? TabletUiHelper.tr(ctx, "补给站 ▾", "補給站 ▾", "Mirror ▾")
+            : TabletUiHelper.tr(ctx, "Steam ▾", "Steam ▾", "Steam ▾");
+    }
+
+    public static void refreshChannelPillStyle(Context ctx, TextView pill) {
+        if (ctx == null || pill == null) {
+            return;
+        }
+        boolean on = SteamWorkshopPreferences.isSupplyStationEnabled(ctx);
+        pill.setText(channelLabel(ctx));
+        int bg = on ? ExtraSettingsUi.COLOR_PRIMARY_CONTAINER : ExtraSettingsUi.COLOR_SURFACE_VARIANT;
+        int stroke = on ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_OUTLINE;
+        int fg = on ? ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER : ExtraSettingsUi.COLOR_ON_SURFACE;
+        pill.setTextColor(fg);
+        pill.setBackground(TabletUiHelper.makeRoundedBg(bg, stroke, ExtraSettingsUi.dp(ctx, 1), ExtraSettingsUi.dp(ctx, 14)));
+    }
+
+    private static void showChannelPickerDialog(final SteamWorkshopActivity activity, final TextView pill) {
+        boolean curOn = SteamWorkshopPreferences.isSupplyStationEnabled(activity);
+        final String[] labels = new String[] {
+            TabletUiHelper.tr(activity, "免登录下载（尖塔补给站，推荐）", "免登入下載（尖塔補給站，推薦）", "No-login Mirror (Recommended)"),
+            TabletUiHelper.tr(activity, "Steam 通道（登录或匿名直连）", "Steam 通道（登入或匿名直連）", "Steam Direct (Login or Anonymous)")
+        };
+        new MaterialAlertDialogBuilder(activity)
+            .setTitle(TabletUiHelper.tr(activity, "选择下载通道", "選擇下載通道", "Download Source"))
+            .setSingleChoiceItems(labels, curOn ? 0 : 1, new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    boolean enable = (which == 0);
+                    SteamWorkshopPreferences.setSupplyStationEnabled(activity, enable);
+                    refreshChannelPillStyle(activity, pill);
+                    TabletWorkshopWorkspaceLayout.syncSupplyStationUi(activity);
+                    TabletHaptics.vibrateToggle(activity);
+                    dialog.dismiss();
+                }
+            })
+            .setNegativeButton(android.R.string.cancel, null)
+            .show();
     }
 
     private static String concurrencyLabel(Context ctx, int value) {
@@ -2290,6 +2408,21 @@ public final class TabletWorkshopDownloadsPage {
                 Typeface.BOLD
             );
             row1.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            boolean supplyOn = SteamWorkshopPreferences.isSupplyStationEnabled(activity);
+            final TextView channelPill = buildPillButton(
+                activity,
+                channelLabel(activity),
+                supplyOn ? ExtraSettingsUi.COLOR_PRIMARY_CONTAINER : ExtraSettingsUi.COLOR_SURFACE_VARIANT,
+                supplyOn ? ExtraSettingsUi.COLOR_PRIMARY : TabletThemeManager.subtleStroke(),
+                supplyOn ? ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER : ExtraSettingsUi.COLOR_ON_SURFACE
+            );
+            channelPill.setTag("ws_dl_channel_pill");
+            channelPill.setOnClickListener(v -> showChannelPickerDialog(activity, channelPill));
+            LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            chLp.setMarginEnd(ExtraSettingsUi.dp(activity, 6));
+            row1.addView(channelPill, chLp);
+            TabletWorkshopWorkspaceLayout.registerDownloadsChannelPill(activity, channelPill);
 
             concurrencyPill = buildPillButton(
                 activity,

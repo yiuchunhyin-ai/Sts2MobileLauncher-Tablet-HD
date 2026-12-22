@@ -967,13 +967,15 @@ public final class TabletThemeManager {
     }
 
     private static volatile ImageView sRevealLayer = null;
+    private static volatile View sRevealTarget = null;
     private static volatile android.animation.Animator sRevealAnimator = null;
 
     /**
-     * 原位切换主题：
-     * 1) 先抓整窗快照并**立即**铺在最上层（覆盖侧栏 + 内容），避免「侧栏先变色」的闪帧；
-     * 2) 再刷新 token / 样式 / 系统栏 / 侧栏，并重建当前页；
-     * 3) 旧快照以点击点为圆心「挖洞」（clipOutPath，半径 0 → 最大），视觉上新主题从点击处向外扩散，460ms。
+     * 原位切换主题（v1.5.4 GPU RenderThread 版）：
+     * 1) 先抓整窗 ARGB_8888 快照铺在底层（覆盖整窗，零闪帧）；
+     * 2) 隐藏真实 shell 后原位换肤（token / 样式 / 系统栏 / 侧栏 / 清空设置页缓存 / 重建当前页）；
+     * 3) 恢复 shell 并交由 RenderThread 执行原生 createCircularReveal（620ms 柔缓曲线），
+     *    彻底告别旧版 CPU clipOutPath 逐帧重绘卡顿。
      */
     public static boolean applyThemeInPlace(final GameSettingsActivity activity, float screenX, float screenY) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
@@ -989,34 +991,39 @@ public final class TabletThemeManager {
             return false;
         }
         final ViewGroup host = (ViewGroup) activity.findViewById(android.R.id.content);
-        if (host == null) {
+        if (host == null || host.getChildCount() == 0) {
+            return false;
+        }
+        final View targetShell = host.getChildAt(0);
+        if (targetShell == null) {
             return false;
         }
         try {
-            boolean dark = resolveIsDark(activity);
-            String colorKey = getColorKey(activity);
+            final boolean dark = resolveIsDark(activity);
+            final String colorKey = getColorKey(activity);
             removeActiveRevealLayer();
 
-            // 1) 先铺旧帧，再动任何颜色
-            Bitmap snapshot = captureDecorSnapshot(activity);
+            // 1) 先抓旧帧快照（同步绘制确保换肤瞬间零闪帧）
+            final boolean animEnabled = TabletPageTransition.isEnabled(activity);
+            Bitmap snapshot = animEnabled ? captureDecorSnapshot(activity) : null;
             ImageView layer = null;
-            InverseRevealDrawable revealDrawable = null;
             if (snapshot != null) {
-                revealDrawable = new InverseRevealDrawable(snapshot);
                 layer = new ImageView(activity);
                 layer.setScaleType(ImageView.ScaleType.FIT_XY);
-                layer.setImageDrawable(revealDrawable);
+                layer.setImageBitmap(snapshot);
                 layer.setClickable(false);
                 layer.setFocusable(false);
-                layer.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                host.addView(layer, new FrameLayout.LayoutParams(
+                // 插在 shell 正下方作为旧主题底图；shell 换肤完成前先置 INVISIBLE
+                host.addView(layer, 0, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT
                 ));
+                targetShell.setVisibility(View.INVISIBLE);
                 sRevealLayer = layer;
+                sRevealTarget = targetShell;
             }
 
-            // 2) 换肤（此时全部被旧帧遮住，不会闪）
+            // 2) 换肤（此时旧帧垫底且 shell 隐藏，绝不会闪出半变色中间帧）
             applyTokens(colorKey, dark);
             int styleRes = resolveThemeStyle(activity, colorKey, dark);
             if (styleRes != 0) {
@@ -1024,18 +1031,23 @@ public final class TabletThemeManager {
             }
             applySystemBars(activity, dark);
             recolorNavigationRail(activity);
+            // 确保 shell 自身有不透明新主题底色，防止圆形揭示内部透出旧快照
+            targetShell.setBackgroundColor(ExtraSettingsUi.COLOR_BACKGROUND);
             APPLIED_SIG.put(activity, colorKey + "|" + dark);
             APPLIED_DARK.put(activity, Boolean.valueOf(dark));
+            try {
+                TabletSettingsPageLayout.clearSegmentCache();
+            } catch (Throwable ignored) {
+            }
             finishStaleSecondaryActivities(activity);
             activity.tabletRebuildCurrentPage();
 
-            if (layer == null || revealDrawable == null) {
+            if (layer == null) {
+                targetShell.setVisibility(View.VISIBLE);
                 return true;
             }
-            final ImageView revealView = layer;
-            final InverseRevealDrawable drawable = revealDrawable;
-            int width = revealView.getWidth() > 0 ? revealView.getWidth() : host.getWidth();
-            int height = revealView.getHeight() > 0 ? revealView.getHeight() : host.getHeight();
+            final int width = targetShell.getWidth() > 0 ? targetShell.getWidth() : host.getWidth();
+            final int height = targetShell.getHeight() > 0 ? targetShell.getHeight() : host.getHeight();
             int[] hostLoc = new int[2];
             host.getLocationOnScreen(hostLoc);
             float cx = width / 2f;
@@ -1046,47 +1058,79 @@ public final class TabletThemeManager {
             }
             cx = Math.max(0f, Math.min(width, cx));
             cy = Math.max(0f, Math.min(height, cy));
-            final float centerX = cx;
-            final float centerY = cy;
+            final int centerX = Math.round(cx);
+            final int centerY = Math.round(cy);
             final float maxRadius = (float) Math.ceil(
                 Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy))
             );
-            if (!TabletPageTransition.isEnabled(activity) || maxRadius <= 0f) {
+            if (maxRadius <= 0f) {
+                targetShell.setVisibility(View.VISIBLE);
                 removeActiveRevealLayer();
                 return true;
             }
-            try {
-                drawable.setReveal(centerX, centerY, 0f);
-                android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, maxRadius);
-                animator.setDuration(460L);
-                animator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
-                animator.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                    @Override
-                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
-                        Object value = animation.getAnimatedValue();
-                        float radius = value instanceof Float ? ((Float) value).floatValue() : 0f;
-                        drawable.setReveal(centerX, centerY, radius);
-                    }
-                });
-                animator.addListener(new android.animation.AnimatorListenerAdapter() {
-                    @Override
-                    public void onAnimationEnd(android.animation.Animator animation) {
-                        detachRevealLayer();
-                    }
 
-                    @Override
-                    public void onAnimationCancel(android.animation.Animator animation) {
-                        detachRevealLayer();
+            final ImageView oldLayer = layer;
+            // 等下一帧布局稳定后再启动 RenderThread 原生圆形揭示，彻底消除首帧掉帧
+            host.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (sRevealLayer != oldLayer || activity.isFinishing() || activity.isDestroyed()) {
+                        targetShell.setVisibility(View.VISIBLE);
+                        if (sRevealLayer == oldLayer) {
+                            detachRevealLayer();
+                        }
+                        return;
                     }
-                });
-                sRevealAnimator = animator;
-                animator.start();
-            } catch (Throwable t) {
-                removeActiveRevealLayer();
-            }
+                    targetShell.setVisibility(View.VISIBLE);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && targetShell.isAttachedToWindow()) {
+                        try {
+                            android.animation.Animator reveal = android.view.ViewAnimationUtils.createCircularReveal(
+                                targetShell,
+                                centerX,
+                                centerY,
+                                0f,
+                                maxRadius
+                            );
+                            reveal.setDuration(620L);
+                            // 舒缓自然：起步柔和、中段舒展、收尾轻落
+                            reveal.setInterpolator(new PathInterpolator(0.32f, 0.08f, 0.22f, 1f));
+                            reveal.addListener(new android.animation.AnimatorListenerAdapter() {
+                                @Override
+                                public void onAnimationEnd(android.animation.Animator animation) {
+                                    detachRevealLayer();
+                                }
+
+                                @Override
+                                public void onAnimationCancel(android.animation.Animator animation) {
+                                    detachRevealLayer();
+                                }
+                            });
+                            sRevealAnimator = reveal;
+                            reveal.start();
+                            return;
+                        } catch (Throwable t) {
+                            Log.w(TAG, "createCircularReveal failed, fallback to fade", t);
+                        }
+                    }
+                    // 低版本或异常回退：柔顺交叉淡入
+                    targetShell.setAlpha(0f);
+                    targetShell.animate()
+                        .alpha(1f)
+                        .setDuration(260L)
+                        .withEndAction(new Runnable() {
+                            @Override
+                            public void run() {
+                                targetShell.setAlpha(1f);
+                                detachRevealLayer();
+                            }
+                        })
+                        .start();
+                }
+            });
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "applyThemeInPlace failed, fallback to recreate", t);
+            targetShell.setVisibility(View.VISIBLE);
             removeActiveRevealLayer();
             return false;
         }
@@ -1197,8 +1241,17 @@ public final class TabletThemeManager {
 
     private static void detachRevealLayer() {
         ImageView layer = sRevealLayer;
+        View target = sRevealTarget;
         sRevealLayer = null;
+        sRevealTarget = null;
         sRevealAnimator = null;
+        if (target != null) {
+            try {
+                target.setVisibility(View.VISIBLE);
+                target.setAlpha(1f);
+            } catch (Throwable ignored) {
+            }
+        }
         if (layer == null) {
             return;
         }
@@ -1252,15 +1305,15 @@ public final class TabletThemeManager {
             if (width <= 0 || height <= 0) {
                 return null;
             }
-            // 适度限幅避免超分平板瞬时内存峰值过高（RGB565 + 1280 上限，兼顾抓帧速度）
+            // v1.5.4: 升级为 ARGB_8888 + 1600px 上限，消除 RGB_565 色带，同时仅在换肤瞬间抓 1 次
             float scale = 1f;
             int maxDim = Math.max(width, height);
-            if (maxDim > 1280) {
-                scale = 1280f / maxDim;
+            if (maxDim > 1600) {
+                scale = 1600f / maxDim;
             }
             int bw = Math.max(1, Math.round(width * scale));
             int bh = Math.max(1, Math.round(height * scale));
-            Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565);
+            Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
             Canvas canvas = new Canvas(bmp);
             if (scale != 1f) {
                 canvas.scale(scale, scale);

@@ -9445,6 +9445,465 @@ def patch_v152_workshop_exit(classes11):
     print("Workshop delayed exit patched.")
 
 
+def patch_v153_workshop_smooth(classes11):
+    """根治从工坊切到模组时卡片短暂变成转圈 ProgressBar 与 onPause 阻塞问题。"""
+    print("\n=== 15. v1.5.3 smooth workshop -> mods (no pause spinner, zero rebind) ===")
+    sw_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_path, 'r', encoding='utf-8') as f:
+        sw = f.read()
+
+    # 15a. onPause(): 离页切到模组等模块时跳过 invalidateLocalSession()（保留 libraryReady）；
+    #      且永不在 onPause() 中调用 refreshLocalControls()（避免重绘已离开界面的卡片成转圈圈）。
+    old_pause_tail = """    .line 234
+    :cond_2
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->invalidateLocalSession()V
+
+    .line 235
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->invalidateSteamStatus()V
+
+    .line 236
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->refreshLocalControls()V"""
+    new_pause_tail = """    .line 234
+    :cond_2
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->isLeavingForNav(Lcom/godot/game/SteamWorkshopActivity;)Z
+
+    move-result v0
+
+    if-nez v0, :cond_v153_skip_invalidate
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->invalidateLocalSession()V
+
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->invalidateSteamStatus()V
+
+    :cond_v153_skip_invalidate"""
+    if 'cond_v153_skip_invalidate' not in sw:
+        sw = replace_once(sw, old_pause_tail, new_pause_tail, 'SteamWorkshopActivity.onPause skip spinner rebind')
+
+    # 15b. buildDownloadControl(): 若正处于离页切换中且 libraryReady 暂为 false，返回透明占位而非转圈 ProgressBar
+    old_ctrl_loading = """    if-nez v0, :cond_0
+
+    .line 1622
+    new-instance v0, Landroid/widget/ProgressBar;"""
+    new_ctrl_loading = """    if-nez v0, :cond_0
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->isLeavingForNav(Lcom/godot/game/SteamWorkshopActivity;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_v153_show_spinner
+
+    new-instance v0, Landroid/view/View;
+
+    invoke-direct {v0, p0}, Landroid/view/View;-><init>(Landroid/content/Context;)V
+
+    new-instance v2, Landroid/widget/LinearLayout$LayoutParams;
+
+    invoke-static {p0, v1}, Lcom/godot/game/ExtraSettingsUi;->dp(Landroid/content/Context;F)I
+
+    move-result v3
+
+    invoke-static {p0, v1}, Lcom/godot/game/ExtraSettingsUi;->dp(Landroid/content/Context;F)I
+
+    move-result v1
+
+    invoke-direct {v2, v3, v1}, Landroid/widget/LinearLayout$LayoutParams;-><init>(II)V
+
+    invoke-virtual {v0, v2}, Landroid/view/View;->setLayoutParams(Landroid/view/ViewGroup$LayoutParams;)V
+
+    return-object v0
+
+    :cond_v153_show_spinner
+    .line 1622
+    new-instance v0, Landroid/widget/ProgressBar;"""
+    if 'cond_v153_show_spinner' not in sw:
+        sw = replace_once(sw, old_ctrl_loading, new_ctrl_loading, 'SteamWorkshopActivity.buildDownloadControl guard leaving spinner')
+
+    with open(sw_path, 'w', encoding='utf-8') as f:
+        f.write(sw)
+    print("v1.5.3 smooth workshop -> mods patched.")
+
+
+def patch_v154_features(classes11):
+    """v1.5.4: #2 首页状态卡去闪烁缓存、#5 设置页 Tab 视图保活缓存、#6 补给站默认开启、#7 工坊账号只显示账号名、#8 补给站开关实时联动与大白话文案。"""
+    print("\n=== 16. v1.5.4 polish (status cache, settings tab cache, supply station UX, account name) ===")
+
+    # --- #2 GamePage.smali: 按 profileId 缓存 mods/saves 文本，重建/切换配置时不闪「加载中…」 ---
+    gp_path = os.path.join(classes11, 'GamePage.smali')
+    with open(gp_path, 'r', encoding='utf-8') as f:
+        gp = f.read()
+
+    old_show_loading = """.method private showProfileLoading()V
+    .locals 2
+
+    .line 184
+    const/4 v0, 0x0
+
+    sget v1, Lcom/godot/game/R$string;->game_hero_checking:I
+
+    invoke-direct {p0, v0, v1}, Lcom/godot/game/GamePage;->bindHero(Lcom/godot/game/GamePage$HeroState;I)V
+
+    .line 185
+    iget-object v0, p0, Lcom/godot/game/GamePage;->modsCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v0}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetvalue(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v0
+
+    sget v1, Lcom/godot/game/R$string;->game_dashboard_loading:I
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(I)V
+
+    .line 186
+    iget-object v0, p0, Lcom/godot/game/GamePage;->savesCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v0}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetvalue(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v0
+
+    sget v1, Lcom/godot/game/R$string;->game_dashboard_loading:I
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(I)V
+
+    .line 187
+    iget-object v0, p0, Lcom/godot/game/GamePage;->savesCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v0}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetsubtitle(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v0
+
+    const-string v1, ""
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    .line 188
+    return-void
+.end method"""
+    new_show_loading = """.method private showProfileLoading()V
+    .locals 4
+
+    .line 184
+    const/4 v0, 0x0
+
+    sget v1, Lcom/godot/game/R$string;->game_hero_checking:I
+
+    invoke-direct {p0, v0, v1}, Lcom/godot/game/GamePage;->bindHero(Lcom/godot/game/GamePage$HeroState;I)V
+
+    iget-object v0, p0, Lcom/godot/game/GamePage;->profileId:Ljava/lang/String;
+
+    iget-object v1, p0, Lcom/godot/game/GamePage;->modsCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v1}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetvalue(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v1
+
+    iget-object v2, p0, Lcom/godot/game/GamePage;->savesCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v2}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetvalue(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v2
+
+    iget-object v3, p0, Lcom/godot/game/GamePage;->savesCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v3}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetsubtitle(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v3
+
+    invoke-static {v0, v1, v2, v3}, Lcom/godot/game/TabletGamePageLayout;->applyCachedStatusIfPresent(Ljava/lang/String;Landroid/widget/TextView;Landroid/widget/TextView;Landroid/widget/TextView;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_v154_loading
+
+    return-void
+
+    :cond_v154_loading
+    .line 185
+    iget-object v0, p0, Lcom/godot/game/GamePage;->modsCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v0}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetvalue(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v0
+
+    sget v1, Lcom/godot/game/R$string;->game_dashboard_loading:I
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(I)V
+
+    .line 186
+    iget-object v0, p0, Lcom/godot/game/GamePage;->savesCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v0}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetvalue(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v0
+
+    sget v1, Lcom/godot/game/R$string;->game_dashboard_loading:I
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(I)V
+
+    .line 187
+    iget-object v0, p0, Lcom/godot/game/GamePage;->savesCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v0}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetsubtitle(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v0
+
+    const-string v1, ""
+
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    .line 188
+    return-void
+.end method"""
+    if 'applyCachedStatusIfPresent' not in gp:
+        gp = replace_once(gp, old_show_loading, new_show_loading, 'GamePage.showProfileLoading cache hit guard')
+
+    old_mods_bind = """    sget v1, Lcom/godot/game/R$string;->unknown:I
+
+    invoke-virtual {p1, v1}, Landroid/content/Context;->getString(I)Ljava/lang/String;
+
+    move-result-object v1
+
+    :goto_0
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    return-void
+.end method"""
+    new_mods_bind = """    sget v1, Lcom/godot/game/R$string;->unknown:I
+
+    invoke-virtual {p1, v1}, Landroid/content/Context;->getString(I)Ljava/lang/String;
+
+    move-result-object v1
+
+    :goto_0
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    iget-object v0, p0, Lcom/godot/game/GamePage;->profileId:Ljava/lang/String;
+
+    invoke-static {v0, v1}, Lcom/godot/game/TabletGamePageLayout;->cacheModsValue(Ljava/lang/String;Ljava/lang/CharSequence;)V
+
+    return-void
+.end method"""
+    if 'cacheModsValue' not in gp:
+        gp = replace_once(gp, old_mods_bind, new_mods_bind, 'GamePage.lambda$new$4 cache mods value')
+
+    old_saves_bind = """    :goto_1
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    .line 484
+    return-void
+.end method"""
+    new_saves_bind = """    :goto_1
+    invoke-virtual {v0, v1}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    iget-object v0, p0, Lcom/godot/game/GamePage;->profileId:Ljava/lang/String;
+
+    iget-object v2, p0, Lcom/godot/game/GamePage;->savesCard:Lcom/godot/game/GamePage$StatusCardView;
+
+    invoke-static {v2}, Lcom/godot/game/GamePage$StatusCardView;->-$$Nest$fgetvalue(Lcom/godot/game/GamePage$StatusCardView;)Landroid/widget/TextView;
+
+    move-result-object v2
+
+    invoke-virtual {v2}, Landroid/widget/TextView;->getText()Ljava/lang/CharSequence;
+
+    move-result-object v2
+
+    invoke-static {v0, v2, v1}, Lcom/godot/game/TabletGamePageLayout;->cacheSavesValue(Ljava/lang/String;Ljava/lang/CharSequence;Ljava/lang/CharSequence;)V
+
+    .line 484
+    return-void
+.end method"""
+    if 'cacheSavesValue' not in gp:
+        gp = replace_once(gp, old_saves_bind, new_saves_bind, 'GamePage.bindSaveStatus cache saves value')
+
+    with open(gp_path, 'w', encoding='utf-8') as f:
+        f.write(gp)
+
+    # --- #5 SettingsPage.smali: 4 个 Tab 视图保活缓存（VISIBLE/GONE，0ms 瞬切） ---
+    sp_path = os.path.join(classes11, 'SettingsPage.smali')
+    with open(sp_path, 'r', encoding='utf-8') as f:
+        sp = f.read()
+
+    old_seg = """    sput-object p1, Lcom/godot/game/SettingsPage;->lastSelectedSegment:Lcom/godot/game/SettingsPage$SettingsSegment;
+
+    .line 231
+    invoke-virtual {p2}, Landroid/widget/LinearLayout;->removeAllViews()V"""
+    new_seg = """    sput-object p1, Lcom/godot/game/SettingsPage;->lastSelectedSegment:Lcom/godot/game/SettingsPage$SettingsSegment;
+
+    .line 231
+    invoke-static {p2, p1}, Lcom/godot/game/TabletSettingsPageLayout;->showCachedSegment(Landroid/widget/LinearLayout;Ljava/lang/Object;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_v154_build_seg
+
+    return-void
+
+    :cond_v154_build_seg
+    invoke-static {p2, p1}, Lcom/godot/game/TabletSettingsPageLayout;->beginSegmentBuild(Landroid/widget/LinearLayout;Ljava/lang/Object;)Landroid/widget/LinearLayout;
+
+    move-result-object p2"""
+    if 'showCachedSegment' not in sp:
+        sp = replace_once(sp, old_seg, new_seg, 'SettingsPage.showSettingsSegment tab cache')
+
+    with open(sp_path, 'w', encoding='utf-8') as f:
+        f.write(sp)
+
+    # --- #6 SteamWorkshopPreferences.smali: 补给站默认开启（免登录开箱即用） ---
+    pref_path = os.path.join(classes11, 'SteamWorkshopPreferences.smali')
+    with open(pref_path, 'r', encoding='utf-8') as f:
+        pref = f.read()
+    old_pref = """    const-string v1, "supply_station_enabled"
+
+    const/4 v2, 0x0"""
+    new_pref = """    const-string v1, "supply_station_enabled"
+
+    const/4 v2, 0x1"""
+    if old_pref in pref:
+        pref = replace_once(pref, old_pref, new_pref, 'SteamWorkshopPreferences.isSupplyStationEnabled default true')
+        with open(pref_path, 'w', encoding='utf-8') as f:
+            f.write(pref)
+
+    # --- #7 工坊侧栏账号名只显示账号名（去掉 · 7656119...） + #8 设置开关回调同步侧栏/下载管理页 ---
+    sw_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_path, 'r', encoding='utf-8') as f:
+        sw = f.read()
+
+    old_drawer_acc = """    .line 725
+    sget v3, Lcom/godot/game/R$string;->workshop_steam_logged_in_drawer:I
+
+    iget-object v4, p0, Lcom/godot/game/SteamWorkshopActivity;->steamStatus:Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;
+
+    iget-object v4, v4, Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;->accountName:Ljava/lang/String;
+
+    iget-object v5, p0, Lcom/godot/game/SteamWorkshopActivity;->steamStatus:Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;
+
+    iget-object v5, v5, Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;->steamId64:Ljava/lang/String;
+
+    invoke-direct {p0, v5}, Lcom/godot/game/SteamWorkshopActivity;->emptyToDash(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v5
+
+    filled-new-array {v4, v5}, [Ljava/lang/Object;
+
+    move-result-object v4
+
+    invoke-virtual {p0, v3, v4}, Lcom/godot/game/SteamWorkshopActivity;->getString(I[Ljava/lang/Object;)Ljava/lang/String;
+
+    move-result-object v3"""
+    new_drawer_acc = """    .line 725
+    iget-object v3, p0, Lcom/godot/game/SteamWorkshopActivity;->steamStatus:Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;
+
+    iget-object v3, v3, Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;->accountName:Ljava/lang/String;
+
+    if-eqz v3, :cond_v154_fb_id
+
+    invoke-virtual {v3}, Ljava/lang/String;->trim()Ljava/lang/String;
+
+    move-result-object v4
+
+    invoke-virtual {v4}, Ljava/lang/String;->isEmpty()Z
+
+    move-result v4
+
+    if-eqz v4, :cond_v154_acc_ok
+
+    :cond_v154_fb_id
+    iget-object v3, p0, Lcom/godot/game/SteamWorkshopActivity;->steamStatus:Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;
+
+    iget-object v3, v3, Lcom/godot/game/steam/auth/SteamAuthStore$AuthSnapshot;->steamId64:Ljava/lang/String;
+
+    invoke-direct {p0, v3}, Lcom/godot/game/SteamWorkshopActivity;->emptyToDash(Ljava/lang/String;)Ljava/lang/String;
+
+    move-result-object v3
+
+    :cond_v154_acc_ok"""
+    if 'cond_v154_acc_ok' not in sw:
+        sw = replace_once(sw, old_drawer_acc, new_drawer_acc, 'SteamWorkshopActivity drawer accountName only')
+
+    old_sw_cb = """    invoke-static {p0, p1}, Lcom/godot/game/SteamWorkshopPreferences;->setSupplyStationEnabled(Landroid/content/Context;Z)V
+
+    .line 2297
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->showSettings()V"""
+    new_sw_cb = """    invoke-static {p0, p1}, Lcom/godot/game/SteamWorkshopPreferences;->setSupplyStationEnabled(Landroid/content/Context;Z)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->syncSupplyStationUi(Landroid/content/Context;)V
+
+    .line 2297
+    invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->showSettings()V"""
+    if 'syncSupplyStationUi' not in sw:
+        sw = replace_once(sw, old_sw_cb, new_sw_cb, 'SteamWorkshopActivity sync supply station toggle')
+
+    with open(sw_path, 'w', encoding='utf-8') as f:
+        f.write(sw)
+
+    # --- #8 更新中英文补给站文案（大白话，去掉过期的「默认关闭」字样） ---
+    zh_path = os.path.join(TARGET_BASE, 'res', 'values-zh', 'strings.xml')
+    if os.path.isfile(zh_path):
+        with open(zh_path, 'r', encoding='utf-8') as f:
+            zh = f.read()
+        zh_updates = {
+            'workshop_supply_station': '免登录下载（尖塔补给站）',
+            'workshop_supply_station_hint': '无需登录 Steam 即可直接下载创意工坊 MOD；部分未收录条目可切回 Steam',
+            'workshop_supply_station_about': '关于免登录下载（尖塔补给站）',
+            'workshop_supply_station_about_body': '1. 无需登录 Steam，不收集账号、密码或令牌。\\n2. 通过第三方补给站（apricityx）索引 + Steam CDN 加速下载，连接更稳定。\\n3. 并非所有 MOD 都已收录；若下载失败，会自动尝试切换 Steam 通道重试。\\n\\n提示：可在工坊左侧栏底部、下载管理页顶栏或工坊设置中随时开关。',
+            'workshop_supply_station_auth_hint': '未登录 Steam 也能直接下载：工坊左侧栏底部的「免登录下载」已默认开启。',
+            'workshop_supply_station_disabled_update': '该 MOD 最初来自补给站。开启「免登录下载」可直接更新，也可改走 Steam 通道尝试。',
+        }
+        for k, v in zh_updates.items():
+            zh = re.sub(
+                rf'(<string name="{re.escape(k)}">).*?(</string>)',
+                rf'\g<1>{v}\g<2>',
+                zh,
+                count=1,
+                flags=re.DOTALL,
+            )
+        with open(zh_path, 'w', encoding='utf-8') as f:
+            f.write(zh)
+
+    en_path = os.path.join(TARGET_BASE, 'res', 'values', 'strings.xml')
+    if os.path.isfile(en_path):
+        with open(en_path, 'r', encoding='utf-8') as f:
+            en = f.read()
+        en_updates = {
+            'workshop_supply_station': 'No-login downloads (Spire Supply Station)',
+            'workshop_supply_station_hint': 'Download Workshop MODs without signing in to Steam; falls back to Steam if unavailable',
+            'workshop_supply_station_about': 'About No-login Downloads',
+            'workshop_supply_station_about_body': '1. No Steam login required; credentials and tokens are never shared.\\n2. Uses apricityx’s third-party index + Steam CDN for reliable downloads.\\n3. Not every item is indexed; failures fall back to Steam automatically.\\n\\nToggle anytime in the Workshop sidebar footer, Downloads bar, or Settings.',
+            'workshop_supply_station_auth_hint': 'You can download MODs without signing in to Steam: No-login downloads in the Workshop sidebar footer is enabled by default.',
+            'workshop_supply_station_disabled_update': 'This item was downloaded from Spire Supply Station. Enable No-login downloads to update directly, or switch to Steam.',
+        }
+        for k, v in en_updates.items():
+            en = re.sub(
+                rf'(<string name="{re.escape(k)}">).*?(</string>)',
+                rf'\g<1>{v}\g<2>',
+                en,
+                count=1,
+                flags=re.DOTALL,
+            )
+        with open(en_path, 'w', encoding='utf-8') as f:
+            f.write(en)
+
+    # --- #4 GameSettingsActivity.smali: 冷启动 showMainShell() 永远先落到游戏首页（不恢复上次退出前保存的 Tab）；热恢复自然停留在当前页 ---
+    gsa_path = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gsa_path, 'r', encoding='utf-8') as f:
+        gsa = f.read()
+    old_cold_tab = """    sget v0, Lcom/godot/game/R$id;->nav_game:I
+
+    invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->getLastSelectedMainTab(Landroid/content/Context;I)I
+
+    move-result v0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->showMainShell(I)V"""
+    new_cold_tab = """    sget v0, Lcom/godot/game/R$id;->nav_game:I
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->showMainShell(I)V"""
+    if 'getLastSelectedMainTab' in gsa and old_cold_tab in gsa:
+        gsa = replace_once(gsa, old_cold_tab, new_cold_tab, 'GameSettingsActivity.showMainShell cold start to nav_game')
+        with open(gsa_path, 'w', encoding='utf-8') as f:
+            f.write(gsa)
+
+    print("v1.5.4 features patched.")
+
+
 def main():
     global ORIG_UNPACKED, ORIG_BACKUP
     parser = argparse.ArgumentParser()
@@ -9506,10 +9965,12 @@ def main():
     patch_llm_log_analysis()
     patch_workshop_downloads_refactor(classes11)
     patch_v152_workshop_exit(classes11)
+    patch_v153_workshop_smooth(classes11)
     patch_boot_overlay(classes11)
     patch_workshop_workspace(classes11)
     patch_v142_features(classes11)
     patch_v150_features(classes11)
+    patch_v154_features(classes11)
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

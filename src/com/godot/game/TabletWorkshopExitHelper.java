@@ -16,6 +16,8 @@ public final class TabletWorkshopExitHelper {
             return;
         }
         try {
+            TabletPageTransition.markCrossActivityFrom(3);
+            TabletWorkshopWorkspaceLayout.markLeavingForNav(activity);
             Intent intent = new Intent(activity, GameSettingsActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             activity.startActivity(intent);

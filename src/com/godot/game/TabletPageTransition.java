@@ -24,11 +24,11 @@ public final class TabletPageTransition {
     private static final long FILTER_DURATION_MS = 140L;
     private static final long CROSS_EXPIRE_MS = 1800L;
 
-    private static final float TAB_SHIFT_DP = 28f;
+    private static final float TAB_SHIFT_DP = 24f;
     private static final float SUB_FORWARD_SHIFT_DP = 48f;
     private static final float SUB_BACK_SHIFT_DP = 36f;
     private static final float FILTER_SHIFT_DP = 8f;
-    private static final float TAB_START_ALPHA = 0.5f;
+    private static final float TAB_START_ALPHA = 0.65f;
 
     private static final PathInterpolator DECEL = new PathInterpolator(0.2f, 0.0f, 0.0f, 1.0f);
 

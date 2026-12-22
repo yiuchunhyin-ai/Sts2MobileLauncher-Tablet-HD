@@ -74,41 +74,173 @@ public final class TabletAboutPageLayout {
         // 顶部让出状态栏高度（一屏化，内边距收紧）
         TabletUiHelper.ensureTopInset(context, root, 6);
 
-        // 保持 3 列：①作者 + HD 更新 + 原版更新；②Steam + 下载 + 问题反馈
+        // v1.5.4: 顶排统一改为「左作者卡 (1.0f) + 右上下叠双单行更新卡 (1.15f)」，
+        // 避免 3 等分把 GitHub / HD版更新 / 原版启动器更新 挤成多行竖排
+        LinearLayout updateStack = ExtraSettingsUi.vertical(context);
+        updateStack.setGravity(Gravity.CENTER_VERTICAL);
+        compactUpdateCard(context, updateCheckCard, true);
+        compactUpdateCard(context, upstreamCard, false);
+        updateStack.addView(updateCheckCard, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        upLp.topMargin = ExtraSettingsUi.dp(context, 8);
+        updateStack.addView(upstreamCard, upLp);
+
+        compactAuthorCard(context, authorCard);
+        TabletUiHelper.ensureTopInset(context, root, 4);
+
         if (TabletUiHelper.isLargeTabletLandscape(context)) {
-            addWrapGridRow(context, root, 10, 8, authorCard, updateCheckCard, upstreamCard);
+            addWrapWeightedRow(context, root, 10, 6, new View[] { authorCard, updateStack }, new float[] { 1.0f, 1.15f });
             addWrapGridRow(context, root, 10, 8, steamCard, downloadCard, issueCard);
         } else {
-            LinearLayout updateStack = ExtraSettingsUi.vertical(context);
-            updateStack.setGravity(Gravity.CENTER_VERTICAL);
-            updateStack.addView(updateCheckCard, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            upLp.topMargin = ExtraSettingsUi.dp(context, 10);
-            updateStack.addView(upstreamCard, upLp);
-            TabletUiHelper.addColumnRow(context, root, authorCard, updateStack, 1f, 1f, 12);
-            TabletUiHelper.addEqualGridRow(context, root, 12, 10, steamCard, downloadCard);
-            TabletUiHelper.addEqualGridRow(context, root, 12, 10, issueCard, null);
+            TabletUiHelper.addColumnRow(context, root, authorCard, updateStack, 1f, 1.1f, 10);
+            TabletUiHelper.addEqualGridRow(context, root, 10, 8, steamCard, downloadCard);
+            TabletUiHelper.addEqualGridRow(context, root, 10, 8, issueCard, null);
         }
 
-        // 友情链接：保持 3 列，标题行压缩为小间距，不再独占高度
+        // 友情链接：保持 3 列，标题行压缩为小间距，一屏内完整呈现无滚动条
         ExtraSettingsUi.addSmallSpacing(root, friendHeader);
+        compactSectionHeader(context, friendHeader);
 
         if (TabletUiHelper.isLargeTabletLandscape(context)) {
-            addWrapGridRow(context, root, 10, 8, amethystCard, quickRestartCard, ritsuCard);
+            addWrapGridRow(context, root, 10, 6, amethystCard, quickRestartCard, ritsuCard);
             addWrapGridRow(context, root, 10, 8, modMgrCard, workshopCard, null);
         } else {
-            TabletUiHelper.addEqualGridRow(context, root, 12, 10, amethystCard, quickRestartCard);
-            TabletUiHelper.addEqualGridRow(context, root, 12, 10, ritsuCard, modMgrCard);
-            TabletUiHelper.addEqualGridRow(context, root, 12, 10, workshopCard, null);
+            TabletUiHelper.addEqualGridRow(context, root, 10, 8, amethystCard, quickRestartCard);
+            TabletUiHelper.addEqualGridRow(context, root, 10, 8, ritsuCard, modMgrCard);
+            TabletUiHelper.addEqualGridRow(context, root, 10, 8, workshopCard, null);
         }
         root.setPadding(
             root.getPaddingLeft(),
             root.getPaddingTop(),
             root.getPaddingRight(),
-            ExtraSettingsUi.dp(context, 6)
+            ExtraSettingsUi.dp(context, 4)
         );
         compactCards(context, root);
         disableAboutScroll(root);
+    }
+
+    private static void addWrapWeightedRow(
+        Context context,
+        LinearLayout root,
+        int gapDp,
+        int spacingTopDp,
+        View[] views,
+        float[] weights
+    ) {
+        LinearLayout row = ExtraSettingsUi.horizontal(context);
+        row.setBaselineAligned(false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        for (int i = 0; i < views.length; i++) {
+            float w = (weights != null && i < weights.length) ? weights[i] : 1f;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, w);
+            if (i > 0) {
+                lp.setMarginStart(ExtraSettingsUi.dp(context, gapDp));
+            }
+            row.addView(views[i], lp);
+        }
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        rowParams.topMargin = root.getChildCount() == 0 ? 0 : ExtraSettingsUi.dp(context, spacingTopDp);
+        root.addView(row, rowParams);
+    }
+
+    private static void compactAuthorCard(Context context, View authorCard) {
+        if (!(authorCard instanceof MaterialCardView)) {
+            return;
+        }
+        LinearLayout inner = TabletUiHelper.getCardInnerLinear((MaterialCardView) authorCard);
+        if (inner == null) {
+            return;
+        }
+        inner.setPadding(
+            ExtraSettingsUi.dp(context, 14),
+            ExtraSettingsUi.dp(context, 10),
+            ExtraSettingsUi.dp(context, 14),
+            ExtraSettingsUi.dp(context, 10)
+        );
+        forceSingleLineButtonsAndCompactText(context, inner);
+    }
+
+    private static void compactUpdateCard(Context context, View cardView, boolean isHdUpdateCard) {
+        if (!(cardView instanceof MaterialCardView)) {
+            return;
+        }
+        LinearLayout inner = TabletUiHelper.getCardInnerLinear((MaterialCardView) cardView);
+        if (inner == null) {
+            return;
+        }
+        inner.setPadding(
+            ExtraSettingsUi.dp(context, 12),
+            ExtraSettingsUi.dp(context, 8),
+            ExtraSettingsUi.dp(context, 12),
+            ExtraSettingsUi.dp(context, 8)
+        );
+        forceSingleLineButtonsAndCompactText(context, inner);
+        if (isHdUpdateCard) {
+            // 精简过长的默认副标题，避免「当前启动器：v1.5.x」折行
+            shortenUpdateCardCopy(context, inner);
+        }
+    }
+
+    private static void shortenUpdateCardCopy(Context context, ViewGroup root) {
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (child instanceof TextView && !(child instanceof MaterialButton)) {
+                TextView tv = (TextView) child;
+                CharSequence raw = tv.getText();
+                if (raw == null) {
+                    continue;
+                }
+                String s = raw.toString();
+                if (s.contains("平板 HD") || s.contains("平板HD") || s.contains("更新检查") || s.contains("更新檢查")) {
+                    tv.setText(TabletUiHelper.tr(context, "自动检查 HD 新版本", "自動檢查 HD 新版本", "Auto-check HD updates"));
+                } else if (s.startsWith("当前启动器") || s.startsWith("目前啟動器")) {
+                    String ver = s.replace("当前启动器：", "").replace("当前启动器:", "").replace("目前啟動器：", "").replace("目前啟動器:", "").trim();
+                    tv.setText(ver);
+                    tv.setVisibility(View.GONE);
+                }
+                tv.setMaxLines(1);
+                tv.setSingleLine(true);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+            } else if (child instanceof ViewGroup) {
+                shortenUpdateCardCopy(context, (ViewGroup) child);
+            }
+        }
+    }
+
+    private static void forceSingleLineButtonsAndCompactText(Context context, ViewGroup root) {
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View child = root.getChildAt(i);
+            if (child instanceof MaterialButton) {
+                MaterialButton btn = (MaterialButton) child;
+                btn.setSingleLine(true);
+                btn.setMaxLines(1);
+                btn.setEllipsize(TextUtils.TruncateAt.END);
+                btn.setMinHeight(ExtraSettingsUi.dp(context, 36));
+                btn.setPadding(
+                    ExtraSettingsUi.dp(context, 10),
+                    ExtraSettingsUi.dp(context, 4),
+                    ExtraSettingsUi.dp(context, 10),
+                    ExtraSettingsUi.dp(context, 4)
+                );
+            } else if (child instanceof TextView) {
+                TextView tv = (TextView) child;
+                tv.setMaxLines(1);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+            } else if (child instanceof ViewGroup) {
+                forceSingleLineButtonsAndCompactText(context, (ViewGroup) child);
+            }
+        }
+    }
+
+    private static void compactSectionHeader(Context context, View header) {
+        if (header == null) {
+            return;
+        }
+        int pad = ExtraSettingsUi.dp(context, 2);
+        header.setPadding(header.getPaddingLeft(), pad, header.getPaddingRight(), pad);
     }
 
     /**

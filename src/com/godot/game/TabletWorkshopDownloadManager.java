@@ -387,12 +387,14 @@ public final class TabletWorkshopDownloadManager {
 
     public static final class PendingPrompt {
         public final boolean isPrereq;
+        public final boolean isSupplyFallback;
         public final SteamWorkshopCatalog.Item item;
         public final List<SteamWorkshopCatalog.RequiredItem> missing;
         public final SteamWorkshopDownloader.BranchOption baseOption;
         public final boolean needAskBranch;
         public final List<SteamWorkshopDownloader.BranchOption> branchOptions;
         public final boolean updateExisting;
+        public final String failureDetail;
         public boolean showing;
 
         PendingPrompt(
@@ -404,13 +406,29 @@ public final class TabletWorkshopDownloadManager {
             List<SteamWorkshopDownloader.BranchOption> branchOptions,
             boolean updateExisting
         ) {
+            this(isPrereq, false, item, missing, baseOption, needAskBranch, branchOptions, updateExisting, "");
+        }
+
+        PendingPrompt(
+            boolean isPrereq,
+            boolean isSupplyFallback,
+            SteamWorkshopCatalog.Item item,
+            List<SteamWorkshopCatalog.RequiredItem> missing,
+            SteamWorkshopDownloader.BranchOption baseOption,
+            boolean needAskBranch,
+            List<SteamWorkshopDownloader.BranchOption> branchOptions,
+            boolean updateExisting,
+            String failureDetail
+        ) {
             this.isPrereq = isPrereq;
+            this.isSupplyFallback = isSupplyFallback;
             this.item = item;
             this.missing = missing;
             this.baseOption = baseOption;
             this.needAskBranch = needAskBranch;
             this.branchOptions = branchOptions;
             this.updateExisting = updateExisting;
+            this.failureDetail = failureDetail != null ? failureDetail : "";
         }
     }
 
@@ -877,14 +895,54 @@ public final class TabletWorkshopDownloadManager {
             TaskState.RESOLVING_BRANCH,
             0,
             true,
-            TabletUiHelper.tr(appContext, "正在获取可用分支...", "正在取得可用分支...", "Loading branch options...")
+            useSupply
+                ? TabletUiHelper.tr(appContext, "正在通过补给站获取分支...", "正在透過補給站取得分支...", "Loading branches (Supply)...")
+                : TabletUiHelper.tr(appContext, "正在获取可用分支...", "正在取得可用分支...", "Loading branch options...")
         );
-        final List<SteamWorkshopDownloader.BranchOption> options = downloader.loadBranchOptions(rec.item, useSupply);
+        List<SteamWorkshopDownloader.BranchOption> options = null;
+        Exception primaryError = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                options = downloader.loadBranchOptions(rec.item, useSupply);
+                if (options != null && !options.isEmpty()) {
+                    break;
+                }
+            } catch (Exception ex) {
+                primaryError = ex;
+                if (attempt == 0 && isTransientNetworkError(ex) && !isGenerationStale(rec, gen)) {
+                    sleepQuietly(800L);
+                    continue;
+                }
+                break;
+            }
+        }
+        if (isGenerationStale(rec, gen)) {
+            return;
+        }
+        // v1.5.4: 补给站未收录/失败 → 自动切换 Steam 通道兜底；手动关补给站且未登录 → 弹窗询问是否临时使用补给站
+        if ((options == null || options.isEmpty()) && useSupply) {
+            updateTaskStatus(
+                rec,
+                gen,
+                TaskState.RESOLVING_BRANCH,
+                0,
+                true,
+                TabletUiHelper.tr(appContext, "补给站暂不可用，正在切换 Steam 通道…", "補給站暫不可用，正在切換 Steam 通道…", "Mirror unavailable, switching to Steam…")
+            );
+            try {
+                options = downloader.loadBranchOptions(rec.item, false);
+            } catch (Exception fallbackEx) {
+                primaryError = fallbackEx;
+            }
+        } else if ((options == null || options.isEmpty()) && !useSupply && !isSteamLoggedIn(appContext)) {
+            queueSupplyFallbackPrompt(rec, gen, baseOption, true, primaryError);
+            return;
+        }
         if (isGenerationStale(rec, gen)) {
             return;
         }
         if (options == null || options.isEmpty()) {
-            throw new IOException(TabletUiHelper.tr(appContext, "没有可用的下载分支", "沒有可用的下載分支", "No available branches"));
+            throw new IOException(toFriendlyError(appContext, primaryError, useSupply));
         }
         if (options.size() == 1) {
             confirmBranchOption(rec.publishedFileId, options.get(0));
@@ -1500,7 +1558,167 @@ public final class TabletWorkshopDownloadManager {
         }
     }
 
+    /** 单任务临时改走补给站（persistGlobal=true 时顺便全局开启并同步 UI）。 */
+    public void retryWithSupplyStation(final String publishedFileId, final boolean persistGlobal) {
+        if (TextUtils.isEmpty(publishedFileId)) {
+            return;
+        }
+        if (persistGlobal) {
+            SteamWorkshopPreferences.setSupplyStationEnabled(appContext, true);
+            mainHandler.post(() -> TabletWorkshopWorkspaceLayout.syncSupplyStationUi(appContext));
+        }
+        ManagerSnapshot snap;
+        synchronized (lock) {
+            TaskRecord rec = tasksById.get(publishedFileId);
+            if (rec == null) {
+                return;
+            }
+            String branch = rec.selectedOption != null ? sanitizeBranch(rec.selectedOption.getBranch()) : "";
+            if (branch.isEmpty()) {
+                branch = resolveFallbackBranch();
+            }
+            rec.selectedOption = new SteamWorkshopDownloader.BranchOption(
+                branch, "", "", SOURCE_SUPPLY_STATION, "", "", "", 0L, "", 0L
+            );
+            rec.pendingPrompt = null;
+            resetForRequeueLocked(rec);
+            rec.statusMessage = TabletUiHelper.tr(appContext, "已切换补给站，排队重试…", "已切換補給站，排隊重試…", "Switching to Supply Station…");
+            persistTasksLocked();
+            pumpQueueLocked();
+            snap = buildSnapshotLocked();
+        }
+        dispatchSnapshotNow(snap);
+        ensureServiceRunningIfNeeded(snap);
+    }
+
+    private void queueSupplyFallbackPrompt(
+        TaskRecord rec,
+        long gen,
+        SteamWorkshopDownloader.BranchOption baseOption,
+        boolean needAskBranch,
+        Throwable error
+    ) {
+        String detail = toFriendlyError(appContext, error, false);
+        ManagerSnapshot snap;
+        synchronized (lock) {
+            if (rec.generation != gen) {
+                return;
+            }
+            rec.pendingPrompt = new PendingPrompt(
+                false,
+                true,
+                rec.item,
+                null,
+                baseOption,
+                needAskBranch,
+                null,
+                rec.updateExisting,
+                detail
+            );
+            rec.state = TaskState.PAUSED;
+            rec.indeterminate = false;
+            rec.bytesPerSec = 0L;
+            rec.etaSeconds = -1L;
+            rec.errorMessage = detail;
+            rec.statusMessage = TabletUiHelper.tr(
+                appContext,
+                "Steam 匿名失败，等待确认是否改用补给站",
+                "Steam 匿名失敗，等待確認是否改用補給站",
+                "Steam anonymous failed; confirm mirror fallback"
+            );
+            rec.updatedAtMs = System.currentTimeMillis();
+            persistTasksLocked();
+            snap = buildSnapshotLocked();
+        }
+        dispatchSnapshotNow(snap);
+        mainHandler.post(this::tryPresentPendingPromptOnForeground);
+    }
+
+    private static boolean isSteamLoggedIn(Context ctx) {
+        if (ctx == null) {
+            return false;
+        }
+        try {
+            Class<?> store = Class.forName("com.godot.game.steam.auth.SteamAuthStore");
+            Object snap = store.getMethod("readSnapshot", Context.class).invoke(null, ctx.getApplicationContext());
+            if (snap == null) {
+                return false;
+            }
+            return Boolean.TRUE.equals(snap.getClass().getField("refreshTokenConfigured").get(snap));
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isTransientNetworkError(Throwable t) {
+        if (t == null || isCancelledException(t)) {
+            return false;
+        }
+        StringBuilder sb = new StringBuilder();
+        Throwable cur = t;
+        int guard = 0;
+        while (cur != null && guard++ < 6) {
+            if (cur instanceof java.net.SocketTimeoutException
+                || cur instanceof java.io.EOFException
+                || cur instanceof java.net.ConnectException
+                || cur instanceof java.net.UnknownHostException) {
+                return true;
+            }
+            if (cur.getMessage() != null) {
+                sb.append(' ').append(cur.getMessage().toLowerCase(Locale.ROOT));
+            }
+            cur = cur.getCause();
+        }
+        String msg = sb.toString();
+        return msg.contains("timeout")
+            || msg.contains("timed out")
+            || msg.contains("reset")
+            || msg.contains("eof")
+            || msg.contains("502")
+            || msg.contains("503")
+            || msg.contains("504")
+            || msg.contains("429")
+            || msg.contains("connection closed")
+            || msg.contains("broken pipe");
+    }
+
+    private static String toFriendlyError(Context ctx, Throwable t, boolean usedSupply) {
+        if (t == null) {
+            return TabletUiHelper.tr(ctx, "下载失败，请稍后重试", "下載失敗，請稍後重試", "Download failed");
+        }
+        String raw = extractReadableError(t);
+        String lower = raw.toLowerCase(Locale.ROOT);
+        if (lower.contains("401") || lower.contains("403") || lower.contains("authorization")) {
+            return TabletUiHelper.tr(ctx, "下载授权已过期或无访问权限，可切换另一通道重试", "下載授權已過期或無存取權限，可切換另一通道重試", "Authorization expired or denied");
+        }
+        if (lower.contains("404") || lower.contains("did not return content")) {
+            return usedSupply
+                ? TabletUiHelper.tr(ctx, "补给站暂未收录该 MOD，可切换 Steam 通道重试", "補給站暫未收錄該 MOD，可切換 Steam 通道重試", "Not indexed on Supply Station")
+                : TabletUiHelper.tr(ctx, "未找到该 MOD 的可下载版本", "找不到該 MOD 的可下載版本", "No downloadable content found");
+        }
+        if (lower.contains("timeout") || lower.contains("timed out")) {
+            return TabletUiHelper.tr(ctx, "网络连接超时，请检查网络或切换通道重试", "網路連線逾時，請檢查網路或切換通道重試", "Connection timed out");
+        }
+        if (lower.contains("no space") || lower.contains("enospc")) {
+            return TabletUiHelper.tr(ctx, "设备存储空间不足", "裝置儲存空間不足", "Not enough storage space");
+        }
+        if (lower.contains("invalid steam workshop file id")) {
+            return TabletUiHelper.tr(ctx, "无效的创意工坊 MOD ID", "無效的創意工坊 MOD ID", "Invalid Workshop item ID");
+        }
+        return raw;
+    }
+
+    private static void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     private void runDownloadTask(final TaskRecord task, final long gen) {
+        boolean usedSupply = false;
+        SteamWorkshopDownloader.BranchOption baseOptionForPrompt = null;
         try {
             SteamWorkshopLibrary library = new SteamWorkshopLibrary(appContext);
             final SteamWorkshopLibrary.Scope scope = library.getCurrentScope();
@@ -1509,15 +1727,20 @@ public final class TabletWorkshopDownloadManager {
             if (option == null) {
                 option = buildDefaultBranchOption(resolveFallbackBranch());
             }
+            baseOptionForPrompt = option;
+            usedSupply = SOURCE_SUPPLY_STATION.equals(option.getSource());
+            // v1.5.4: 若更新记录来自补给站但用户已关开关，不再硬拦截报错，改为走当前可用 Steam 通道
             if (task.updateExisting
-                && SOURCE_SUPPLY_STATION.equals(option.getSource())
+                && usedSupply
                 && !SteamWorkshopPreferences.isSupplyStationEnabled(appContext)) {
-                throw new IOException(TabletUiHelper.tr(
-                    appContext,
-                    "该 MOD 来自补给站，请先在工坊设置中开启补给站下载。",
-                    "該 MOD 來自補給站，請先在工坊設定中開啟補給站下載。",
-                    "Supply station download is disabled in Workshop settings."
-                ));
+                String fallbackBranch = sanitizeBranch(option.getBranch());
+                if (fallbackBranch.isEmpty()) {
+                    fallbackBranch = resolveFallbackBranch();
+                }
+                option = new SteamWorkshopDownloader.BranchOption(
+                    fallbackBranch, "", "", "", "", "", "", 0L, "", 0L
+                );
+                usedSupply = false;
             }
             if (TextUtils.isEmpty(option.getManifestId()) && TextUtils.isEmpty(option.getSource())) {
                 String branch = sanitizeBranch(option.getBranch());
@@ -1532,30 +1755,92 @@ public final class TabletWorkshopDownloadManager {
                 return;
             }
             final SteamWorkshopDownloader.BranchOption resolvedOption = option;
+            final boolean effectiveSupply = SOURCE_SUPPLY_STATION.equals(resolvedOption.getSource());
+            usedSupply = effectiveSupply;
             synchronized (lock) {
                 if (task.generation == gen) {
                     task.selectedOption = resolvedOption;
                     task.state = TaskState.DOWNLOADING;
-                    task.statusMessage = TabletUiHelper.tr(appContext, "正在下载...", "正在下載...", "Downloading...");
+                    task.statusMessage = effectiveSupply
+                        ? TabletUiHelper.tr(appContext, "正在通过补给站下载…", "正在透過補給站下載…", "Downloading (Supply)…")
+                        : TabletUiHelper.tr(appContext, "正在通过 Steam 通道下载…", "正在透過 Steam 通道下載…", "Downloading (Steam)…");
                     task.updatedAtMs = System.currentTimeMillis();
                 }
             }
             scheduleThrottledNotify();
 
-            final SteamWorkshopDownloader.Result result = downloader.download(
-                task.item,
-                resolvedOption,
-                new Function1<SteamWorkshopDownloader.Progress, Unit>() {
-                    @Override
-                    public Unit invoke(SteamWorkshopDownloader.Progress p) {
-                        if (p != null) {
-                            onProgressUpdate(task, gen, p);
-                        }
-                        return Unit.INSTANCE;
+            SteamWorkshopDownloader.Result dlResult = null;
+            Exception dlErr = null;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    dlResult = downloader.download(
+                        task.item,
+                        resolvedOption,
+                        new Function1<SteamWorkshopDownloader.Progress, Unit>() {
+                            @Override
+                            public Unit invoke(SteamWorkshopDownloader.Progress p) {
+                                if (p != null) {
+                                    onProgressUpdate(task, gen, p);
+                                }
+                                return Unit.INSTANCE;
+                            }
+                        },
+                        task.cancellationToken
+                    );
+                    dlErr = null;
+                    break;
+                } catch (Exception ex) {
+                    dlErr = ex;
+                    if (isCancelledException(ex) || isGenerationStale(task, gen)) {
+                        throw ex;
                     }
-                },
-                task.cancellationToken
-            );
+                    if (attempt == 0 && isTransientNetworkError(ex)) {
+                        updateTaskStatus(task, gen, TaskState.DOWNLOADING, task.percent, true,
+                            TabletUiHelper.tr(appContext, "网络波动，正在自动重试…", "網路波動，正在自動重試…", "Network hiccup, retrying…"));
+                        sleepQuietly(800L);
+                        continue;
+                    }
+                    break;
+                }
+            }
+            // v1.5.4: 补给站失败 → 自动回退 Steam 通道再试一次
+            if (dlResult == null && effectiveSupply && !isGenerationStale(task, gen)) {
+                updateTaskStatus(task, gen, TaskState.DOWNLOADING, 0, true,
+                    TabletUiHelper.tr(appContext, "补给站暂不可用，正在切换 Steam 通道…", "補給站暫不可用，正在切換 Steam 通道…", "Mirror unavailable, switching to Steam…"));
+                String fbBranch = sanitizeBranch(resolvedOption.getBranch());
+                if (fbBranch.isEmpty()) {
+                    fbBranch = resolveFallbackBranch();
+                }
+                SteamWorkshopDownloader.BranchOption steamOpt = new SteamWorkshopDownloader.BranchOption(
+                    fbBranch, "", "", "", "", "", "", 0L, "", 0L
+                );
+                try {
+                    steamOpt = downloader.loadBranchOption(task.item, fbBranch);
+                } catch (Exception ignored) {
+                }
+                dlResult = downloader.download(
+                    task.item,
+                    steamOpt,
+                    new Function1<SteamWorkshopDownloader.Progress, Unit>() {
+                        @Override
+                        public Unit invoke(SteamWorkshopDownloader.Progress p) {
+                            if (p != null) {
+                                onProgressUpdate(task, gen, p);
+                            }
+                            return Unit.INSTANCE;
+                        }
+                    },
+                    task.cancellationToken
+                );
+                dlErr = null;
+            }
+            if (dlResult == null) {
+                if (dlErr != null) {
+                    throw dlErr;
+                }
+                throw new IOException("Empty download result");
+            }
+            final SteamWorkshopDownloader.Result result = dlResult;
 
             if (isGenerationStale(task, gen)) {
                 cleanupImportArtifactsAsync(null, result != null ? result.getOutputDir() : null);
@@ -1585,6 +1870,7 @@ public final class TabletWorkshopDownloadManager {
 
             importExecutor.execute(() -> prepareAndMaybeCommitImport(task, gen, result, scope));
         } catch (final Exception ex) {
+            boolean shouldPromptFallback = false;
             ManagerSnapshot snap;
             boolean reportError = false;
             synchronized (lock) {
@@ -1593,9 +1879,11 @@ public final class TabletWorkshopDownloadManager {
                     if (isCancelledException(ex)) {
                         task.state = TaskState.PAUSED;
                         task.statusMessage = TabletUiHelper.tr(appContext, "已暂停", "已暫停", "Paused");
+                    } else if (!usedSupply && !isSteamLoggedIn(appContext) && !SteamWorkshopPreferences.isSupplyStationEnabled(appContext)) {
+                        shouldPromptFallback = true;
                     } else {
                         task.state = TaskState.FAILED;
-                        task.errorMessage = extractReadableError(ex);
+                        task.errorMessage = toFriendlyError(appContext, ex, usedSupply);
                         task.statusMessage = TabletUiHelper.tr(appContext, "下载失败", "下載失敗", "Download failed");
                         reportError = true;
                     }
@@ -1606,6 +1894,10 @@ public final class TabletWorkshopDownloadManager {
                 }
                 pumpQueueLocked();
                 snap = buildSnapshotLocked();
+            }
+            if (shouldPromptFallback) {
+                queueSupplyFallbackPrompt(task, gen, baseOptionForPrompt, false, ex);
+                return;
             }
             dispatchSnapshotNow(snap);
             ensureServiceRunningIfNeeded(snap);

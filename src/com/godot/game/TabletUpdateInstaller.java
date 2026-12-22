@@ -147,13 +147,18 @@ public final class TabletUpdateInstaller {
             public void run() {
                 Throwable lastError = null;
                 try {
-                    List<String> sources = buildSources(versionName);
-                    String scraped = resolveApkFromReleasePage();
-                    if (scraped != null && !sources.contains(scraped)) {
-                        sources.add(0, scraped);
+                    TabletUpdateCheckerHelper.ensureRoutePrefLoaded(activity);
+                    boolean preferMirror = TabletUpdateCheckerHelper.isPreferMirror();
+                    List<SourceEntry> sources = buildSources(versionName, preferMirror);
+                    // 仅当直连优先时才尝试解析网页，避免无 VPN 环境下卡死 15s
+                    if (!preferMirror) {
+                        String scraped = resolveApkFromReleasePage();
+                        if (scraped != null) {
+                            sources.add(0, new SourceEntry(scraped, false, "GitHub"));
+                        }
                     }
-                    Log.i("TabletUpdateInstaller", "download sources count=" + sources.size());
-                    for (String url : sources) {
+                    Log.i("TabletUpdateInstaller", "download sources count=" + sources.size() + " preferMirror=" + preferMirror);
+                    for (final SourceEntry entry : sources) {
                         if (cancelled[0] || !isAlive(activity)) {
                             main.post(new Runnable() {
                                 @Override
@@ -166,8 +171,19 @@ public final class TabletUpdateInstaller {
                             return;
                         }
                         try {
-                            Log.i("TabletUpdateInstaller", "trying url=" + url);
-                            final File apk = download(activity, url, progress, status, main, cancelled);
+                            main.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (isAlive(activity) && status != null) {
+                                        status.setText(entry.isMirror
+                                            ? TabletUiHelper.tr(activity, "正在连接加速镜像（" + entry.label + "）…", "正在連線加速鏡像（" + entry.label + "）…", "Connecting mirror (" + entry.label + ")…")
+                                            : TabletUiHelper.tr(activity, "正在连接 GitHub…", "正在連線 GitHub…", "Connecting GitHub…"));
+                                    }
+                                }
+                            });
+                            Log.i("TabletUpdateInstaller", "trying url=" + entry.url);
+                            final File apk = download(activity, entry, progress, status, main, cancelled);
+                            TabletUpdateCheckerHelper.setPreferMirror(activity, entry.isMirror);
                             main.post(new Runnable() {
                                 @Override
                                 public void run() {
@@ -182,7 +198,7 @@ public final class TabletUpdateInstaller {
                             return;
                         } catch (Throwable e) {
                             lastError = e;
-                            Log.w("TabletUpdateInstaller", "source failed: " + url + " err=" + e.getMessage());
+                            Log.w("TabletUpdateInstaller", "source failed: " + entry.url + " err=" + e.getMessage());
                         }
                     }
                 } catch (Throwable outer) {
@@ -217,35 +233,83 @@ public final class TabletUpdateInstaller {
         }, "tablet-update-download").start();
     }
 
-    private static List<String> buildSources(String versionName) {
-        List<String> urls = new ArrayList<>();
+    private static final class SourceEntry {
+        final String url;
+        final boolean isMirror;
+        final String label;
+
+        SourceEntry(String url, boolean isMirror, String label) {
+            this.url = url;
+            this.isMirror = isMirror;
+            this.label = label;
+        }
+    }
+
+    private static List<SourceEntry> buildSources(String versionName, boolean preferMirror) {
+        List<SourceEntry> raw = new ArrayList<>();
         String version = versionName == null ? "" : versionName.trim();
+        String tagPath = null;
         if (!version.isEmpty()) {
             String tag = (version.startsWith("v") || version.startsWith("V")) ? version : "v" + version;
-            urls.add("https://github.com/" + REPO + "/releases/download/" + tag + "/" + ASSET_NAME);
+            tagPath = "https://github.com/" + REPO + "/releases/download/" + tag + "/" + ASSET_NAME;
         }
-        urls.add("https://github.com/" + REPO + "/releases/latest/download/" + ASSET_NAME);
-        return urls;
+        String latestPath = "https://github.com/" + REPO + "/releases/latest/download/" + ASSET_NAME;
+
+        String[] mirrorLabels = new String[] { "gh-proxy.com", "gh-proxy.org" };
+        if (preferMirror) {
+            for (int i = 0; i < TabletUpdateCheckerHelper.MIRROR_PREFIXES.length; i++) {
+                String prefix = TabletUpdateCheckerHelper.MIRROR_PREFIXES[i];
+                String label = i < mirrorLabels.length ? mirrorLabels[i] : "镜像";
+                if (tagPath != null) {
+                    raw.add(new SourceEntry(prefix + tagPath, true, label));
+                }
+            }
+            for (int i = 0; i < TabletUpdateCheckerHelper.MIRROR_PREFIXES.length; i++) {
+                String prefix = TabletUpdateCheckerHelper.MIRROR_PREFIXES[i];
+                String label = i < mirrorLabels.length ? mirrorLabels[i] : "镜像";
+                raw.add(new SourceEntry(prefix + latestPath, true, label));
+            }
+            if (tagPath != null) {
+                raw.add(new SourceEntry(tagPath, false, "GitHub"));
+            }
+            raw.add(new SourceEntry(latestPath, false, "GitHub"));
+        } else {
+            if (tagPath != null) {
+                raw.add(new SourceEntry(tagPath, false, "GitHub"));
+            }
+            for (int i = 0; i < TabletUpdateCheckerHelper.MIRROR_PREFIXES.length; i++) {
+                String prefix = TabletUpdateCheckerHelper.MIRROR_PREFIXES[i];
+                String label = i < mirrorLabels.length ? mirrorLabels[i] : "镜像";
+                raw.add(new SourceEntry(prefix + (tagPath != null ? tagPath : latestPath), true, label));
+            }
+            raw.add(new SourceEntry(latestPath, false, "GitHub"));
+        }
+        return raw;
     }
 
     private static File download(
         Activity activity,
-        String url,
+        final SourceEntry entry,
         final ProgressBar progress,
         final TextView status,
         final Handler main,
         final boolean[] cancelled
     ) throws Exception {
         HttpURLConnection conn = null;
+        File out = null;
         try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn = (HttpURLConnection) new URL(entry.url).openConnection();
             conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(15000);
+            conn.setConnectTimeout(entry.isMirror ? 8000 : 6000);
             conn.setReadTimeout(30000);
-            conn.setRequestProperty("User-Agent", "Sts2MobileLauncher-Tablet-HD");
+            conn.setRequestProperty("User-Agent", "Sts2MobileLauncher-Tablet-HD/1.5.4");
             int code = conn.getResponseCode();
             if (code != 200) {
                 throw new IOException("HTTP " + code);
+            }
+            String contentType = conn.getContentType();
+            if (contentType != null && contentType.toLowerCase(java.util.Locale.ROOT).contains("text/html")) {
+                throw new IOException("返回网页而非安装包");
             }
             final long total = conn.getContentLengthLong();
 
@@ -253,7 +317,7 @@ public final class TabletUpdateInstaller {
             if (!dir.exists() && !dir.mkdirs()) {
                 throw new IOException("无法创建下载目录");
             }
-            File out = new File(dir, "sts2hd-update.apk");
+            out = new File(dir, "sts2hd-update.apk");
             if (out.exists() && !out.delete()) {
                 out = new File(dir, "sts2hd-update-" + System.currentTimeMillis() + ".apk");
             }
@@ -264,6 +328,9 @@ public final class TabletUpdateInstaller {
             long done = 0L;
             long lastUiMs = 0L;
             int read;
+            final String prefixZh = entry.isMirror ? "加速镜像下载中… " : "正在下载… ";
+            final String prefixTw = entry.isMirror ? "加速鏡像下載中… " : "正在下載… ";
+            final String prefixEn = entry.isMirror ? "Mirror downloading… " : "Downloading… ";
             while ((read = in.read(buffer)) > 0) {
                 if (cancelled[0]) {
                     throw new IOException("已取消");
@@ -287,18 +354,18 @@ public final class TabletUpdateInstaller {
                                 status.setText(
                                     TabletUiHelper.tr(
                                         progress.getContext(),
-                                        "正在下载… " + pct + "%（" + Formatter.formatShortFileSize(progress.getContext(), total) + "）",
-                                        "正在下載… " + pct + "%（" + Formatter.formatShortFileSize(progress.getContext(), total) + "）",
-                                        "Downloading… " + pct + "% (" + Formatter.formatShortFileSize(progress.getContext(), total) + ")"
+                                        prefixZh + pct + "%（" + Formatter.formatShortFileSize(progress.getContext(), total) + "）",
+                                        prefixTw + pct + "%（" + Formatter.formatShortFileSize(progress.getContext(), total) + "）",
+                                        prefixEn + pct + "% (" + Formatter.formatShortFileSize(progress.getContext(), total) + ")"
                                     )
                                 );
                             } else {
                                 status.setText(
                                     TabletUiHelper.tr(
                                         progress.getContext(),
-                                        "正在下载… " + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot),
-                                        "正在下載… " + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot),
-                                        "Downloading… " + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot)
+                                        prefixZh + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot),
+                                        prefixTw + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot),
+                                        prefixEn + Formatter.formatShortFileSize(progress.getContext(), doneSnapshot)
                                     )
                                 );
                             }
@@ -316,7 +383,26 @@ public final class TabletUpdateInstaller {
             if (!looksLikeApk(out)) {
                 throw new IOException("下载内容不是 APK");
             }
+            // 安全校验：确认镜像返回的 APK 包名与当前启动器一致
+            try {
+                android.content.pm.PackageInfo info = activity.getPackageManager()
+                    .getPackageArchiveInfo(out.getAbsolutePath(), 0);
+                if (info == null || !activity.getPackageName().equals(info.packageName)) {
+                    throw new IOException("安装包校验失败（包名不匹配）");
+                }
+            } catch (IOException ioe) {
+                throw ioe;
+            } catch (Throwable ignored) {
+            }
             return out;
+        } catch (Exception e) {
+            if (out != null && out.exists()) {
+                try {
+                    out.delete();
+                } catch (Throwable ignored) {
+                }
+            }
+            throw e;
         } finally {
             if (conn != null) {
                 conn.disconnect();

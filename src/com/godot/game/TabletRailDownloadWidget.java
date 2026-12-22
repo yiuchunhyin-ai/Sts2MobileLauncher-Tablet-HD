@@ -121,6 +121,8 @@ public final class TabletRailDownloadWidget {
     private static volatile int startedActivities = 0;
     private static volatile long backgroundedAtMs = 0L;
     private static volatile boolean returnToGameOnForeground = false;
+    // v1.5.4: 进程级冷启动标记——只有彻底退出 App 后首次进入才回到游戏首页；热恢复一律停留在当前页
+    private static volatile boolean sColdStartNeedsGame = true;
     private static volatile RailStatusSnapshot lastStatusSnapshot = new RailStatusSnapshot(true, true, 0, false, false);
 
     private TabletRailDownloadWidget() {
@@ -142,11 +144,8 @@ public final class TabletRailDownloadWidget {
 
             @Override
             public void onActivityStarted(android.app.Activity a) {
-                boolean wasBg = (startedActivities == 0);
                 startedActivities++;
-                if (wasBg && backgroundedAtMs > 0L && (System.currentTimeMillis() - backgroundedAtMs) >= 1200L) {
-                    returnToGameOnForeground = true;
-                }
+                // v1.5.4: 仅完全退出 App（冷启动）才默认进入游戏首页；热恢复一律停留在当前页
                 backgroundedAtMs = 0L;
             }
 
@@ -202,12 +201,13 @@ public final class TabletRailDownloadWidget {
         }
         ensureLifecycleHook(activity);
         TabletDisplayRefreshHelper.onResumed(activity);
-        TabletSteamCloudEnhancer.refreshAll(activity);
+        boolean comingFromCrossNav = (pendingNavOrderOnResume > 0 || openModsOnNextResume);
         if (pendingLaunchOnResume) {
             pendingLaunchOnResume = false;
             pendingNavOrderOnResume = 0;
             openModsOnNextResume = false;
             returnToGameOnForeground = false;
+            sColdStartNeedsGame = false;
             activity.launchGame();
             return;
         }
@@ -215,6 +215,7 @@ public final class TabletRailDownloadWidget {
             int order = pendingNavOrderOnResume;
             pendingNavOrderOnResume = 0;
             returnToGameOnForeground = false;
+            sColdStartNeedsGame = false;
             int targetId = navIdForOrder(order);
             if (targetId != 0) {
                 activity.tabletSelectNavTab(targetId);
@@ -222,7 +223,14 @@ public final class TabletRailDownloadWidget {
         } else if (openModsOnNextResume) {
             openModsOnNextResume = false;
             returnToGameOnForeground = false;
+            sColdStartNeedsGame = false;
             activity.tabletOpenModsTab();
+        } else if (sColdStartNeedsGame) {
+            sColdStartNeedsGame = false;
+            returnToGameOnForeground = false;
+            if (activity.currentTabId != R.id.nav_game) {
+                activity.tabletSelectNavTab(R.id.nav_game);
+            }
         } else if (returnToGameOnForeground) {
             returnToGameOnForeground = false;
             if (activity.currentTabId != R.id.nav_game) {
@@ -236,14 +244,20 @@ public final class TabletRailDownloadWidget {
         }
         h.bind();
         TabletWorkshopDownloadManager.getInstance(activity).noteResumedActivity(activity);
-        refreshStatus(activity);
-        try {
-            TabletWorkshopAutoUpdateHelper.maybeAutoCheck(activity);
-        } catch (Throwable ignored) {
-        }
-        try {
-            TabletWhatsNewDialog.maybeShow(activity);
-        } catch (Throwable ignored) {
+        if (comingFromCrossNav) {
+            // 从工坊切回时将非关键刷新错峰 260ms，让 220ms 过渡动画独占主线程，显著提升顺滑度
+            h.scheduleDeferredPostTransitionRefresh();
+        } else {
+            TabletSteamCloudEnhancer.refreshAll(activity);
+            refreshStatus(activity);
+            try {
+                TabletWorkshopAutoUpdateHelper.maybeAutoCheck(activity);
+            } catch (Throwable ignored) {
+            }
+            try {
+                TabletWhatsNewDialog.maybeShow(activity);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -467,6 +481,30 @@ public final class TabletRailDownloadWidget {
             }
         };
 
+        final Runnable deferredResumeTasks = new Runnable() {
+            @Override
+            public void run() {
+                if (activity.isFinishing() || activity.isDestroyed()) {
+                    return;
+                }
+                TabletSteamCloudEnhancer.refreshAll(activity);
+                refreshStatus(activity);
+                try {
+                    TabletWorkshopAutoUpdateHelper.maybeAutoCheck(activity);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    TabletWhatsNewDialog.maybeShow(activity);
+                } catch (Throwable ignored) {
+                }
+            }
+        };
+
+        void scheduleDeferredPostTransitionRefresh() {
+            mainHandler.removeCallbacks(deferredResumeTasks);
+            mainHandler.postDelayed(deferredResumeTasks, 260L);
+        }
+
         Holder(GameSettingsActivity activity) {
             this.activity = activity;
             this.manager = TabletWorkshopDownloadManager.getInstance(activity);
@@ -489,6 +527,7 @@ public final class TabletRailDownloadWidget {
                 manager.removeObserver(this);
             }
             mainHandler.removeCallbacks(refreshModsRunnable);
+            mainHandler.removeCallbacks(deferredResumeTasks);
         }
 
         @Override

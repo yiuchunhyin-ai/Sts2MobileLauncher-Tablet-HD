@@ -9,5 +9,6 @@ public final class SteamWorkshopPreferences {
     public static String getDownloadGroup(Context context) { return ""; }
     public static boolean isAutoCheckUpdatesEnabled(Context context) { return true; }
     public static boolean isDirectAccessEnabled(Context context) { return false; }
-    public static boolean isSupplyStationEnabled(Context context) { return false; }
+    public static boolean isSupplyStationEnabled(Context context) { return true; }
+    public static void setSupplyStationEnabled(Context context, boolean enabled) {}
 }

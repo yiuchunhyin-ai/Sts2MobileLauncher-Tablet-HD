@@ -22,6 +22,75 @@ import java.util.WeakHashMap;
 public final class TabletGamePageLayout {
     private static final WeakHashMap<View, HeroStatsSync> HERO_STATS = new WeakHashMap<>();
     private static volatile Boolean sLastNoGame = null;
+    // v1.5.4: 首页状态卡片按 profileId 缓存（重建/切换配置时不闪「加载中…」）
+    private static final java.util.HashMap<String, String> CACHED_MODS_VAL = new java.util.HashMap<>();
+    private static final java.util.HashMap<String, String> CACHED_SAVES_VAL = new java.util.HashMap<>();
+    private static final java.util.HashMap<String, String> CACHED_SAVES_SUB = new java.util.HashMap<>();
+    private static final String DEFAULT_PROFILE_KEY = "__default__";
+
+    private static String profileKey(String profileId) {
+        return (profileId == null || profileId.isEmpty()) ? DEFAULT_PROFILE_KEY : profileId;
+    }
+
+    public static void cacheModsValue(String profileId, CharSequence value) {
+        if (value == null) {
+            return;
+        }
+        String s = value.toString();
+        if (s.isEmpty() || s.contains("加载中") || s.contains("載入中") || s.contains("Loading")) {
+            return;
+        }
+        synchronized (CACHED_MODS_VAL) {
+            CACHED_MODS_VAL.put(profileKey(profileId), s);
+        }
+    }
+
+    public static void cacheSavesValue(String profileId, CharSequence value, CharSequence subtitle) {
+        if (value == null) {
+            return;
+        }
+        String s = value.toString();
+        if (s.isEmpty() || s.contains("加载中") || s.contains("載入中") || s.contains("Loading")) {
+            return;
+        }
+        String key = profileKey(profileId);
+        synchronized (CACHED_SAVES_VAL) {
+            CACHED_SAVES_VAL.put(key, s);
+            CACHED_SAVES_SUB.put(key, subtitle != null ? subtitle.toString() : "");
+        }
+    }
+
+    public static boolean applyCachedStatusIfPresent(
+        String profileId,
+        TextView modsVal,
+        TextView savesVal,
+        TextView savesSub
+    ) {
+        String key = profileKey(profileId);
+        String mods;
+        String saves;
+        String sub;
+        synchronized (CACHED_MODS_VAL) {
+            mods = CACHED_MODS_VAL.get(key);
+        }
+        synchronized (CACHED_SAVES_VAL) {
+            saves = CACHED_SAVES_VAL.get(key);
+            sub = CACHED_SAVES_SUB.get(key);
+        }
+        if (mods == null || saves == null) {
+            return false;
+        }
+        if (modsVal != null) {
+            modsVal.setText(mods);
+        }
+        if (savesVal != null) {
+            savesVal.setText(saves);
+        }
+        if (savesSub != null && sub != null) {
+            savesSub.setText(sub);
+        }
+        return true;
+    }
 
     private TabletGamePageLayout() {
     }
