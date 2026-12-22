@@ -1,5 +1,11 @@
 # 更新日志 (Changelog)
 
+## v1.4.6 (2026-12-22) — 修复安装包缺少 v1 签名导致部分设备报「没有签名文件」
+- **版本号升级**：`1.4.6`（`versionCode=1406`）。
+- **根因**：构建脚本使用 `uber-apk-signer` 签名，当 APK `minSdkVersion=24` 时其底层 apksigner 默认只启用 v2/v3，不生成 v1（JAR）签名；APK 内缺少 `META-INF/MANIFEST.MF`、`.SF`、`.RSA`，仅检查 v1 签名文件的旧设备/第三方安装器会提示「安装包没有签名文件」。
+- **修复**：签名阶段改为 `zipalign -f -p 4` 后调用 `apksigner sign` 并显式传入 `--v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true`；构建末尾用 `apksigner verify --min-sdk-version 21` 断言 v1/v2/v3 均为 true，并检查 `META-INF` 签名文件存在。
+- **验证**：最终 APK 通过 v1(JAR) + v2 + v3 校验，`META-INF/ANDROIDD.SF`、`META-INF/ANDROIDD.RSA`、`META-INF/MANIFEST.MF` 均已生成，签名证书仍为历史内嵌证书（SHA-256 `1e08a903...`），可覆盖安装。
+
 ## v1.4.5 (2026-12-21) — 修复模组开关崩溃（AbstractMethodError）
 - **版本号升级**：`1.4.5`（`versionCode=1405`）。
 - **修复开启模组时闪退**：`ExtraSettingsRepository.JsonMutator` 编译桩接口方法名误写为 `apply(JSONObject)`，与基线 APK 中的真实方法 `mutate(JSONObject)` 不一致，导致 `TabletModAssistantHelper` 的匿名实现类缺少 `mutate` 方法，点击模组开关写入设置时抛出 `java.lang.AbstractMethodError` 崩溃。现已在编译桩与 `TabletModAssistantHelper`（自动启用前置依赖 / 撤销启用两处）统一改为 `mutate(JSONObject)`。

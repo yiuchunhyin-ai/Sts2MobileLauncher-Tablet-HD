@@ -12,8 +12,9 @@ TARGET_BASE = os.path.join(SCRATCH, 'apk_unpacked_v15_tablet')
 BUILD_ROOT = os.path.join(SCRATCH, 'tablet_hd_build')
 ANDROID_JAR = r'C:\dev\tools\android-sdk\platforms\android-35\android.jar'
 D8_BAT = r'C:\dev\tools\android-sdk\build-tools\35.0.0\d8.bat'
+ZIPALIGN_EXE = r'C:\dev\tools\android-sdk\build-tools\35.0.0\zipalign.exe'
+APKSIGNER_BAT = r'C:\dev\tools\android-sdk\build-tools\35.0.0\apksigner.bat'
 APKTOOL_JAR = os.path.join(SCRATCH, 'apktool.jar')
-SIGNER_JAR = os.path.join(SCRATCH, 'uber-apk-signer-1.3.0.jar')
 # 历史 HD 版统一使用内嵌 debug 证书（SHA-256 1e08a903...），必须沿用同一签名才能覆盖安装
 RELEASE_KEYSTORE = os.path.join(SCRATCH, 'embedded_debug.keystore')
 
@@ -5424,20 +5425,47 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
     print(f"Static checks passed ({len(seen_classes)} classes in com/godot/game, 0 duplicates).")
 
     unsigned_apk = os.path.join(SCRATCH, f'{apk_name_tag}_unsigned.apk')
+    aligned_apk = os.path.join(SCRATCH, f'{apk_name_tag}_aligned.apk')
     signed_out = os.path.join(SCRATCH, 'signed_tablet_out')
     if os.path.exists(signed_out):
         shutil.rmtree(signed_out)
     os.makedirs(signed_out, exist_ok=True)
 
     run(['java', '-jar', APKTOOL_JAR, 'b', TARGET_BASE, '-o', unsigned_apk])
-    sign_cmd = ['java', '-jar', SIGNER_JAR, '--apks', unsigned_apk, '--out', signed_out, '--allowResign']
-    if os.path.exists(RELEASE_KEYSTORE):
-        sign_cmd += ['--ks', RELEASE_KEYSTORE, '--ksAlias', 'androiddebugkey', '--ksPass', 'android', '--ksKeyPass', 'android']
-    run(sign_cmd)
+    # 必须同时生成 v1(JAR) + v2 + v3 签名：uber-apk-signer 在 minSdk>=24 时默认跳过 v1，
+    # 会让仅检查 META-INF 签名文件的旧设备/第三方安装器报「安装包没有签名文件」。
+    assert os.path.exists(ZIPALIGN_EXE), f"zipalign not found: {ZIPALIGN_EXE}"
+    assert os.path.exists(APKSIGNER_BAT), f"apksigner not found: {APKSIGNER_BAT}"
+    run([ZIPALIGN_EXE, '-f', '-p', '4', unsigned_apk, aligned_apk])
+    signed_apk = os.path.join(signed_out, os.path.basename(aligned_apk).replace('_aligned.apk', '-signed.apk'))
+    assert os.path.exists(RELEASE_KEYSTORE), f"keystore not found: {RELEASE_KEYSTORE}"
+    run([
+        APKSIGNER_BAT, 'sign',
+        '--v1-signing-enabled', 'true',
+        '--v2-signing-enabled', 'true',
+        '--v3-signing-enabled', 'true',
+        '--ks', RELEASE_KEYSTORE,
+        '--ks-key-alias', 'androiddebugkey',
+        '--ks-pass', 'pass:android',
+        '--key-pass', 'pass:android',
+        '--in', aligned_apk,
+        '--out', signed_apk,
+    ])
+    verify_res = subprocess.run(
+        [APKSIGNER_BAT, 'verify', '--verbose', '--print-certs', '--min-sdk-version', '21', signed_apk],
+        capture_output=True, text=True, encoding='utf-8', errors='replace', check=True,
+    )
+    print(verify_res.stdout.strip())
+    assert 'Verified using v1 scheme (JAR signing): true' in verify_res.stdout, 'v1 JAR signing missing'
+    assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in verify_res.stdout, 'v2 signing missing'
+    assert 'Verified using v3 scheme (APK Signature Scheme v3): true' in verify_res.stdout, 'v3 signing missing'
 
-    signed_apks = [f for f in os.listdir(signed_out) if f.endswith('.apk')]
-    assert len(signed_apks) == 1, f"Expected 1 signed APK, found {signed_apks}"
-    signed_apk = os.path.join(signed_out, signed_apks[0])
+    with zipfile.ZipFile(signed_apk, 'r') as z:
+        meta_names = z.namelist()
+    assert 'META-INF/MANIFEST.MF' in meta_names, 'v1 META-INF/MANIFEST.MF missing'
+    assert any(n.startswith('META-INF/') and n.endswith('.SF') for n in meta_names), 'v1 .SF signature file missing'
+    assert any(n.startswith('META-INF/') and n.endswith('.RSA') for n in meta_names), 'v1 .RSA signature block missing'
+    print('Signature verified: v1(JAR) + v2 + v3, META-INF JAR signature files present')
 
     with zipfile.ZipFile(signed_apk, 'r') as z:
         names = z.namelist()

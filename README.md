@@ -12,10 +12,10 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-Android%207.0%2B-brightgreen.svg" alt="Platform">
   <img src="https://img.shields.io/badge/Godot-4.5%20Mono-478CBF.svg" alt="Godot">
-  <img src="https://img.shields.io/badge/Version-v1.4.5-blue.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-v1.4.6-blue.svg" alt="Version">
   <img src="https://img.shields.io/badge/Package-com.megacrit.sts2pad-orange.svg" alt="Package">
-  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.5">
-    <img src="https://img.shields.io/badge/Download-Release%20v1.4.5-success.svg" alt="Download">
+  <a href="https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.6">
+    <img src="https://img.shields.io/badge/Download-Release%20v1.4.6-success.svg" alt="Download">
   </a>
 </p>
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.4.5`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
+本项目是一个**独立维护的平板定制新项目**（包名 `com.megacrit.sts2pad`，版本 `v1.4.6`），基于 [ModinMobileSTS/Sts2MobileLauncher](https://github.com/ModinMobileSTS/Sts2MobileLauncher) 手机原版（`com.megacrit.sts2re`，`v0.1.15`）的反编译基线，通过 **Java 扩展层 + 精准 Smali 注入** 的方式，为平板大屏重新构建了完整的工作台与后台下载体系，同时完整兼容竖屏模式。
 
 - **横屏全面平板化 + 竖屏零回归**：游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多（设置与关于）均按平板双栏大屏重构；竖屏自动切换单列底栏布局，核心能力保持同步。
 - **创意工坊无缝直达 & 工作台重构**：与主界面共享统一的左侧 `NavigationRail`、零动画直达切换、常驻筛选侧栏（浏览 / 浏览记录 / 已收藏 / 分组分类 / 排序 / 时间筛选 / 合集导入），并支持 1 列列表 / 2 列网格自由切换与详情页收藏星标。
@@ -31,7 +31,7 @@
 - **游戏启动过渡动画**：针对大量 MOD 加载时的启动黑屏问题，加入 0ms 启动遮罩动画（实时计时 + 日志尾读取 + 首帧非黑画面自动淡出）。
 - **独立项目定位 & 不含游戏本体**：独立包名可与手机原版同机共存；需要用户自行导入合法拥有的 PC 版游戏数据。
 
-> 当前版本：**`v1.4.5`**（`versionCode = 1405`）  
+> 当前版本：**`v1.4.6`**（`versionCode = 1406`）  
 > 应用名：**杀戮尖塔2 HD** / Slay the Spire 2 HD  
 > 包名：**`com.megacrit.sts2pad`**  
 > 更新源：本仓库 GitHub Releases（内置 API 限流自动回退）
@@ -53,6 +53,12 @@
 | [![诊断](docs/images/shot-v140-diagnostics.jpg)](docs/images/shot-v140-diagnostics.jpg) | [![更多](docs/images/shot-v140-more.jpg)](docs/images/shot-v140-more.jpg) |
 | **关于 · 精简卡片布局 + HD / 原版双更新检查** | |
 | [![关于](docs/images/shot-v140-about.jpg)](docs/images/shot-v140-about.jpg) | |
+
+---
+
+## v1.4.6 更新亮点
+
+- **修复部分设备提示「安装包没有签名文件」**：此前构建用 `uber-apk-signer` 签名，它在 `minSdk ≥ 24` 时默认只输出 v2/v3 签名、跳过 v1（JAR）签名，APK 内没有 `META-INF/MANIFEST.MF`、`.SF`、`.RSA`，导致仅检查 v1 签名文件的旧设备/第三方安装器拒绝安装。现已改为 `zipalign` + `apksigner` 显式同时签名 **v1（JAR）+ v2 + v3**，并校验三种签名方案与 `META-INF` 签名文件均存在。
 
 ---
 
@@ -116,7 +122,7 @@
 | 项目定位 | 面向手机小屏的单列竖屏设计，平板横屏仅简单拉伸或留白 | **专为平板大屏重构全模块横屏工作台**，同时兼容竖屏模式 |
 | 导航与快捷启动 | 无全局状态提示；工坊页与主页面割裂 | 全模块统一左侧 **`NavigationRail`** + **6 项状态红点 / 数字角标** + 底部常驻 **「▶ 启动」FAB** 与 **后台下载进度微件** |
 | 创意工坊体验 | 抽屉式筛选、前台单任务阻塞下载 | **常驻筛选栏 + 离线浏览记录/收藏 + 1/2 列切换** + `dataSync` 多并发后台下载与统一更新检查 |
-| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.4.5`** / `versionCode=1405`），内置 **API → Atom → latest** 三级容错直装更新 |
+| 包名 / 版本 / 更新 | `com.megacrit.sts2re`（`v0.1.15`） | `com.megacrit.sts2pad`（**`v1.4.6`** / `versionCode=1406`），内置 **API → Atom → latest** 三级容错直装更新 |
 | 扩展能力 | 基础启动、本地 MOD 启禁 | 新增**启动过渡动画**、**Mod 分享口令与二分排障**、**局内快捷键条**、**崩溃归因与安全模式**、**AI 日志助手**、**存档锁定** |
 
 ---
@@ -125,7 +131,7 @@
 
 ### 下载
 
-- **最新版本**：[Releases · v1.4.5](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.5)
+- **最新版本**：[Releases · v1.4.6](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD/releases/tag/v1.4.6)
 - **安装包**：`Slay-The-Spire-2-HD.apk`（约 69 MB）
 - **源码**：[main 分支](https://github.com/yiuchunhyin-ai/Sts2MobileLauncher-Tablet-HD)
 
@@ -167,16 +173,16 @@
 - Android SDK Platform 35（`android.jar`）与 Build-Tools 35（`d8.bat`）
 - Python 3
 - [apktool](https://apktool.org/)（`apktool.jar`）
-- [uber-apk-signer](https://github.com/patrickfav/uber-apk-signer)（`uber-apk-signer-1.3.0.jar`）
+- Android SDK Build-Tools 自带的 `zipalign` 与 `apksigner`（需同时输出 v1 + v2 + v3 签名）
 
 ### 2. 一键构建
 
 ```powershell
 # 正式覆盖版（com.megacrit.sts2pad，与手机原版隔离）
-python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.4.5 --version-code 1405
+python -u apply_v15_tablet_hd.py --mode overwrite --version-name 1.4.6 --version-code 1406
 
 # 共存预览版（com.megacrit.sts2tab，可与原版/正式版同时安装）
-python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.4.5 --version-code 1405
+python -u apply_v15_tablet_hd.py --mode coexist --version-name 1.4.6 --version-code 1406
 ```
 
 后续跟进上游原版升级详见 [UPGRADE_GUIDE.md](UPGRADE_GUIDE.md)。
