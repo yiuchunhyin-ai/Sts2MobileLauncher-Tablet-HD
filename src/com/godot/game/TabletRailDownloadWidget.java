@@ -123,7 +123,46 @@ public final class TabletRailDownloadWidget {
     private static volatile boolean returnToGameOnForeground = false;
     // v1.5.4: 进程级冷启动标记——只有彻底退出 App 后首次进入才回到游戏首页；热恢复一律停留在当前页
     private static volatile boolean sColdStartNeedsGame = true;
+    // 跨 Activity 返回时跳过 GameSettingsActivity.onResume 末尾的二次 refreshCurrentScreen()（避免 ModsPage 双倍同步重建）
+    private static volatile boolean sSkipNextResumeRefresh = false;
+    // 后台/工坊期间实际发生过 MOD 导入时才在回到模组页时自动刷新一次
+    private static volatile boolean sModsDirtyWhileAway = false;
     private static volatile RailStatusSnapshot lastStatusSnapshot = new RailStatusSnapshot(true, true, 0, false, false);
+
+    public static void markModsDirty() {
+        sModsDirtyWhileAway = true;
+    }
+
+    public static boolean consumeSkipNextResumeRefresh() {
+        boolean skip = sSkipNextResumeRefresh;
+        sSkipNextResumeRefresh = false;
+        return skip;
+    }
+
+    /**
+     * 供 GameSettingsActivity.onResume() 决定是否需要重建当前页：
+     * - 仅在 contentFrame 为空，或离页期间确实有新 MOD 导入且当前就在模组页时才刷新；
+     * - 普通切后台再回来一律保留当前页的筛选、搜索、滚动位置与多选状态。
+     */
+    public static boolean shouldRefreshCurrentScreenOnResume(GameSettingsActivity activity) {
+        sSkipNextResumeRefresh = false;
+        if (activity == null) {
+            return false;
+        }
+        FrameLayout cf = null;
+        try {
+            cf = activity.tabletContentFrame();
+        } catch (Throwable ignored) {
+        }
+        if (cf == null || cf.getChildCount() == 0) {
+            return true;
+        }
+        if (activity.currentTabId == R.id.nav_mods && sModsDirtyWhileAway) {
+            sModsDirtyWhileAway = false;
+            return true;
+        }
+        return false;
+    }
 
     private TabletRailDownloadWidget() {
     }
@@ -218,13 +257,39 @@ public final class TabletRailDownloadWidget {
             sColdStartNeedsGame = false;
             int targetId = navIdForOrder(order);
             if (targetId != 0) {
-                activity.tabletSelectNavTab(targetId);
+                sSkipNextResumeRefresh = true;
+                FrameLayout cf = null;
+                try {
+                    cf = activity.tabletContentFrame();
+                } catch (Throwable ignored) {
+                }
+                if (activity.currentTabId == targetId && cf != null && cf.getChildCount() > 0) {
+                    // 目标页已在内存中（例如 模组→工坊→模组），0ms 复用，只播过渡动画
+                    TabletPageTransition.animateGameSettingsTab(cf.getChildAt(0), targetId);
+                } else {
+                    activity.tabletSelectNavTab(targetId);
+                }
+                // 直接把选中椭圆瞬移到目标项，消除跨 Activity 返回时从旧项滑跳/乱跳
+                TabletWorkshopWorkspaceLayout.snapNavBarIndicator(activity.navigationRailView, targetId);
+                TabletWorkshopWorkspaceLayout.snapNavBarIndicator(activity.bottomNavigationView, targetId);
             }
         } else if (openModsOnNextResume) {
             openModsOnNextResume = false;
             returnToGameOnForeground = false;
             sColdStartNeedsGame = false;
-            activity.tabletOpenModsTab();
+            sSkipNextResumeRefresh = true;
+            FrameLayout cf = null;
+            try {
+                cf = activity.tabletContentFrame();
+            } catch (Throwable ignored) {
+            }
+            if (activity.currentTabId == R.id.nav_mods && cf != null && cf.getChildCount() > 0) {
+                TabletPageTransition.animateGameSettingsTab(cf.getChildAt(0), R.id.nav_mods);
+            } else {
+                activity.tabletOpenModsTab();
+            }
+            TabletWorkshopWorkspaceLayout.snapNavBarIndicator(activity.navigationRailView, R.id.nav_mods);
+            TabletWorkshopWorkspaceLayout.snapNavBarIndicator(activity.bottomNavigationView, R.id.nav_mods);
         } else if (sColdStartNeedsGame) {
             sColdStartNeedsGame = false;
             returnToGameOnForeground = false;
@@ -487,6 +552,11 @@ public final class TabletRailDownloadWidget {
                 if (activity.isFinishing() || activity.isDestroyed()) {
                     return;
                 }
+                if (TabletThemeManager.isThemeTransitioning()) {
+                    mainHandler.removeCallbacks(this);
+                    mainHandler.postDelayed(this, 320L);
+                    return;
+                }
                 TabletSteamCloudEnhancer.refreshAll(activity);
                 refreshStatus(activity);
                 try {
@@ -542,8 +612,11 @@ public final class TabletRailDownloadWidget {
                 return;
             }
             if (activity.currentTabId == R.id.nav_mods) {
+                sModsDirtyWhileAway = false;
                 mainHandler.removeCallbacks(refreshModsRunnable);
                 mainHandler.postDelayed(refreshModsRunnable, MODS_REFRESH_DEBOUNCE_MS);
+            } else {
+                sModsDirtyWhileAway = true;
             }
             refreshStatus(activity);
             Toast.makeText(

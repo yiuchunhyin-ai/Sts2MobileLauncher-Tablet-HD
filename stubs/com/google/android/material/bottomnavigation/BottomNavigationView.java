@@ -14,5 +14,6 @@ public class BottomNavigationView extends FrameLayout {
     public void setItemIconTintList(ColorStateList tint) {}
     public void setItemTextColor(ColorStateList color) {}
     public void setItemRippleColor(ColorStateList color) {}
+    public void setItemActiveIndicatorColor(ColorStateList color) {}
     public void setBackgroundColor(int color) {}
 }

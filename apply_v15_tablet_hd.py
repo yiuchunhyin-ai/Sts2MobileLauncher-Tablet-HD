@@ -9465,11 +9465,11 @@ def patch_v153_workshop_smooth(classes11):
     invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->refreshLocalControls()V"""
     new_pause_tail = """    .line 234
     :cond_2
-    invoke-static {p0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->isLeavingForNav(Lcom/godot/game/SteamWorkshopActivity;)Z
+    invoke-virtual {p0}, Lcom/godot/game/SteamWorkshopActivity;->isFinishing()Z
 
     move-result v0
 
-    if-nez v0, :cond_v153_skip_invalidate
+    if-eqz v0, :cond_v153_skip_invalidate
 
     invoke-direct {p0}, Lcom/godot/game/SteamWorkshopActivity;->invalidateLocalSession()V
 
@@ -9904,6 +9904,107 @@ def patch_v154_features(classes11):
     print("v1.5.4 features patched.")
 
 
+
+
+def patch_v155_perf_fixes(classes11):
+    """修复快速连点外观误触检查更新、模组<->工坊切换双倍重建停滞、以及工坊回首页后切肤卡顿。"""
+    print("\n=== 17. v1.5.5 perf & interaction fixes ===")
+
+    # 1. AndroidManifest.xml: GameSettingsActivity 加 singleTop，杜绝栈内出现多个实例
+    manifest_path = os.path.join(TARGET_BASE, 'AndroidManifest.xml')
+    with open(manifest_path, 'r', encoding='utf-8') as f:
+        manifest = f.read()
+    gs_needle = 'android:name="com.godot.game.GameSettingsActivity"'
+    idx = manifest.find(gs_needle)
+    if idx != -1:
+        seg = manifest[max(0, idx - 220):idx + 220]
+        if 'android:launchMode=' not in seg:
+            manifest = manifest.replace(gs_needle, gs_needle + ' android:launchMode="singleTop"', 1)
+            with open(manifest_path, 'w', encoding='utf-8') as f:
+                f.write(manifest)
+            print("AndroidManifest GameSettingsActivity singleTop patched.")
+
+    # 2. GamePage.smali: bindSteamChip() 同步缓存标签文本（"登录 Steam" / 账号名），防止重建位移
+    gp_path = os.path.join(classes11, 'GamePage.smali')
+    with open(gp_path, 'r', encoding='utf-8') as f:
+        gp = f.read()
+    old_bind_tail = """    :goto_6
+    invoke-virtual {v2, v3}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    .line 327
+    return-void
+.end method"""
+    new_bind_tail = """    :goto_6
+    invoke-virtual {v2, v3}, Landroid/widget/TextView;->setText(Ljava/lang/CharSequence;)V
+
+    invoke-static {v3}, Lcom/godot/game/TabletGamePageLayout;->cacheSteamChipLabel(Ljava/lang/CharSequence;)V
+
+    .line 327
+    return-void
+.end method"""
+    if 'cacheSteamChipLabel' not in gp:
+        gp = replace_once(gp, old_bind_tail, new_bind_tail, 'GamePage.bindSteamChip cacheSteamChipLabel')
+        with open(gp_path, 'w', encoding='utf-8') as f:
+            f.write(gp)
+
+    # 3. GameSettingsActivity.smali:
+    #    - onResume() 先 check ensureThemeCurrent() 再跑 TabletRailDownloadWidget.onResume()
+    #    - 当从工坊切回已处理过目标 Tab 时，跳过末尾多余的 refreshCurrentScreen()，杜绝 ModsPage 双倍同步重建
+    gsa_path = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gsa_path, 'r', encoding='utf-8') as f:
+        gsa = f.read()
+
+    old_resume_top = """    .line 176
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletRailDownloadWidget;->onResume(Lcom/godot/game/GameSettingsActivity;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->ensureThemeCurrent(Landroid/app/Activity;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_v152_theme_ok
+
+    return-void
+
+    :cond_v152_theme_ok"""
+    new_resume_top = """    .line 176
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->ensureThemeCurrent(Landroid/app/Activity;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_v152_theme_ok
+
+    return-void
+
+    :cond_v152_theme_ok
+    invoke-static {p0}, Lcom/godot/game/TabletRailDownloadWidget;->onResume(Lcom/godot/game/GameSettingsActivity;)V"""
+    if old_resume_top in gsa:
+        gsa = replace_once(gsa, old_resume_top, new_resume_top, 'GameSettingsActivity.onResume ensureThemeCurrent first')
+
+    old_resume_refresh = """    .line 182
+    :cond_0
+    invoke-virtual {p0}, Lcom/godot/game/GameSettingsActivity;->refreshCurrentScreen()V"""
+    new_resume_refresh = """    .line 182
+    :cond_0
+    invoke-static {p0}, Lcom/godot/game/TabletRailDownloadWidget;->shouldRefreshCurrentScreenOnResume(Lcom/godot/game/GameSettingsActivity;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_v155_skip_refresh
+
+    invoke-virtual {p0}, Lcom/godot/game/GameSettingsActivity;->refreshCurrentScreen()V
+
+    :cond_v155_skip_refresh"""
+    if 'shouldRefreshCurrentScreenOnResume' not in gsa:
+        gsa = replace_once(gsa, old_resume_refresh, new_resume_refresh, 'GameSettingsActivity.onResume skip duplicate refreshCurrentScreen')
+
+    with open(gsa_path, 'w', encoding='utf-8') as f:
+        f.write(gsa)
+    print("v1.5.5 perf & interaction fixes patched.")
+
 def main():
     global ORIG_UNPACKED, ORIG_BACKUP
     parser = argparse.ArgumentParser()
@@ -9971,6 +10072,7 @@ def main():
     patch_v142_features(classes11)
     patch_v150_features(classes11)
     patch_v154_features(classes11)
+    patch_v155_perf_fixes(classes11)
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

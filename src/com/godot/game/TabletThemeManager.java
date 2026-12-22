@@ -255,7 +255,6 @@ public final class TabletThemeManager {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return false;
         }
-        refreshSystemBars(activity);
         String applied = APPLIED_SIG.get(activity);
         String now = currentSignature(activity);
         if (applied != null && !applied.equals(now)) {
@@ -265,6 +264,7 @@ public final class TabletThemeManager {
         }
         if (applied == null) {
             applyTokens(getColorKey(activity), resolveIsDark(activity));
+            refreshSystemBars(activity);
         }
         return false;
     }
@@ -772,7 +772,7 @@ public final class TabletThemeManager {
             pill.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (!key.equals(getMode(context))) {
+                    if (!key.equals(getMode(context)) && !isThemeTransitioning()) {
                         setMode(context, key);
                         TabletHaptics.vibrateToggle(context);
                         float[] point = centerOnScreen(v);
@@ -877,7 +877,7 @@ public final class TabletThemeManager {
             hit.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (!key.equals(getColorKey(context))) {
+                    if (!key.equals(getColorKey(context)) && !isThemeTransitioning()) {
                         setColorKey(context, key);
                         TabletHaptics.vibrateToggle(context);
                         float[] point = centerOnScreen(v);
@@ -921,6 +921,9 @@ public final class TabletThemeManager {
     /** anchor 用于圆形扩散揭示的圆心（可空，空则从内容区中心扩散）。 */
     public static void toggleLightDarkQuick(Activity activity, View anchor) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        if (isThemeTransitioning()) {
             return;
         }
         boolean currentlyDark = resolveIsDark(activity);
@@ -969,6 +972,22 @@ public final class TabletThemeManager {
     private static volatile ImageView sRevealLayer = null;
     private static volatile View sRevealTarget = null;
     private static volatile android.animation.Animator sRevealAnimator = null;
+    private static volatile long sRevealStartAtMs = 0L;
+    private static volatile boolean sPendingFinishStale = false;
+    private static WeakReference<Activity> sPendingKeepRef = null;
+
+    /** 主题原位扩散动画是否正在进行（用于防连点打断动画与误触相邻按钮）。 */
+    public static boolean isThemeTransitioning() {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (sRevealLayer != null) {
+            return true;
+        }
+        android.animation.Animator anim = sRevealAnimator;
+        if (anim != null && anim.isRunning()) {
+            return true;
+        }
+        return sRevealStartAtMs > 0L && (now - sRevealStartAtMs) < 180L;
+    }
 
     /**
      * 原位切换主题（v1.5.4 GPU RenderThread 版）：
@@ -1001,9 +1020,10 @@ public final class TabletThemeManager {
         try {
             final boolean dark = resolveIsDark(activity);
             final String colorKey = getColorKey(activity);
+            sRevealStartAtMs = android.os.SystemClock.elapsedRealtime();
             removeActiveRevealLayer();
 
-            // 1) 先抓旧帧快照（同步绘制确保换肤瞬间零闪帧）
+            // 1) 先抓旧帧快照（RGB_565 + 1120px 上限，比 ARGB_8888@1600 快 3× 以上且几乎无色差）
             final boolean animEnabled = TabletPageTransition.isEnabled(activity);
             Bitmap snapshot = animEnabled ? captureDecorSnapshot(activity) : null;
             ImageView layer = null;
@@ -1039,11 +1059,15 @@ public final class TabletThemeManager {
                 TabletSettingsPageLayout.clearSegmentCache();
             } catch (Throwable ignored) {
             }
-            finishStaleSecondaryActivities(activity);
+            // 后台旧主题 Activity 延迟到揭示动画结束后再 finish()，避免同步 IPC 拖慢切肤首帧
+            sPendingFinishStale = true;
+            sPendingKeepRef = new WeakReference<>(activity);
             activity.tabletRebuildCurrentPage();
 
             if (layer == null) {
                 targetShell.setVisibility(View.VISIBLE);
+                sRevealStartAtMs = 0L;
+                flushPendingFinishStale();
                 return true;
             }
             final int width = targetShell.getWidth() > 0 ? targetShell.getWidth() : host.getWidth();
@@ -1070,8 +1094,8 @@ public final class TabletThemeManager {
             }
 
             final ImageView oldLayer = layer;
-            // 等下一帧布局稳定后再启动 RenderThread 原生圆形揭示，彻底消除首帧掉帧
-            host.post(new Runnable() {
+            // 在下一个 vsync 立刻启动 RenderThread 原生圆形揭示，避免排队等待非关键任务
+            host.postOnAnimation(new Runnable() {
                 @Override
                 public void run() {
                     if (sRevealLayer != oldLayer || activity.isFinishing() || activity.isDestroyed()) {
@@ -1091,8 +1115,8 @@ public final class TabletThemeManager {
                                 0f,
                                 maxRadius
                             );
-                            reveal.setDuration(620L);
-                            // 舒缓自然：起步柔和、中段舒展、收尾轻落
+                            reveal.setDuration(520L);
+                            // 舒缓自然：起步利落、中段舒展、收尾轻落
                             reveal.setInterpolator(new PathInterpolator(0.32f, 0.08f, 0.22f, 1f));
                             reveal.addListener(new android.animation.AnimatorListenerAdapter() {
                                 @Override
@@ -1191,36 +1215,70 @@ public final class TabletThemeManager {
         }
     }
 
-    /** 侧栏（NavigationRail）原位换色，避免重建 Activity。 */
+    /** 侧栏（NavigationRail）与竖屏底栏（BottomNavigationView）原位换色，避免重建 Activity。 */
     public static void recolorNavigationRail(GameSettingsActivity activity) {
         if (activity == null) {
             return;
         }
         try {
-            NavigationRailView rail = activity.navigationRailView;
-            if (rail == null) {
-                return;
-            }
-            rail.setBackgroundColor(railBackground());
-            int selected = ExtraSettingsUi.COLOR_PRIMARY;
-            int normal = ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT;
             int[][] states = new int[][] {
                 new int[] { android.R.attr.state_checked },
                 new int[] {}
             };
-            ColorStateList tint = new ColorStateList(states, new int[] { selected, normal });
-            rail.setItemIconTintList(tint);
-            rail.setItemTextColor(tint);
-            rail.setItemRippleColor(ColorStateList.valueOf(withAlpha(ExtraSettingsUi.COLOR_PRIMARY, 0x33)));
-            rail.setItemActiveIndicatorColor(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY_CONTAINER));
-            // 竖屏底栏同步换色
+            ColorStateList iconColors = new ColorStateList(
+                states,
+                new int[] { railIconActive(), railIconInactive() }
+            );
+            ColorStateList textColors = new ColorStateList(
+                states,
+                new int[] { railTextActive(), railTextInactive() }
+            );
+            ColorStateList ripple = ColorStateList.valueOf(withAlpha(ExtraSettingsUi.COLOR_PRIMARY, 0x33));
+            ColorStateList indicator = ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY_CONTAINER);
+
+            NavigationRailView rail = activity.navigationRailView;
+            if (rail != null) {
+                rail.setBackgroundColor(railBackground());
+                recolorNavMenuIcons(activity, rail.getMenu(), iconColors);
+                rail.setItemIconTintList(iconColors);
+                rail.setItemTextColor(textColors);
+                rail.setItemRippleColor(ripple);
+                rail.setItemActiveIndicatorColor(indicator);
+            }
+
+            // 竖屏底栏独立换色与图标重建（此前 rail == null 时直接 return，导致竖屏底栏完全不换色）
             com.google.android.material.bottomnavigation.BottomNavigationView bottom = activity.bottomNavigationView;
             if (bottom != null) {
                 bottom.setBackgroundColor(railBackground());
-                bottom.setItemIconTintList(tint);
-                bottom.setItemTextColor(tint);
+                recolorNavMenuIcons(activity, bottom.getMenu(), iconColors);
+                bottom.setItemIconTintList(iconColors);
+                bottom.setItemTextColor(textColors);
+                bottom.setItemRippleColor(ripple);
+                bottom.setItemActiveIndicatorColor(indicator);
             }
         } catch (Throwable ignored) {
+        }
+    }
+
+    private static void recolorNavMenuIcons(Activity activity, android.view.Menu menu, ColorStateList iconColors) {
+        if (activity == null || menu == null || iconColors == null) {
+            return;
+        }
+        for (int i = 0; i < menu.size(); i++) {
+            android.view.MenuItem mi = menu.getItem(i);
+            if (mi == null) {
+                continue;
+            }
+            String symbol = null;
+            int order = mi.getOrder();
+            if (order == 1) symbol = "stadia_controller";
+            else if (order == 2) symbol = "extension";
+            else if (order == 4) symbol = "layers";
+            else if (order == 5) symbol = "bug_report";
+            else if (order == 6) symbol = "more_horiz";
+            if (symbol != null) {
+                mi.setIcon(MaterialSymbols.drawable(activity, symbol, iconColors, 24));
+            }
         }
     }
 
@@ -1239,12 +1297,28 @@ public final class TabletThemeManager {
         return point;
     }
 
+    private static void flushPendingFinishStale() {
+        if (!sPendingFinishStale) {
+            return;
+        }
+        sPendingFinishStale = false;
+        final Activity keep = sPendingKeepRef != null ? sPendingKeepRef.get() : null;
+        sPendingKeepRef = null;
+        MAIN_HANDLER.post(new Runnable() {
+            @Override
+            public void run() {
+                finishStaleSecondaryActivities(keep);
+            }
+        });
+    }
+
     private static void detachRevealLayer() {
         ImageView layer = sRevealLayer;
         View target = sRevealTarget;
         sRevealLayer = null;
         sRevealTarget = null;
         sRevealAnimator = null;
+        sRevealStartAtMs = 0L;
         if (target != null) {
             try {
                 target.setVisibility(View.VISIBLE);
@@ -1252,6 +1326,7 @@ public final class TabletThemeManager {
             } catch (Throwable ignored) {
             }
         }
+        flushPendingFinishStale();
         if (layer == null) {
             return;
         }
@@ -1305,15 +1380,15 @@ public final class TabletThemeManager {
             if (width <= 0 || height <= 0) {
                 return null;
             }
-            // v1.5.4: 升级为 ARGB_8888 + 1600px 上限，消除 RGB_565 色带，同时仅在换肤瞬间抓 1 次
+            // RGB_565 + 1120px 上限：相比 ARGB_8888@1600 减少 ~75% 内存与 CPU 软绘耗时，点击即刻起播
             float scale = 1f;
             int maxDim = Math.max(width, height);
-            if (maxDim > 1600) {
-                scale = 1600f / maxDim;
+            if (maxDim > 1120) {
+                scale = 1120f / maxDim;
             }
             int bw = Math.max(1, Math.round(width * scale));
             int bh = Math.max(1, Math.round(height * scale));
-            Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565);
             Canvas canvas = new Canvas(bmp);
             if (scale != 1f) {
                 canvas.scale(scale, scale);

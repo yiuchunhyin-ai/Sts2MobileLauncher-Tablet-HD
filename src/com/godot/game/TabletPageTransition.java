@@ -252,7 +252,6 @@ public final class TabletPageTransition {
                             .translationY(0f)
                             .setDuration(durationMs)
                             .setInterpolator(DECEL)
-                            .withLayer()
                             .withEndAction(new Runnable() {
                                 @Override
                                 public void run() {
@@ -284,7 +283,6 @@ public final class TabletPageTransition {
                 .translationY(0f)
                 .setDuration(durationMs)
                 .setInterpolator(DECEL)
-                .withLayer()
                 .withEndAction(new Runnable() {
                     @Override
                     public void run() {

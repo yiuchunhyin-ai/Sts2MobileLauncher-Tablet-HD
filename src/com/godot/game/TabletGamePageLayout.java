@@ -27,6 +27,45 @@ public final class TabletGamePageLayout {
     private static final java.util.HashMap<String, String> CACHED_SAVES_VAL = new java.util.HashMap<>();
     private static final java.util.HashMap<String, String> CACHED_SAVES_SUB = new java.util.HashMap<>();
     private static final String DEFAULT_PROFILE_KEY = "__default__";
+    // 缓存右上角 Steam 胶囊文本，防止重建 GamePage 时由 "Steam" 异步跳变为 "登录 Steam" 导致左侧按钮位移误触
+    private static volatile String sCachedSteamChipLabel = null;
+
+    public static void cacheSteamChipLabel(CharSequence label) {
+        if (label == null) {
+            return;
+        }
+        String s = label.toString().trim();
+        if (!s.isEmpty()) {
+            sCachedSteamChipLabel = s;
+        }
+    }
+
+    private static void applyCachedSteamChipLabel(Context context, View steamBtn) {
+        if (context == null || !(steamBtn instanceof ViewGroup)) {
+            return;
+        }
+        try {
+            String target = sCachedSteamChipLabel;
+            if (target == null || target.isEmpty()) {
+                int loginId = context.getResources().getIdentifier("game_steam_login", "string", context.getPackageName());
+                if (loginId != 0) {
+                    target = context.getString(loginId);
+                }
+            }
+            if (target == null || target.isEmpty()) {
+                return;
+            }
+            ViewGroup vg = (ViewGroup) steamBtn;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View c = vg.getChildAt(i);
+                if (c instanceof TextView) {
+                    ((TextView) c).setText(target);
+                    break;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     private static String profileKey(String profileId) {
         return (profileId == null || profileId.isEmpty()) ? DEFAULT_PROFILE_KEY : profileId;
@@ -261,6 +300,8 @@ public final class TabletGamePageLayout {
             if (insertIdx < 0) {
                 return;
             }
+            // 重建首页瞬间同步恢复 Steam 胶囊宽度，彻底消除右上角按钮横向跳动误触
+            applyCachedSteamChipLabel(context, steamBtn);
             LinearLayout bar = ExtraSettingsUi.horizontal(context);
             bar.setTag("tablet_home_quick_actions");
             bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -272,6 +313,9 @@ public final class TabletGamePageLayout {
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        if (TabletThemeManager.isThemeTransitioning()) {
+                            return;
+                        }
                         TabletHaptics.performClick(v);
                         act.requestManualUpdateCheck();
                     }

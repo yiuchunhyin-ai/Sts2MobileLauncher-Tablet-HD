@@ -20,6 +20,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.badge.BadgeDrawable;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.navigation.NavigationBarView;
@@ -58,6 +59,74 @@ public final class TabletWorkshopWorkspaceLayout {
     private static final ExecutorService HISTORY_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static volatile boolean pendingOpenDownloadsOnResume = false;
+    private static volatile boolean sFavoritesDirty = false;
+    private static volatile boolean sHistoryDirty = false;
+    private static volatile long sLastCrossNavAtMs = 0L;
+    private static final long CROSS_NAV_DEBOUNCE_MS = 350L;
+    private static final WeakHashMap<RecyclerView, Boolean> OPTIMIZED_LISTS = new WeakHashMap<>();
+
+    /** 全局跨 Activity 切换防抖：切出/切入工坊期间忽略连点或误触相邻菜单项，防止选中椭圆乱跳。 */
+    private static boolean shouldThrottleCrossNav(int targetOrder) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (sLastCrossNavAtMs > 0L && (now - sLastCrossNavAtMs) < CROSS_NAV_DEBOUNCE_MS) {
+            return true;
+        }
+        sLastCrossNavAtMs = now;
+        return false;
+    }
+
+    public static void clearCrossNavThrottle() {
+        sLastCrossNavAtMs = 0L;
+    }
+
+    /** 直接取消 Material 导航栏选中椭圆动画并瞬移到目标项，消除跨 Activity 返回时的椭圆乱跳/残留。 */
+    public static void snapNavBarIndicator(View navBar, int targetItemId) {
+        if (navBar == null || targetItemId == 0) {
+            return;
+        }
+        try {
+            Class<?> nbvClass = Class.forName("com.google.android.material.navigation.NavigationBarView");
+            if (!nbvClass.isInstance(navBar)) {
+                return;
+            }
+            java.lang.reflect.Field fMenuView = nbvClass.getDeclaredField("menuView");
+            fMenuView.setAccessible(true);
+            Object menuView = fMenuView.get(navBar);
+            if (menuView == null) {
+                return;
+            }
+            java.lang.reflect.Field fButtons = menuView.getClass().getSuperclass().getDeclaredField("buttons");
+            fButtons.setAccessible(true);
+            Object[] buttons = (Object[]) fButtons.get(menuView);
+            if (buttons == null) {
+                return;
+            }
+            Class<?> itemClass = Class.forName("com.google.android.material.navigation.NavigationBarItemView");
+            java.lang.reflect.Field fAnim = itemClass.getDeclaredField("activeIndicatorAnimator");
+            fAnim.setAccessible(true);
+            java.lang.reflect.Method mProgress = itemClass.getDeclaredMethod("setActiveIndicatorProgress", float.class, float.class);
+            mProgress.setAccessible(true);
+            java.lang.reflect.Method mGetItem = itemClass.getMethod("getItemData");
+            for (Object btn : buttons) {
+                if (btn == null) {
+                    continue;
+                }
+                Object anim = fAnim.get(btn);
+                if (anim instanceof android.animation.ValueAnimator) {
+                    ((android.animation.ValueAnimator) anim).cancel();
+                    fAnim.set(btn, null);
+                }
+                Object data = mGetItem.invoke(btn);
+                boolean isTarget = false;
+                if (data instanceof MenuItem) {
+                    isTarget = (((MenuItem) data).getItemId() == targetItemId);
+                }
+                float p = isTarget ? 1f : 0f;
+                mProgress.invoke(btn, p, p);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     private static void startActivityNoSystemAnim(android.app.Activity activity, Intent intent) {
         if (activity == null || intent == null) {
@@ -164,9 +233,13 @@ public final class TabletWorkshopWorkspaceLayout {
                     syncDetailFavoriteButton(activity, currentDetailItem);
                 }
                 if (listMode == MODE_FAVORITES) {
+                    sFavoritesDirty = false;
                     refreshFavoritesList(activity);
-                } else if (activity.searchList != null && activity.searchList.getAdapter() != null) {
-                    activity.searchList.getAdapter().notifyDataSetChanged();
+                } else {
+                    sFavoritesDirty = true;
+                    if (activity.searchList != null && activity.searchList.getAdapter() != null) {
+                        activity.searchList.getAdapter().notifyDataSetChanged();
+                    }
                 }
                 if (activity.drawerContent != null) {
                     updateFavoritesSidebarRowCount(activity, activity.drawerContent);
@@ -228,6 +301,7 @@ public final class TabletWorkshopWorkspaceLayout {
 
         @Override
         public void onModImported(String publishedFileId, String importedName, String fileNotice) {
+            TabletRailDownloadWidget.markModsDirty();
             TabletRailDownloadWidget.notifyLocalStateChanged();
         }
 
@@ -543,7 +617,14 @@ public final class TabletWorkshopWorkspaceLayout {
         if (activity == null) {
             return;
         }
+        if (shouldThrottleCrossNav(3)) {
+            snapNavBarIndicator(activity.navigationRailView, activity.currentTabId);
+            snapNavBarIndicator(activity.bottomNavigationView, activity.currentTabId);
+            return;
+        }
         try {
+            snapNavBarIndicator(activity.navigationRailView, activity.currentTabId);
+            snapNavBarIndicator(activity.bottomNavigationView, activity.currentTabId);
             TabletPageTransition.markCrossActivityFrom(navOrderForCurrentTab(activity.currentTabId));
             Intent intent = new Intent(activity, SteamWorkshopActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
@@ -572,6 +653,18 @@ public final class TabletWorkshopWorkspaceLayout {
                 activity.tabletShowScreen(0);
             }
             return;
+        }
+        Holder wsHolder = HOLDERS.get(activity);
+        if (shouldThrottleCrossNav(menuOrder)) {
+            if (wsHolder != null && wsHolder.railView != null) {
+                int wsId = activity.getResources().getIdentifier("nav_workshop", "id", activity.getPackageName());
+                snapNavBarIndicator(wsHolder.railView, wsId);
+            }
+            return;
+        }
+        if (wsHolder != null && wsHolder.railView != null) {
+            int wsId = activity.getResources().getIdentifier("nav_workshop", "id", activity.getPackageName());
+            snapNavBarIndicator(wsHolder.railView, wsId);
         }
         TabletPageTransition.markCrossActivityFrom(3);
         markLeavingForNav(activity);
@@ -1187,11 +1280,16 @@ public final class TabletWorkshopWorkspaceLayout {
         Holder h = HOLDERS.get(activity);
         if (h != null) {
             h.leavingForNav = false;
+            if (h.railView != null) {
+                int wsId = activity.getResources().getIdentifier("nav_workshop", "id", activity.getPackageName());
+                snapNavBarIndicator(h.railView, wsId);
+            }
         }
         if (activity != null && activity.screenHost != null) {
             TabletPageTransition.consumeCrossActivityIntoWorkshop(activity.screenHost, h != null ? h.currentScreen : 0);
         }
-        if (activity != null && activity.searchList != null) {
+        if (activity != null && activity.searchList != null && !Boolean.TRUE.equals(OPTIMIZED_LISTS.get(activity.searchList))) {
+            OPTIMIZED_LISTS.put(activity.searchList, Boolean.TRUE);
             optimizeWorkshopRecyclerView(activity.searchList);
         }
         if (h == null) {
@@ -1210,10 +1308,23 @@ public final class TabletWorkshopWorkspaceLayout {
             }, 120L);
         }
         if (h.currentScreen == 0) {
+            int itemCount = 0;
+            try {
+                if (activity.searchList != null && activity.searchList.getAdapter() != null) {
+                    itemCount = activity.searchList.getAdapter().getItemCount();
+                }
+            } catch (Throwable ignored) {
+            }
             if (h.listMode == MODE_FAVORITES) {
-                refreshFavoritesList(activity);
+                if (sFavoritesDirty || itemCount == 0) {
+                    sFavoritesDirty = false;
+                    refreshFavoritesList(activity);
+                }
             } else if (h.showingHistory || h.listMode == MODE_HISTORY) {
-                refreshHistoryList(activity);
+                if (sHistoryDirty || itemCount == 0) {
+                    sHistoryDirty = false;
+                    refreshHistoryList(activity);
+                }
             }
         }
     }
@@ -1504,6 +1615,8 @@ public final class TabletWorkshopWorkspaceLayout {
             public void run() {
                 TabletWorkshopHistoryStore.record(appCtx, item);
                 TabletWorkshopFavoritesStore.updateMetadata(appCtx, item);
+                sHistoryDirty = true;
+                sFavoritesDirty = true;
             }
         });
     }
