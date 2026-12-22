@@ -50,9 +50,9 @@
 | **创意工坊 · 单行「创意工坊」标题 + 常驻筛选栏** | **工坊下载管理 · 首页点击「工坊更新」直达** |
 | [![创意工坊](docs/images/shot-v150-workshop.jpg)](docs/images/shot-v150-workshop.jpg) | [![工坊下载管理](docs/images/shot-v150-workshop-downloads.jpg)](docs/images/shot-v150-workshop-downloads.jpg) |
 | **模组管理 · 常驻侧栏 + 封面卡片 + 检查更新** | **创意工坊详情页 · 收藏星标 + 双栏独立滚动** |
-| [![模组管理](docs/images/shot-v140-mods.jpg)](docs/images/shot-v140-mods.jpg) | [![创意工坊详情](docs/images/shot-v140-workshop-detail.jpg)](docs/images/shot-v140-workshop-detail.jpg) |
+| [![模组管理](docs/images/shot-v150-mods.jpg)](docs/images/shot-v150-mods.jpg) | [![创意工坊详情](docs/images/shot-v150-workshop-detail.jpg)](docs/images/shot-v150-workshop-detail.jpg) |
 | **版本管理 · 主从双栏独立滚动** | **诊断 · 异常诊断 / 查看日志 / AI 日志助手** |
-| [![版本管理](docs/images/shot-v140-versions.jpg)](docs/images/shot-v140-versions.jpg) | [![诊断](docs/images/shot-v140-diagnostics.jpg)](docs/images/shot-v140-diagnostics.jpg) |
+| [![版本管理](docs/images/shot-v150-versions.jpg)](docs/images/shot-v150-versions.jpg) | [![诊断](docs/images/shot-v150-diagnostics.jpg)](docs/images/shot-v150-diagnostics.jpg) |
 
 ---
 
