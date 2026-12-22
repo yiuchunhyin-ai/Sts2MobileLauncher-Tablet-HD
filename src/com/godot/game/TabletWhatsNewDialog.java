@@ -4,12 +4,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.pm.PackageInfo;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -18,7 +16,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import java.util.WeakHashMap;
 
 /**
- * 大版本升级首次打开时展示的精简更新说明弹窗（参考 SlayTheAmethystModded 的 WhatsNewScreen）。
+ * 升级后首次打开时展示的极简大白话更新提示（按版本号自动匹配，不再写死旧版内容）。
  */
 public final class TabletWhatsNewDialog {
     private static final WeakHashMap<Activity, Boolean> SHOWN_THIS_PROCESS = new WeakHashMap<>();
@@ -54,12 +52,25 @@ public final class TabletWhatsNewDialog {
         });
     }
 
+    private static String[] notesForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.5.0")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "新增白天/暗黑模式，可跟随系统并切换 6 种主题色", "新增淺色/深色模式，可跟隨系統並切換 6 種主題色", "Light/dark mode with system sync and 6 accent colors"),
+                TabletUiHelper.tr(ctx, "切页动效更顺滑，工坊与主界面一致", "切頁動效更順滑，工坊與主介面一致", "Smoother, consistent transitions across Workshop and tabs"),
+                TabletUiHelper.tr(ctx, "未装游戏时直接引导登录 Steam 或去版本页下载", "未裝遊戲時直接引導登入 Steam 或去版本頁下載", "Clearer setup guide linking straight to Steam and Versions"),
+                TabletUiHelper.tr(ctx, "启动动画提示更准确，黑屏查看时保留计时胶囊", "啟動動畫提示更準確，黑畫面檢視時保留計時膠囊", "More accurate boot alerts and floating timer pill when minimized")
+            };
+        }
+        return new String[] {
+            TabletUiHelper.tr(ctx, "日常体验优化与问题修复", "日常體驗優化與問題修復", "General improvements and bug fixes")
+        };
+    }
+
     private static void showDialog(final Context ctx, final String versionName) {
         LinearLayout root = ExtraSettingsUi.vertical(ctx);
         int padH = ExtraSettingsUi.dp(ctx, 22);
         root.setPadding(padH, ExtraSettingsUi.dp(ctx, 18), padH, ExtraSettingsUi.dp(ctx, 6));
 
-        // 顶部版本徽章 + 标题
         LinearLayout header = ExtraSettingsUi.horizontal(ctx);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
@@ -73,7 +84,7 @@ public final class TabletWhatsNewDialog {
 
         TextView title = ExtraSettingsUi.text(
             ctx,
-            TabletUiHelper.tr(ctx, "版本更新亮点", "版本更新亮點", "What's New"),
+            TabletUiHelper.tr(ctx, "更新说明", "更新說明", "What's New"),
             18f,
             ExtraSettingsUi.COLOR_ON_SURFACE,
             Typeface.BOLD
@@ -83,45 +94,16 @@ public final class TabletWhatsNewDialog {
         header.addView(title, tLp);
         root.addView(header);
 
-        TextView sub = ExtraSettingsUi.caption(
-            ctx,
-            TabletUiHelper.tr(ctx, "模组管理与启动体验全面升级", "模組管理與啟動體驗全面升級", "Major upgrade to mods & startup experience")
-        );
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sLp.topMargin = ExtraSettingsUi.dp(ctx, 6);
-        root.addView(sub, sLp);
-
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout list = ExtraSettingsUi.vertical(ctx);
-
-        addItem(ctx, list,
-            TabletUiHelper.tr(ctx, "全新双栏模组管理", "全新雙欄模組管理", "Two-column Mods workspace"),
-            TabletUiHelper.tr(ctx, "宽屏左侧常驻搜索、状态/类型筛选与排序（支持升降序与按大小排序），右侧两列卡片墙更清爽。",
-                "寬螢幕左側常駐搜尋、狀態/類型篩選與排序（支援升降冪與依大小排序），右側雙欄卡片牆更清爽。",
-                "Persistent left filters & sorting with a clean 2-column card wall on tablets.")
-        );
-        addItem(ctx, list,
-            TabletUiHelper.tr(ctx, "工坊封面 + 详情弹窗升级", "工坊封面 + 詳情彈窗升級", "Covers & upgraded detail dialog"),
-            TabletUiHelper.tr(ctx, "工坊模组自动显示真实封面图，点击卡片弹出完整详情（体积、一键复制 ID/路径、直达工坊页面）。",
-                "工坊模組自動顯示真實封面圖，點擊卡片彈出完整詳情（體積、一鍵複製 ID/路徑、直達工坊頁面）。",
-                "Workshop mods show cached covers; tap any card for size, copyable ID/path, and Workshop link.")
-        );
-        addItem(ctx, list,
-            TabletUiHelper.tr(ctx, "自动启用前置依赖 + 收藏与「新」徽章", "自動啟用前置依賴 + 收藏與「新」徽章", "Auto-enable dependencies, Favorites & New badges"),
-            TabletUiHelper.tr(ctx, "开启模组时自动勾选已安装但未启用的前置并支持一键撤销；支持收藏置顶与新导入模组高亮提示。",
-                "開啟模組時自動勾選已安裝但未啟用的前置並支援一鍵復原；支援收藏置頂與新匯入模組高亮提示。",
-                "Enabling a mod auto-enables installed prerequisites with undo; star favorites and spot new imports.")
-        );
-        addItem(ctx, list,
-            TabletUiHelper.tr(ctx, "全新游戏启动动画", "全新遊戲啟動動畫", "Game startup animation overlay"),
-            TabletUiHelper.tr(ctx, "告别加载大量模组时的长时间黑屏：显示实时耗时与加载阶段，并在原生进度条出现后自动平滑淡出。",
-                "告別載入大量模組時的長時間黑畫面：顯示即時耗時與載入階段，並在原生進度條出現後自動平滑淡出。",
-                "Replaces startup black screens with a live timer, stage status, and automatic fade-out on first frame.")
-        );
+        String[] notes = notesForVersion(ctx, versionName);
+        for (int i = 0; i < notes.length; i++) {
+            addSimpleRow(ctx, list, notes[i], i > 0);
+        }
 
         scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        scLp.topMargin = ExtraSettingsUi.dp(ctx, 12);
+        scLp.topMargin = ExtraSettingsUi.dp(ctx, 14);
         scLp.weight = 1f;
         root.addView(scroll, scLp);
 
@@ -142,31 +124,32 @@ public final class TabletWhatsNewDialog {
             .show();
     }
 
-    private static void addItem(Context ctx, LinearLayout parent, String title, String desc) {
-        LinearLayout card = ExtraSettingsUi.vertical(ctx);
+    private static void addSimpleRow(Context ctx, LinearLayout parent, String text, boolean topMargin) {
+        LinearLayout row = ExtraSettingsUi.horizontal(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
         bg.setCornerRadius(ExtraSettingsUi.dp(ctx, 12));
-        bg.setStroke(ExtraSettingsUi.dp(ctx, 1), Color.argb(38, 143, 150, 165));
-        card.setBackground(bg);
-        int p = ExtraSettingsUi.dp(ctx, 12);
-        card.setPadding(p, p, p, p);
+        bg.setStroke(ExtraSettingsUi.dp(ctx, 1), TabletThemeManager.subtleStroke());
+        row.setBackground(bg);
+        int ph = ExtraSettingsUi.dp(ctx, 13);
+        int pv = ExtraSettingsUi.dp(ctx, 11);
+        row.setPadding(ph, pv, ph, pv);
 
-        TextView t = ExtraSettingsUi.text(ctx, "• " + title, 13.5f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.BOLD);
-        card.addView(t);
+        TextView dot = ExtraSettingsUi.text(ctx, "•", 15f, ExtraSettingsUi.COLOR_PRIMARY, Typeface.BOLD);
+        row.addView(dot);
 
-        TextView d = ExtraSettingsUi.caption(ctx, desc);
-        d.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
-        d.setLineSpacing(ExtraSettingsUi.dp(ctx, 2), 1f);
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dLp.topMargin = ExtraSettingsUi.dp(ctx, 4);
-        card.addView(d, dLp);
+        TextView tv = ExtraSettingsUi.text(ctx, text, 13.5f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.NORMAL);
+        tv.setLineSpacing(ExtraSettingsUi.dp(ctx, 2), 1f);
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tvLp.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
+        row.addView(tv, tvLp);
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        if (parent.getChildCount() > 0) {
+        if (topMargin) {
             lp.topMargin = ExtraSettingsUi.dp(ctx, 8);
         }
-        parent.addView(card, lp);
+        parent.addView(row, lp);
     }
 
     private static String readVersionName(Context ctx) {

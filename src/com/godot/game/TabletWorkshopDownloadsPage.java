@@ -863,7 +863,7 @@ public final class TabletWorkshopDownloadsPage {
                 TextView pill = buildPillButton(
                     activity,
                     TabletUiHelper.tr(activity, "处理冲突 (" + snap.conflictCount + ")", "處理衝突 (" + snap.conflictCount + ")", "Resolve Conflict"),
-                    Color.argb(46, 255, 179, 0),
+                    TabletThemeManager.warningTint(46, 30),
                     ExtraSettingsUi.COLOR_WARNING,
                     ExtraSettingsUi.COLOR_WARNING
                 );
@@ -881,7 +881,7 @@ public final class TabletWorkshopDownloadsPage {
                 TextView pill = buildPillButton(
                     activity,
                     TabletUiHelper.tr(activity, "下载失败 · 点击重试", "下載失敗 · 點擊重試", "Failed · Retry"),
-                    Color.argb(42, 244, 67, 54),
+                    TabletThemeManager.errorTint(42, 24),
                     ExtraSettingsUi.COLOR_ERROR,
                     ExtraSettingsUi.COLOR_ERROR
                 );
@@ -1159,7 +1159,7 @@ public final class TabletWorkshopDownloadsPage {
             searchBoxWrap.setPadding(ExtraSettingsUi.dp(activity, 12), ExtraSettingsUi.dp(activity, 4), ExtraSettingsUi.dp(activity, 10), ExtraSettingsUi.dp(activity, 4));
             searchBoxWrap.setBackground(TabletUiHelper.makeRoundedBg(
                 ExtraSettingsUi.COLOR_SURFACE_CONTAINER,
-                Color.argb(48, 143, 150, 165),
+                TabletThemeManager.subtleStroke(),
                 ExtraSettingsUi.dp(activity, 1),
                 ExtraSettingsUi.dp(activity, 12)
             ));
@@ -1319,7 +1319,7 @@ public final class TabletWorkshopDownloadsPage {
         }
 
         private void addBatchButton(String label, int bgColor, int textColor, View.OnClickListener listener) {
-            TextView btn = buildPillButton(activity, label, bgColor, Color.argb(40, 143, 150, 165), textColor);
+            TextView btn = buildPillButton(activity, label, bgColor, TabletThemeManager.subtleStroke(), textColor);
             btn.setOnClickListener(listener);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             if (batchActionsRow.getChildCount() > 0) {
@@ -1474,7 +1474,7 @@ public final class TabletWorkshopDownloadsPage {
             TextView pill = buildPillButton(
                 activity,
                 TabletUiHelper.tr(activity, "解除屏蔽", "解除屏蔽", "Unblock"),
-                Color.argb(44, 255, 179, 0),
+                TabletThemeManager.warningTint(44, 28),
                 ExtraSettingsUi.COLOR_WARNING,
                 ExtraSettingsUi.COLOR_WARNING
             );
@@ -1703,7 +1703,7 @@ public final class TabletWorkshopDownloadsPage {
         private View buildTaskCard(final TabletWorkshopDownloadManager.TaskSnapshot t) {
             MaterialCardView card = ExtraSettingsUi.card(activity);
             card.setRadius(ExtraSettingsUi.dp(activity, 14));
-            int strokeColor = Color.argb(45, 143, 150, 165);
+            int strokeColor = TabletThemeManager.subtleStroke();
             if (t.state == TabletWorkshopDownloadManager.TaskState.FAILED) {
                 strokeColor = ExtraSettingsUi.COLOR_ERROR;
             } else if (t.state == TabletWorkshopDownloadManager.TaskState.NEEDS_CONFLICT_ACTION) {
@@ -1830,12 +1830,12 @@ public final class TabletWorkshopDownloadsPage {
                     break;
                 case NEEDS_CONFLICT_ACTION:
                     label = TabletUiHelper.tr(activity, "有冲突", "有衝突", "Conflict");
-                    bg = Color.argb(48, 255, 179, 0);
+                    bg = TabletThemeManager.warningTint(48, 32);
                     fg = ExtraSettingsUi.COLOR_WARNING;
                     break;
                 case FAILED:
                     label = TabletUiHelper.tr(activity, "失败", "失敗", "Failed");
-                    bg = Color.argb(48, 244, 67, 54);
+                    bg = TabletThemeManager.errorTint(48, 28);
                     fg = ExtraSettingsUi.COLOR_ERROR;
                     break;
                 case COMPLETED:
@@ -1947,7 +1947,7 @@ public final class TabletWorkshopDownloadsPage {
         }
 
         private void addTaskAction(LinearLayout parent, String label, int bg, int fg, View.OnClickListener listener) {
-            TextView btn = buildPillButton(activity, label, bg, Color.argb(35, 143, 150, 165), fg);
+            TextView btn = buildPillButton(activity, label, bg, TabletThemeManager.subtleStroke(), fg);
             if (listener != null) {
                 btn.setOnClickListener(listener);
             } else {
@@ -2061,7 +2061,7 @@ public final class TabletWorkshopDownloadsPage {
             ));
 
             scrim = new View(activity);
-            scrim.setBackgroundColor(Color.argb(140, 4, 6, 10));
+            scrim.setBackgroundColor(TabletThemeManager.overlayScrim());
             scrim.setAlpha(0f);
             scrim.setOnClickListener(v -> {
                 DRAWERS.remove(activity);
@@ -2295,7 +2295,7 @@ public final class TabletWorkshopDownloadsPage {
                 activity,
                 concurrencyLabel(activity, manager.getMaxConcurrent()),
                 ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-                Color.argb(48, 143, 150, 165),
+                TabletThemeManager.subtleStroke(),
                 ExtraSettingsUi.COLOR_ON_SURFACE
             );
             concurrencyPill.setTag("ws_dl_concurrency_pill");
@@ -2324,7 +2324,7 @@ public final class TabletWorkshopDownloadsPage {
                 activity,
                 TabletUiHelper.tr(activity, "检查更新", "檢查更新", "Check"),
                 ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
-                Color.argb(40, 143, 150, 165),
+                TabletThemeManager.subtleStroke(),
                 ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER
             );
             updateCheckButton.setContentDescription(TabletUiHelper.tr(activity, "检查 MOD 更新", "檢查 MOD 更新", "Check for mod updates"));
@@ -2369,8 +2369,8 @@ public final class TabletWorkshopDownloadsPage {
                 ExtraSettingsUi.dp(activity, 3)
             );
             segmentRow.setBackground(TabletUiHelper.makeRoundedBg(
-                Color.rgb(19, 23, 34),
-                Color.argb(48, 143, 150, 165),
+                TabletThemeManager.drawerBg(),
+                TabletThemeManager.subtleStroke(),
                 ExtraSettingsUi.dp(activity, 1),
                 ExtraSettingsUi.dp(activity, 999)
             ));
@@ -2407,7 +2407,7 @@ public final class TabletWorkshopDownloadsPage {
             panel.addView(headerWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
             View divider = new View(activity);
-            divider.setBackgroundColor(Color.argb(24, 143, 150, 165));
+            divider.setBackgroundColor(TabletThemeManager.subtleDivider());
             panel.addView(divider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(activity, 1)));
 
             taskList = new RecyclerView(activity);
@@ -2427,7 +2427,7 @@ public final class TabletWorkshopDownloadsPage {
             panel.addView(taskList, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
             View footerDivider = new View(activity);
-            footerDivider.setBackgroundColor(Color.argb(24, 143, 150, 165));
+            footerDivider.setBackgroundColor(TabletThemeManager.subtleDivider());
             panel.addView(footerDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(activity, 1)));
 
             LinearLayout footer = ExtraSettingsUi.vertical(activity);
@@ -3060,7 +3060,7 @@ public final class TabletWorkshopDownloadsPage {
                     activity,
                     TabletUiHelper.tr(activity, "更新", "更新", "Update"),
                     ExtraSettingsUi.COLOR_PRIMARY_CONTAINER,
-                    Color.argb(40, 143, 150, 165),
+                    TabletThemeManager.subtleStroke(),
                     ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER
                 );
                 updateBtn.setContentDescription(TabletUiHelper.tr(activity, "更新此 MOD", "更新此 MOD", "Update mod"));
@@ -3122,7 +3122,7 @@ public final class TabletWorkshopDownloadsPage {
             private View buildTaskCard(final TabletWorkshopDownloadManager.TaskSnapshot t) {
                 MaterialCardView card = ExtraSettingsUi.card(activity);
                 card.setRadius(ExtraSettingsUi.dp(activity, 14));
-                int strokeColor = Color.argb(45, 143, 150, 165);
+                int strokeColor = TabletThemeManager.subtleStroke();
                 if (t.state == TabletWorkshopDownloadManager.TaskState.FAILED) {
                     strokeColor = ExtraSettingsUi.COLOR_ERROR;
                 } else if (t.state == TabletWorkshopDownloadManager.TaskState.NEEDS_CONFLICT_ACTION) {
@@ -3263,12 +3263,12 @@ public final class TabletWorkshopDownloadsPage {
                         break;
                     case NEEDS_CONFLICT_ACTION:
                         label = TabletUiHelper.tr(activity, "有冲突", "有衝突", "Conflict");
-                        bg = Color.argb(48, 255, 179, 0);
+                        bg = TabletThemeManager.warningTint(48, 32);
                         fg = ExtraSettingsUi.COLOR_WARNING;
                         break;
                     case FAILED:
                         label = TabletUiHelper.tr(activity, "失败", "失敗", "Failed");
-                        bg = Color.argb(48, 244, 67, 54);
+                        bg = TabletThemeManager.errorTint(48, 28);
                         fg = ExtraSettingsUi.COLOR_ERROR;
                         break;
                     case COMPLETED:
@@ -3385,7 +3385,7 @@ public final class TabletWorkshopDownloadsPage {
             }
 
             private void addTaskAction(LinearLayout parent, String label, int bg, int fg, View.OnClickListener listener) {
-                TextView btn = buildPillButton(activity, label, bg, Color.argb(35, 143, 150, 165), fg);
+                TextView btn = buildPillButton(activity, label, bg, TabletThemeManager.subtleStroke(), fg);
                 if (listener != null) {
                     btn.setOnClickListener(listener);
                 } else {

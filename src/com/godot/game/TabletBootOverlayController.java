@@ -59,10 +59,28 @@ public final class TabletBootOverlayController {
     private static final int REQUIRED_NON_BLACK_FRAMES = 2;
     private static final int LOG_TAIL_MAX_BYTES = 64 * 1024;
     private static final long STUCK_CARD_THRESHOLD_MS = 45000L;
-    private static final long STUCK_WARN_BORDER_MS = 120000L;
+    private static final long STUCK_WARN_BORDER_MS = 180000L;
+    private static final int READ_CHUNK_MAX_BYTES = 128 * 1024;
     private static final int SAMPLE_W = 16;
     private static final int SAMPLE_H = 9;
     private static final int NON_BLACK_THRESHOLD = 22;
+
+    private static int accentColor(Context ctx) {
+        try {
+            String key = TabletThemeManager.getColorKey(ctx);
+            return TabletThemeManager.computePalette(key, true).primary;
+        } catch (Throwable ignored) {
+            return Color.rgb(166, 211, 183);
+        }
+    }
+
+    private static int accentBright(int accent) {
+        return TabletThemeManager.blend(accent, Color.WHITE, 0.55f);
+    }
+
+    private static int accentCool(int accent) {
+        return TabletThemeManager.blend(accent, Color.rgb(112, 188, 224), 0.45f);
+    }
 
     private static final WeakHashMap<GodotApp, Session> SESSIONS = new WeakHashMap<>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -142,15 +160,27 @@ public final class TabletBootOverlayController {
         volatile boolean pixelCopyInFlight = false;
         int consecutiveNonBlack = 0;
         volatile long lastLogLength = -1L;
+        volatile long lastReadOffset = 0L;
         int idleTipIndex = 0;
         String lastLogStage = "";
+        String lastLogLine = "";
         volatile long lastLogChangedAtMs = SystemClock.elapsedRealtime();
+        volatile boolean hadStallCardShown = false;
+        volatile boolean minimized = false;
+        final java.util.LinkedHashMap<String, Integer> fatalScores = new java.util.LinkedHashMap<>();
+        final java.util.HashMap<String, String> fatalReasons = new java.util.HashMap<>();
+        final java.util.LinkedHashMap<String, Integer> compatWarnCounts = new java.util.LinkedHashMap<>();
         volatile LogAnalysis latestAnalysis = null;
+        View centerContainer;
+        LinearLayout miniPill;
+        TextView miniPillText;
         TextView warnStripView;
         LinearLayout diagCard;
+        TextView diagTitleView;
         TextView diagStageView;
         TextView diagModsView;
         GradientDrawable diagCardBg;
+        int themeAccent;
 
         final Runnable tickRunnable = new Runnable() {
             @Override
@@ -160,23 +190,25 @@ public final class TabletBootOverlayController {
                 }
                 long elapsedMs = SystemClock.elapsedRealtime() - startMs;
                 long stalledMs = SystemClock.elapsedRealtime() - lastLogChangedAtMs;
+                String formatted = formatElapsed(elapsedMs);
                 if (timerView != null) {
-                    timerView.setText(formatElapsed(elapsedMs));
+                    timerView.setText(formatted);
+                }
+                if (miniPillText != null && minimized) {
+                    miniPillText.setText("⏳ 加载中 · " + formatted + " · 点此恢复");
                 }
                 if (TextUtils.isEmpty(lastLogStage) && stageView != null && elapsedMs > 5000L && (elapsedMs / 4200L) != idleTipIndex) {
                     idleTipIndex = (int) (elapsedMs / 4200L);
                     stageView.setText(pickIdleTip(activity, idleTipIndex));
                 }
-                // 正常启动保持极简星门；仅在日志连续 >= 45s 无推进时优雅展开「启动诊断」卡片
-                if (diagCard != null && elapsedMs >= STUCK_CARD_THRESHOLD_MS && stalledMs >= STUCK_CARD_THRESHOLD_MS) {
+                boolean hasFatal = latestAnalysis != null && latestAnalysis.hasFatal;
+                if (diagCard != null && !minimized && elapsedMs >= STUCK_CARD_THRESHOLD_MS && (stalledMs >= STUCK_CARD_THRESHOLD_MS || hasFatal)) {
+                    hadStallCardShown = true;
                     updateDiagCardContent(latestAnalysis, stalledMs);
                     if (diagCard.getVisibility() != View.VISIBLE) {
                         diagCard.setVisibility(View.VISIBLE);
                         diagCard.setAlpha(0f);
                         diagCard.animate().alpha(1f).setDuration(350L).start();
-                    }
-                    if (diagCardBg != null && stalledMs >= STUCK_WARN_BORDER_MS) {
-                        diagCardBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(190, 245, 166, 91));
                     }
                 }
                 MAIN.postDelayed(this, 500L);
@@ -216,13 +248,14 @@ public final class TabletBootOverlayController {
             if (host == null) {
                 return;
             }
+            themeAccent = accentColor(activity);
             root = new FrameLayout(activity);
             root.setClickable(true);
             root.setFocusable(true);
             root.setBackground(buildBackgroundDrawable());
 
             // 1. 全屏漂浮星尘余烬层（显式硬件加速，避免软件 Canvas 抢 CPU）
-            particleView = new SpireParticleFieldView(activity);
+            particleView = new SpireParticleFieldView(activity, themeAccent);
             particleView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             root.addView(particleView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -231,10 +264,11 @@ public final class TabletBootOverlayController {
 
             // 2. 中央「尖塔星门 · 符文星轨」视觉焦点
             LinearLayout center = ExtraSettingsUi.vertical(activity);
+            centerContainer = center;
             center.setGravity(Gravity.CENTER_HORIZONTAL);
 
             int gatePx = ExtraSettingsUi.dp(activity, 152);
-            gateView = new SpireGateView(activity);
+            gateView = new SpireGateView(activity, themeAccent);
             gateView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             center.addView(gateView, new LinearLayout.LayoutParams(gatePx, gatePx));
 
@@ -252,7 +286,7 @@ public final class TabletBootOverlayController {
             stageView = new TextView(activity);
             stageView.setText(TabletUiHelper.tr(activity, "正在唤醒尖塔星门…", "正在喚醒尖塔星門…", "Awakening the Spire…"));
             stageView.setTextSize(13f);
-            stageView.setTextColor(Color.rgb(166, 211, 183));
+            stageView.setTextColor(themeAccent);
             stageView.setGravity(Gravity.CENTER);
             stageView.setMaxLines(2);
             stageView.setEllipsize(TextUtils.TruncateAt.END);
@@ -262,7 +296,7 @@ public final class TabletBootOverlayController {
             center.addView(stageView, sLp);
 
             // 细长极光流动进度条
-            auroraBar = new AuroraBarView(activity);
+            auroraBar = new AuroraBarView(activity, themeAccent);
             auroraBar.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
                 ExtraSettingsUi.dp(activity, 248),
@@ -276,7 +310,7 @@ public final class TabletBootOverlayController {
             metaPill.setGravity(Gravity.CENTER_VERTICAL);
             GradientDrawable pillBg = new GradientDrawable();
             pillBg.setColor(Color.argb(115, 22, 27, 36));
-            pillBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(58, 166, 211, 183));
+            pillBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(66, Color.red(themeAccent), Color.green(themeAccent), Color.blue(themeAccent)));
             pillBg.setCornerRadius(ExtraSettingsUi.dp(activity, 999));
             metaPill.setBackground(pillBg);
             metaPill.setPadding(ExtraSettingsUi.dp(activity, 14), ExtraSettingsUi.dp(activity, 5), ExtraSettingsUi.dp(activity, 14), ExtraSettingsUi.dp(activity, 5));
@@ -297,14 +331,14 @@ public final class TabletBootOverlayController {
             timerView.setText("00:00");
             timerView.setTextSize(12f);
             timerView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
-            timerView.setTextColor(Color.rgb(166, 211, 183));
+            timerView.setTextColor(themeAccent);
             metaPill.addView(timerView);
 
             LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             mLp.topMargin = ExtraSettingsUi.dp(activity, 14);
             center.addView(metaPill, mLp);
 
-            // 有报错/补丁告警时的克制一行微提示（无告警全程隐藏）
+            // 有报错/兼容提示时的克制一行微提示
             warnStripView = new TextView(activity);
             warnStripView.setTextSize(11.5f);
             warnStripView.setTextColor(Color.rgb(245, 202, 118));
@@ -321,23 +355,23 @@ public final class TabletBootOverlayController {
             wsLp.topMargin = ExtraSettingsUi.dp(activity, 10);
             center.addView(warnStripView, wsLp);
 
-            // 疑似卡住诊断卡片（仅在日志连续 >= 45s 无推进时淡入，横竖屏自适应宽度）
+            // 加载诊断卡片（45s 静音或存在致命报错时展开）
             diagCard = ExtraSettingsUi.vertical(activity);
             diagCardBg = new GradientDrawable();
-            diagCardBg.setColor(Color.argb(190, 20, 25, 34));
-            diagCardBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(95, 245, 202, 118));
+            diagCardBg.setColor(Color.argb(196, 20, 25, 34));
+            diagCardBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(72, Color.red(themeAccent), Color.green(themeAccent), Color.blue(themeAccent)));
             diagCardBg.setCornerRadius(ExtraSettingsUi.dp(activity, 16));
             diagCard.setBackground(diagCardBg);
             int dp14 = ExtraSettingsUi.dp(activity, 14);
             diagCard.setPadding(dp14, ExtraSettingsUi.dp(activity, 12), dp14, ExtraSettingsUi.dp(activity, 12));
             diagCard.setVisibility(View.GONE);
 
-            TextView diagTitle = new TextView(activity);
-            diagTitle.setText(TabletUiHelper.tr(activity, "疑似加载停滞 · 启动诊断", "疑似載入停滯 · 啟動診斷", "Startup appears stalled"));
-            diagTitle.setTextSize(13f);
-            diagTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            diagTitle.setTextColor(Color.rgb(245, 202, 118));
-            diagCard.addView(diagTitle);
+            diagTitleView = new TextView(activity);
+            diagTitleView.setText(TabletUiHelper.tr(activity, "模组仍在后台加载", "模組仍在背景載入", "Still loading in background"));
+            diagTitleView.setTextSize(13f);
+            diagTitleView.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            diagTitleView.setTextColor(themeAccent);
+            diagCard.addView(diagTitleView);
 
             diagStageView = new TextView(activity);
             diagStageView.setTextSize(11.5f);
@@ -350,7 +384,7 @@ public final class TabletBootOverlayController {
 
             diagModsView = new TextView(activity);
             diagModsView.setTextSize(11.5f);
-            diagModsView.setTextColor(Color.rgb(245, 186, 130));
+            diagModsView.setTextColor(Color.rgb(190, 198, 212));
             diagModsView.setMaxLines(3);
             diagModsView.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams dmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -358,9 +392,9 @@ public final class TabletBootOverlayController {
             diagCard.addView(diagModsView, dmLp);
 
             LinearLayout btnRow = ExtraSettingsUi.horizontal(activity);
-            TextView peekBtn = makeDiagBtn(activity, TabletUiHelper.tr(activity, "查看画面", "檢視畫面", "View screen"), false);
-            peekBtn.setOnClickListener(v -> fadeOutAndDispose("stuck_manual_dismiss"));
-            TextView modsBtn = makeDiagBtn(activity, TabletUiHelper.tr(activity, "返回关 MOD", "返回關 MOD", "Back to Mods"), true);
+            TextView peekBtn = makeDiagBtn(activity, TabletUiHelper.tr(activity, "查看画面", "檢視畫面", "View screen"), false, themeAccent);
+            peekBtn.setOnClickListener(v -> handlePeekScreen());
+            TextView modsBtn = makeDiagBtn(activity, TabletUiHelper.tr(activity, "返回关 MOD", "返回關 MOD", "Back to Mods"), true, themeAccent);
             modsBtn.setOnClickListener(v -> {
                 TabletRailDownloadWidget.requestOpenModsOnResume();
                 disposeImmediate();
@@ -384,6 +418,55 @@ public final class TabletBootOverlayController {
                 Gravity.CENTER
             );
             root.addView(center, cLp);
+
+            // 左上角防黑屏最小化悬浮胶囊（仅在点「查看画面」且游戏仍黑屏时显示）
+            miniPill = ExtraSettingsUi.horizontal(activity);
+            miniPill.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable miniBg = new GradientDrawable();
+            miniBg.setColor(Color.argb(210, 18, 22, 30));
+            miniBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(120, Color.red(themeAccent), Color.green(themeAccent), Color.blue(themeAccent)));
+            miniBg.setCornerRadius(ExtraSettingsUi.dp(activity, 999));
+            miniPill.setBackground(miniBg);
+            miniPill.setPadding(ExtraSettingsUi.dp(activity, 14), ExtraSettingsUi.dp(activity, 7), ExtraSettingsUi.dp(activity, 10), ExtraSettingsUi.dp(activity, 7));
+            miniPill.setVisibility(View.GONE);
+            miniPill.setClickable(true);
+            miniPill.setFocusable(true);
+            miniPill.setOnClickListener(v -> restoreFromMiniPill());
+
+            miniPillText = new TextView(activity);
+            miniPillText.setText("⏳ 加载中 · 00:00 · 点此恢复");
+            miniPillText.setTextSize(12f);
+            miniPillText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            miniPillText.setTextColor(Color.rgb(235, 240, 248));
+            miniPill.addView(miniPillText);
+
+            TextView miniCloseMods = new TextView(activity);
+            miniCloseMods.setText(TabletUiHelper.tr(activity, "关 MOD", "關 MOD", "Mods"));
+            miniCloseMods.setTextSize(11f);
+            miniCloseMods.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            miniCloseMods.setTextColor(Color.rgb(255, 202, 128));
+            GradientDrawable mcBg = new GradientDrawable();
+            mcBg.setColor(Color.argb(55, 245, 166, 91));
+            mcBg.setCornerRadius(ExtraSettingsUi.dp(activity, 999));
+            miniCloseMods.setBackground(mcBg);
+            miniCloseMods.setPadding(ExtraSettingsUi.dp(activity, 9), ExtraSettingsUi.dp(activity, 3), ExtraSettingsUi.dp(activity, 9), ExtraSettingsUi.dp(activity, 3));
+            miniCloseMods.setOnClickListener(v -> {
+                TabletRailDownloadWidget.requestOpenModsOnResume();
+                disposeImmediate();
+                activity.finish();
+            });
+            LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            mcLp.setMarginStart(ExtraSettingsUi.dp(activity, 10));
+            miniPill.addView(miniCloseMods, mcLp);
+
+            FrameLayout.LayoutParams mpLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.START
+            );
+            mpLp.leftMargin = ExtraSettingsUi.dp(activity, 16);
+            mpLp.topMargin = ExtraSettingsUi.dp(activity, 16);
+            root.addView(miniPill, mpLp);
 
             host.addView(root, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -451,6 +534,123 @@ public final class TabletBootOverlayController {
             });
         }
 
+        private void handlePeekScreen() {
+            if (disposed || dismissing) {
+                return;
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.isFinishing() || activity.isDestroyed()) {
+                enterMiniPillMode();
+                return;
+            }
+            SurfaceView sv = findGameSurfaceView(activity.getWindow().getDecorView());
+            if (sv == null || sv.getWidth() < 100 || sv.getHeight() < 100
+                || sv.getHolder() == null || sv.getHolder().getSurface() == null
+                || !sv.getHolder().getSurface().isValid()) {
+                enterMiniPillMode();
+                return;
+            }
+            final Bitmap probe = Bitmap.createBitmap(SAMPLE_W, SAMPLE_H, Bitmap.Config.ARGB_8888);
+            try {
+                PixelCopy.request(sv, probe, new PixelCopy.OnPixelCopyFinishedListener() {
+                    @Override
+                    public void onPixelCopyFinished(int copyResult) {
+                        boolean hasFrame = false;
+                        if (copyResult == PixelCopy.SUCCESS && !probe.isRecycled()) {
+                            int nonBlack = 0;
+                            int total = SAMPLE_W * SAMPLE_H;
+                            for (int y = 0; y < SAMPLE_H; y++) {
+                                for (int x = 0; x < SAMPLE_W; x++) {
+                                    int px = probe.getPixel(x, y);
+                                    if (Color.red(px) > NON_BLACK_THRESHOLD
+                                        || Color.green(px) > NON_BLACK_THRESHOLD
+                                        || Color.blue(px) > NON_BLACK_THRESHOLD) {
+                                        nonBlack++;
+                                    }
+                                }
+                            }
+                            hasFrame = (nonBlack * 100 >= total * 3);
+                        }
+                        if (!probe.isRecycled()) {
+                            probe.recycle();
+                        }
+                        if (hasFrame) {
+                            fadeOutAndDispose("peek_has_frame");
+                        } else {
+                            enterMiniPillMode();
+                        }
+                    }
+                }, MAIN);
+            } catch (Throwable ignored) {
+                if (!probe.isRecycled()) {
+                    probe.recycle();
+                }
+                enterMiniPillMode();
+            }
+        }
+
+        private void enterMiniPillMode() {
+            if (disposed || dismissing || root == null) {
+                return;
+            }
+            minimized = true;
+            root.setClickable(false);
+            root.setFocusable(false);
+            root.setBackgroundColor(Color.TRANSPARENT);
+            if (particleView != null) {
+                particleView.stop();
+                particleView.setVisibility(View.GONE);
+            }
+            if (gateView != null) {
+                gateView.stop();
+            }
+            if (auroraBar != null) {
+                auroraBar.stop();
+            }
+            if (centerContainer != null) {
+                centerContainer.setVisibility(View.GONE);
+            }
+            if (miniPill != null) {
+                if (miniPillText != null) {
+                    miniPillText.setText("⏳ 加载中 · " + formatElapsed(SystemClock.elapsedRealtime() - startMs) + " · 点此恢复");
+                }
+                miniPill.setVisibility(View.VISIBLE);
+            }
+            try {
+                android.widget.Toast.makeText(
+                    activity,
+                    TabletUiHelper.tr(activity, "游戏尚未出画，已保留计时与诊断", "遊戲尚未出畫，已保留計時與診斷", "Game hasn't rendered yet — timer kept"),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show();
+            } catch (Throwable ignored) {
+            }
+        }
+
+        private void restoreFromMiniPill() {
+            if (disposed || dismissing || root == null) {
+                return;
+            }
+            minimized = false;
+            root.setClickable(true);
+            root.setFocusable(true);
+            root.setBackground(buildBackgroundDrawable());
+            if (miniPill != null) {
+                miniPill.setVisibility(View.GONE);
+            }
+            if (particleView != null) {
+                particleView.setVisibility(View.VISIBLE);
+                particleView.start();
+            }
+            if (gateView != null) {
+                gateView.start();
+            }
+            if (auroraBar != null) {
+                auroraBar.start();
+            }
+            if (centerContainer != null) {
+                centerContainer.setVisibility(View.VISIBLE);
+            }
+        }
+
         private void pollGodotLogAsync() {
             IO.execute(new Runnable() {
                 @Override
@@ -465,16 +665,31 @@ public final class TabletBootOverlayController {
                             return;
                         }
                         long len = logFile.length();
-                        if (len <= 0 || len == lastLogLength) {
+                        if (len <= 0) {
+                            return;
+                        }
+                        // 日志被清空/重新生成时自动复位会话状态
+                        if (len < lastReadOffset) {
+                            lastReadOffset = 0L;
+                            lastLogLength = -1L;
+                            fatalScores.clear();
+                            fatalReasons.clear();
+                            compatWarnCounts.clear();
+                            lastLogLine = "";
+                            lastLogStage = "";
+                        }
+                        if (len == lastLogLength) {
                             return;
                         }
                         lastLogLength = len;
                         lastLogChangedAtMs = SystemClock.elapsedRealtime();
-                        String tail = readTail(logFile, LOG_TAIL_MAX_BYTES);
-                        if (TextUtils.isEmpty(tail)) {
+
+                        String delta = readDelta(logFile, lastReadOffset, READ_CHUNK_MAX_BYTES);
+                        lastReadOffset = len;
+                        if (TextUtils.isEmpty(delta)) {
                             return;
                         }
-                        String lower = tail.toLowerCase(Locale.ROOT);
+                        String lower = delta.toLowerCase(Locale.ROOT);
                         long elapsed = SystemClock.elapsedRealtime() - startMs;
                         if (elapsed >= MIN_VISIBLE_MS) {
                             for (String kw : READY_KEYWORDS) {
@@ -489,11 +704,11 @@ public final class TabletBootOverlayController {
                                 }
                             }
                         }
-                        final LogAnalysis analysis = analyzeLogTail(activity, tail);
+                        final LogAnalysis analysis = accumulateLogChunk(delta);
                         latestAnalysis = analysis;
                         final String stageHint = !TextUtils.isEmpty(analysis.stageDisplay)
                             ? analysis.stageDisplay
-                            : extractLatestStage(activity, tail);
+                            : extractLatestStage(activity, delta);
                         if (!TextUtils.isEmpty(stageHint)) {
                             lastLogStage = stageHint;
                         }
@@ -509,7 +724,10 @@ public final class TabletBootOverlayController {
                                 if (warnStripView != null) {
                                     if (!TextUtils.isEmpty(analysis.shortWarnLine)) {
                                         warnStripView.setText(analysis.shortWarnLine);
+                                        warnStripView.setTextColor(analysis.hasFatal ? Color.rgb(255, 166, 154) : Color.rgb(190, 200, 214));
                                         warnStripView.setVisibility(View.VISIBLE);
+                                    } else {
+                                        warnStripView.setVisibility(View.GONE);
                                     }
                                 }
                                 if (diagCard != null && diagCard.getVisibility() == View.VISIBLE) {
@@ -521,6 +739,77 @@ public final class TabletBootOverlayController {
                     }
                 }
             });
+        }
+
+        private LogAnalysis accumulateLogChunk(String chunk) {
+            String[] lines = chunk.split("\\r?\\n");
+            String stageDisplay = "";
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i].trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                lastLogLine = line;
+                String low = line.toLowerCase(Locale.ROOT);
+                boolean isStackNoise = low.contains("runtimemethodinfo") || low.contains("internalinvoke");
+                if (low.contains("[error]") || low.contains("failed to load")
+                    || low.contains("unhandled exception") || low.contains("typeloadexception")
+                    || low.contains("missingmethodexception")
+                    || (low.contains("nullreferenceexception") && !isStackNoise)) {
+                    String mod = extractModIdFromLine(line);
+                    if (!TextUtils.isEmpty(mod)) {
+                        Integer prev = fatalScores.get(mod);
+                        fatalScores.put(mod, (prev == null ? 0 : prev) + 1);
+                        fatalReasons.put(mod, low.contains("failed to load") ? "加载失败" : "运行报错");
+                    }
+                } else if (low.contains("applied nothing") || low.contains("was changed by another patch")
+                    || low.contains("falling back to") || low.contains("harmony skip")) {
+                    String mod = extractModIdFromLine(line);
+                    if (!TextUtils.isEmpty(mod)) {
+                        Integer prev = compatWarnCounts.get(mod);
+                        compatWarnCounts.put(mod, (prev == null ? 0 : prev) + 1);
+                    }
+                }
+            }
+
+            if (!TextUtils.isEmpty(lastLogLine)) {
+                String mod = extractModIdFromLine(lastLogLine);
+                if (!TextUtils.isEmpty(mod)) {
+                    String shortMod = mod.contains("-") ? mod.substring(mod.lastIndexOf('-') + 1) : mod;
+                    String low = lastLogLine.toLowerCase(Locale.ROOT);
+                    if (low.contains("applying ") && low.contains("patch")) {
+                        stageDisplay = "正在处理 " + shortMod + " · 应用动态补丁…";
+                    } else if (low.contains(".pck")) {
+                        stageDisplay = "正在挂载 " + shortMod + " 资源包…";
+                    } else if (low.contains(".dll")) {
+                        stageDisplay = "正在加载 " + shortMod + " 程序集…";
+                    }
+                }
+            }
+
+            boolean hasFatal = !fatalScores.isEmpty();
+            String fatalSummary = "";
+            String shortWarnLine = "";
+            if (hasFatal) {
+                java.util.List<java.util.Map.Entry<String, Integer>> list = new java.util.ArrayList<>(fatalScores.entrySet());
+                list.sort((a, b) -> Integer.compare(b.getValue(), a.getValue()));
+                StringBuilder sb = new StringBuilder();
+                int limit = Math.min(3, list.size());
+                for (int i = 0; i < limit; i++) {
+                    String mod = list.get(i).getKey();
+                    if (i > 0) sb.append(" · ");
+                    sb.append(mod);
+                    String r = fatalReasons.get(mod);
+                    if (r != null) sb.append("(").append(r).append(")");
+                }
+                fatalSummary = sb.toString();
+                shortWarnLine = list.size() == 1
+                    ? "⚠ 检测到 " + list.get(0).getKey() + " 加载报错"
+                    : "⚠ 检测到 " + list.get(0).getKey() + " 等 " + list.size() + " 个模组报错";
+            } else if (!compatWarnCounts.isEmpty()) {
+                shortWarnLine = "兼容提示：" + compatWarnCounts.size() + " 个模组跳过部分补丁（通常不影响进入游戏）";
+            }
+            return new LogAnalysis(stageDisplay, lastLogLine, shortWarnLine, fatalSummary, hasFatal, compatWarnCounts.size());
         }
 
         private void tryPixelCopyCheck() {
@@ -634,20 +923,50 @@ public final class TabletBootOverlayController {
 
         private void updateDiagCardContent(LogAnalysis analysis, long stalledMs) {
             long stalledSec = Math.max(0L, stalledMs / 1000L);
+            boolean hasFatal = analysis != null && analysis.hasFatal;
+            int compatCount = analysis != null ? analysis.compatCount : 0;
+            boolean severeStall = stalledMs >= STUCK_WARN_BORDER_MS;
+
+            if (diagTitleView != null && diagCardBg != null) {
+                if (hasFatal) {
+                    diagTitleView.setText(TabletUiHelper.tr(activity, "检测到模组加载报错 · 可排查", "偵測到模組載入報錯 · 可排查", "Mod load errors detected"));
+                    diagTitleView.setTextColor(Color.rgb(255, 166, 154));
+                    diagCardBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(185, 255, 148, 134));
+                } else if (severeStall) {
+                    diagTitleView.setText(TabletUiHelper.tr(activity, "长时间未刷新 · 可排查", "長時間未重新整理 · 可排查", "No log activity for a long time"));
+                    diagTitleView.setTextColor(Color.rgb(245, 202, 118));
+                    diagCardBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(185, 245, 166, 91));
+                } else if (hadStallCardShown && stalledSec < 10L) {
+                    diagTitleView.setText(TabletUiHelper.tr(activity, "加载已恢复推进", "載入已恢復推進", "Loading resumed"));
+                    diagTitleView.setTextColor(themeAccent);
+                    diagCardBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(95, Color.red(themeAccent), Color.green(themeAccent), Color.blue(themeAccent)));
+                } else {
+                    diagTitleView.setText(TabletUiHelper.tr(activity, "模组仍在后台加载", "模組仍在背景載入", "Still loading in background"));
+                    diagTitleView.setTextColor(themeAccent);
+                    diagCardBg.setStroke(ExtraSettingsUi.dp(activity, 1), Color.argb(72, Color.red(themeAccent), Color.green(themeAccent), Color.blue(themeAccent)));
+                }
+            }
+
             if (diagStageView != null) {
                 String lastLine = (analysis != null && !TextUtils.isEmpty(analysis.lastLine))
                     ? analysis.lastLine
                     : TabletUiHelper.tr(activity, "暂未读取到新日志行", "暫未讀取到新日誌行", "No new log line");
-                diagStageView.setText("已停滞 " + stalledSec + "s · " + lastLine);
+                String prefix = stalledSec >= 10L ? ("暂未刷新 " + stalledSec + "s · ") : "最新进度 · ";
+                diagStageView.setText(prefix + lastLine);
             }
             if (diagModsView != null) {
-                if (analysis != null && !TextUtils.isEmpty(analysis.suspectSummary)) {
-                    diagModsView.setText("可疑模组：" + analysis.suspectSummary);
-                    diagModsView.setVisibility(View.VISIBLE);
+                if (hasFatal && analysis != null && !TextUtils.isEmpty(analysis.suspectSummary)) {
+                    String extra = compatCount > 0 ? ("\n兼容提示：" + compatCount + " 个（通常不影响进入）") : "";
+                    diagModsView.setText("报错模组：" + analysis.suspectSummary + extra);
+                    diagModsView.setTextColor(Color.rgb(255, 186, 174));
+                } else if (compatCount > 0) {
+                    diagModsView.setText("大型整合包首次启动可能需 5~10 分钟；另有 " + compatCount + " 个兼容提示（通常不影响进入游戏）");
+                    diagModsView.setTextColor(Color.rgb(190, 198, 212));
                 } else {
-                    diagModsView.setText("暂未发现明确报错，可能是部分大型 MOD 正在执行耗时初始化");
-                    diagModsView.setVisibility(View.VISIBLE);
+                    diagModsView.setText("未发现明确报错。大型整合包首次加载通常需要 5~10 分钟，请耐心等待。");
+                    diagModsView.setTextColor(Color.rgb(190, 198, 212));
                 }
+                diagModsView.setVisibility(View.VISIBLE);
             }
         }
 
@@ -708,6 +1027,32 @@ public final class TabletBootOverlayController {
         }
     }
 
+    private static String readDelta(File file, long fromOffset, int maxBytes) {
+        RandomAccessFile raf = null;
+        try {
+            raf = new RandomAccessFile(file, "r");
+            long len = raf.length();
+            long start = Math.max(0L, Math.min(fromOffset, len));
+            if (len - start > maxBytes) {
+                start = len - maxBytes;
+            }
+            int toRead = (int) (len - start);
+            if (toRead <= 0) {
+                return "";
+            }
+            byte[] buf = new byte[toRead];
+            raf.seek(start);
+            raf.readFully(buf);
+            return new String(buf, StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+            return "";
+        } finally {
+            if (raf != null) {
+                try { raf.close(); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
     private static final java.util.regex.Pattern P_BRACKET_MOD = java.util.regex.Pattern.compile("\\[([A-Za-z0-9._\\-]{2,48})\\]");
 
     public static final class LogAnalysis {
@@ -715,19 +1060,23 @@ public final class TabletBootOverlayController {
         public final String lastLine;
         public final String shortWarnLine;
         public final String suspectSummary;
+        public final boolean hasFatal;
+        public final int compatCount;
 
-        LogAnalysis(String stageDisplay, String lastLine, String shortWarnLine, String suspectSummary) {
+        LogAnalysis(String stageDisplay, String lastLine, String shortWarnLine, String suspectSummary, boolean hasFatal, int compatCount) {
             this.stageDisplay = stageDisplay;
             this.lastLine = lastLine;
             this.shortWarnLine = shortWarnLine;
             this.suspectSummary = suspectSummary;
+            this.hasFatal = hasFatal;
+            this.compatCount = compatCount;
         }
     }
 
     /** 实时分析 godot.log 尾部：提取最后推进的 [Mod] 阶段并统计错误/补丁失效/冲突/回退可疑 MOD Top 3。 */
     public static LogAnalysis analyzeLogTail(Context ctx, String tail) {
         if (TextUtils.isEmpty(tail)) {
-            return new LogAnalysis("", "", "", "");
+            return new LogAnalysis("", "", "", "", false, 0);
         }
         String[] lines = tail.split("\\r?\\n");
         String lastLine = "";
@@ -812,7 +1161,7 @@ public final class TabletBootOverlayController {
                 ? "⚠ 检测到 " + topMod + " 存在启动告警"
                 : "⚠ 检测到 " + topMod + " 等 " + list.size() + " 个模组存在补丁告警";
         }
-        return new LogAnalysis(stageDisplay, lastLine, shortWarnLine, suspectSummary);
+        return new LogAnalysis(stageDisplay, lastLine, shortWarnLine, suspectSummary, !scores.isEmpty(), 0);
     }
 
     private static String extractModIdFromLine(String line) {
@@ -848,15 +1197,15 @@ public final class TabletBootOverlayController {
         return "";
     }
 
-    private static TextView makeDiagBtn(Context ctx, String text, boolean primary) {
+    private static TextView makeDiagBtn(Context ctx, String text, boolean primary, int accent) {
         TextView btn = new TextView(ctx);
         btn.setText(text);
         btn.setTextSize(12f);
         btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         btn.setGravity(Gravity.CENTER);
-        btn.setTextColor(primary ? ExtraSettingsUi.COLOR_ON_PRIMARY : Color.rgb(220, 226, 236));
+        btn.setTextColor(primary ? Color.rgb(18, 22, 28) : Color.rgb(220, 226, 236));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(primary ? ExtraSettingsUi.COLOR_PRIMARY : Color.argb(65, 143, 150, 165));
+        bg.setColor(primary ? accent : Color.argb(65, 143, 150, 165));
         bg.setCornerRadius(ExtraSettingsUi.dp(ctx, 999));
         btn.setBackground(bg);
         ExtraSettingsUi.applyRipple(btn);
@@ -928,13 +1277,18 @@ public final class TabletBootOverlayController {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bgGlow = new Paint(Paint.ANTI_ALIAS_FLAG);
         private ValueAnimator animator;
+        private final int accent;
+        private final int glowTint;
         private float t = 0f;
         private float lastW = 0f;
         private float lastH = 0f;
 
-        SpireParticleFieldView(Context context) {
+        SpireParticleFieldView(Context context, int accent) {
             super(context);
-            long seed = 0x5A3E7B19L;
+            this.accent = accent;
+            this.glowTint = accentCool(accent);
+            int bright = accentBright(accent);
+            long seed = 0x51A7E29FL;
             for (int i = 0; i < COUNT; i++) {
                 seed = seed * 6364136223846793005L + 1442695040888963407L;
                 px[i] = ((seed >>> 16) & 0xFFFF) / 65535f;
@@ -944,9 +1298,7 @@ public final class TabletBootOverlayController {
                 speed[i] = 0.018f + (((seed >>> 16) & 0xFFFF) / 65535f) * 0.032f;
                 radius[i] = ExtraSettingsUi.dp(context, 1.4f + (i % 4) * 0.7f);
                 phase[i] = (i * 0.73f);
-                colors[i] = (i % 3 == 0)
-                    ? Color.rgb(120, 198, 224)
-                    : (i % 2 == 0 ? Color.rgb(166, 211, 183) : Color.rgb(218, 245, 228));
+                colors[i] = (i % 3 == 0) ? glowTint : (i % 2 == 0 ? accent : bright);
             }
         }
 
@@ -985,7 +1337,7 @@ public final class TabletBootOverlayController {
                 lastH = h;
                 bgGlow.setShader(new RadialGradient(
                     w * 0.5f, h * 0.45f, Math.max(w, h) * 0.55f,
-                    Color.argb(46, 86, 178, 152),
+                    Color.argb(46, Color.red(accent), Color.green(accent), Color.blue(accent)),
                     Color.TRANSPARENT,
                     Shader.TileMode.CLAMP
                 ));
@@ -1025,12 +1377,18 @@ public final class TabletBootOverlayController {
         private ValueAnimator animator;
         private float progress = 0f;
         private float lastDim = 0f;
+        private final int accent;
+        private final int bright;
+        private final int cool;
 
-        SpireGateView(Context context) {
+        SpireGateView(Context context, int accent) {
             super(context);
+            this.accent = accent;
+            this.bright = accentBright(accent);
+            this.cool = accentCool(accent);
             trackPaint.setStyle(Paint.Style.STROKE);
             trackPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 1.5f));
-            trackPaint.setColor(Color.argb(38, 166, 211, 183));
+            trackPaint.setColor(Color.argb(42, Color.red(accent), Color.green(accent), Color.blue(accent)));
 
             tickPaint.setStyle(Paint.Style.STROKE);
             tickPaint.setStrokeCap(Paint.Cap.ROUND);
@@ -1046,14 +1404,14 @@ public final class TabletBootOverlayController {
             innerOrbitPaint.setStyle(Paint.Style.STROKE);
             innerOrbitPaint.setStrokeCap(Paint.Cap.ROUND);
             innerOrbitPaint.setStrokeWidth(ExtraSettingsUi.dp(context, 2.2f));
-            innerOrbitPaint.setColor(Color.argb(190, 122, 194, 224));
+            innerOrbitPaint.setColor(Color.argb(190, Color.red(cool), Color.green(cool), Color.blue(cool)));
 
             cometPaint.setStyle(Paint.Style.FILL);
-            cometPaint.setColor(Color.rgb(230, 250, 238));
+            cometPaint.setColor(bright);
 
             centerEdgePaint.setStyle(Paint.Style.STROKE);
             centerEdgePaint.setStrokeWidth(ExtraSettingsUi.dp(context, 1.2f));
-            centerEdgePaint.setColor(Color.argb(210, 222, 248, 234));
+            centerEdgePaint.setColor(Color.argb(210, Color.red(bright), Color.green(bright), Color.blue(bright)));
         }
 
         void start() {
@@ -1098,9 +1456,9 @@ public final class TabletBootOverlayController {
                     cx, cy,
                     new int[] {
                         Color.TRANSPARENT,
-                        Color.argb(40, 120, 198, 224),
-                        Color.rgb(166, 211, 183),
-                        Color.rgb(225, 250, 235),
+                        Color.argb(45, Color.red(cool), Color.green(cool), Color.blue(cool)),
+                        accent,
+                        bright,
                         Color.TRANSPARENT
                     },
                     new float[] { 0f, 0.48f, 0.80f, 0.94f, 1f }
@@ -1113,7 +1471,7 @@ public final class TabletBootOverlayController {
             // 1. 呼吸光晕
             glowPaint.setShader(new RadialGradient(
                 cx, cy, maxR * (0.95f + pulse * 0.25f),
-                Color.argb((int) (52 + pulse * 34), 130, 210, 186),
+                Color.argb((int) (52 + pulse * 34), Color.red(accent), Color.green(accent), Color.blue(accent)),
                 Color.TRANSPARENT,
                 Shader.TileMode.CLAMP
             ));
@@ -1122,7 +1480,7 @@ public final class TabletBootOverlayController {
             // 2. 周期扩散能量涟漪环
             float rip1 = progress;
             float ripR = maxR * (0.45f + rip1 * 0.72f);
-            ripplePaint.setColor(Color.argb((int) ((1f - rip1) * 90f), 166, 211, 183));
+            ripplePaint.setColor(Color.argb((int) ((1f - rip1) * 90f), Color.red(accent), Color.green(accent), Color.blue(accent)));
             canvas.drawCircle(cx, cy, ripR, ripplePaint);
 
             // 3. 外层 24 符文刻度环
@@ -1133,7 +1491,7 @@ public final class TabletBootOverlayController {
                 boolean major = (i % 6 == 0);
                 float wave = 0.45f + 0.55f * (float) Math.sin(progress * Math.PI * 2.0 - i * 0.45);
                 int alpha = Math.max(25, Math.min(220, (int) ((major ? 190 : 105) * wave)));
-                tickPaint.setColor(Color.argb(alpha, 166, 211, 183));
+                tickPaint.setColor(Color.argb(alpha, Color.red(accent), Color.green(accent), Color.blue(accent)));
                 float rIn = major ? maxR * 1.02f : tickInnerR;
                 float rOut = major ? maxR * 1.16f : tickOuterR;
                 canvas.drawLine(cx + cos * rIn, cy + sin * rIn, cx + cos * rOut, cy + sin * rOut, tickPaint);
@@ -1163,8 +1521,8 @@ public final class TabletBootOverlayController {
             float s = maxR * (0.24f + pulse * 0.035f);
             centerPaint.setShader(new LinearGradient(
                 cx, cy - s * 1.4f, cx, cy + s * 1.4f,
-                Color.rgb(225, 250, 236),
-                Color.rgb(92, 168, 146),
+                bright,
+                TabletThemeManager.blend(accent, Color.rgb(30, 48, 52), 0.35f),
                 Shader.TileMode.CLAMP
             ));
             spirePath.reset();
@@ -1185,9 +1543,13 @@ public final class TabletBootOverlayController {
         private final RectF rect = new RectF();
         private ValueAnimator animator;
         private float pos = 0f;
+        private final int accent;
+        private final int cool;
 
-        AuroraBarView(Context context) {
+        AuroraBarView(Context context, int accent) {
             super(context);
+            this.accent = accent;
+            this.cool = accentCool(accent);
             trackPaint.setColor(Color.argb(42, 143, 150, 165));
         }
 
@@ -1229,7 +1591,7 @@ public final class TabletBootOverlayController {
             float right = left + segW;
             barPaint.setShader(new LinearGradient(
                 left, 0, right, 0,
-                new int[] { Color.TRANSPARENT, Color.rgb(120, 198, 224), Color.rgb(166, 211, 183), Color.TRANSPARENT },
+                new int[] { Color.TRANSPARENT, cool, accent, Color.TRANSPARENT },
                 new float[] { 0f, 0.35f, 0.65f, 1f },
                 Shader.TileMode.CLAMP
             ));

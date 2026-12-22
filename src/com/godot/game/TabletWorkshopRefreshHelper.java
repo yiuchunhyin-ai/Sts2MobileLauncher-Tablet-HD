@@ -569,9 +569,9 @@ public final class TabletWorkshopRefreshHelper {
             arcPaint.setColor(ExtraSettingsUi.COLOR_PRIMARY);
             trackPaint.setStyle(Paint.Style.STROKE);
             trackPaint.setStrokeWidth(dp(1.6f));
-            trackPaint.setColor(0x40FFFFFF);
+            trackPaint.setColor(TabletThemeManager.withAlpha(ExtraSettingsUi.COLOR_OUTLINE, 80));
             textPaint.setTextSize(sp(13f));
-            textPaint.setColor(0xE6FFFFFF);
+            textPaint.setColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
         }
 
         private float dp(float value) {

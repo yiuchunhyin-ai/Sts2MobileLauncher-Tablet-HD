@@ -112,7 +112,7 @@ public final class TabletDiagnosticsPage {
         card.setRadius(ExtraSettingsUi.dp(context, 14));
         card.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
         card.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
-        card.setStrokeColor(ExtraSettingsUi.COLOR_OUTLINE);
+        card.setStrokeColor(TabletThemeManager.cardBorderColor());
         card.setClickable(true);
         card.setFocusable(true);
         LinearLayout inner = ExtraSettingsUi.cardContent(context, card);

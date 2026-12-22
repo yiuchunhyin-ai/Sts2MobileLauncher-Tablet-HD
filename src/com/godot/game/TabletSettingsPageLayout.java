@@ -169,18 +169,19 @@ public final class TabletSettingsPageLayout {
                 addItemsByIndices(touchInner, children, touchIndices);
                 addItemsByIndices(virtInner, children, virtIndices);
 
+                // 将「局内自定义浮动快捷键条」等扩展行直接并入右侧「虚拟鼠标与键盘」卡片底部，风格完全统一
+                for (int i = 10; i < children.size(); i++) {
+                    View extra = children.get(i);
+                    if (extra instanceof MaterialCardView) {
+                        ExtraSettingsUi.addSmallSpacing(virtInner, extra);
+                    }
+                }
+
                 TabletUiHelper.clampSettingsCardItems(touchCard, 2);
                 TabletUiHelper.clampSettingsCardItems(virtCard, 2);
                 TabletUiHelper.stretchCardToFill(touchCard, false);
                 TabletUiHelper.stretchCardToFill(virtCard, false);
                 TabletUiHelper.addColumnRow(context, root, touchCard, virtCard, 1f, 1f, 16);
-                // 快捷键盘条等追加项放到两列卡片下方通栏展示，避免被等高分栏裁成空白占位
-                for (int i = 10; i < children.size(); i++) {
-                    View extra = children.get(i);
-                    if (extra instanceof MaterialCardView) {
-                        ExtraSettingsUi.addCardSpacing(root, extra);
-                    }
-                }
                 return;
             }
         }
@@ -243,6 +244,10 @@ public final class TabletSettingsPageLayout {
                 for (int i = 16; i < children.size(); i++) {
                     ExtraSettingsUi.addSmallSpacing(compatInner, children.get(i));
                 }
+
+                // v1.5.0: 顶部独立「外观」卡片（与全站 buildSectionCard 100% 统一，便于后期扩展）
+                MaterialCardView appearanceCard = TabletThemeManager.buildAppearanceCard(context);
+                ExtraSettingsUi.addCardSpacing(root, appearanceCard);
 
                 TabletUiHelper.clampSettingsCardItems(perfDebugCard, 2);
                 TabletUiHelper.clampSettingsCardItems(gameplayCompatCard, 2);
@@ -399,50 +404,82 @@ public final class TabletSettingsPageLayout {
         addForceHighRefreshSwitch(context, target);
     }
 
+    /** 1:1 复刻 SettingsPage.smali#addSwitchRow 的原生卡片开关样式。 */
+    public static MaterialCardView buildNativeSwitchCard(
+        final Context context,
+        int iconRes,
+        String titleText,
+        String descText,
+        boolean checked,
+        android.widget.CompoundButton.OnCheckedChangeListener listener
+    ) {
+        MaterialCardView rowCard = ExtraSettingsUi.clickableCard(context);
+        rowCard.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+        rowCard.setStrokeWidth(0);
+        rowCard.setRadius(ExtraSettingsUi.dp(context, 16));
+
+        LinearLayout content = ExtraSettingsUi.cardContent(context, rowCard);
+        int ph = ExtraSettingsUi.dp(context, 14);
+        int pv = ExtraSettingsUi.dp(context, 12);
+        content.setPadding(ph, pv, ph, pv);
+
+        LinearLayout row = ExtraSettingsUi.horizontal(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(ExtraSettingsUi.icon(context, iconRes, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, 22));
+
+        LinearLayout textCol = ExtraSettingsUi.vertical(context);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.setMarginStart(ExtraSettingsUi.dp(context, 12));
+        tLp.setMarginEnd(ExtraSettingsUi.dp(context, 12));
+        row.addView(textCol, tLp);
+
+        textCol.addView(ExtraSettingsUi.text(context, titleText, 15f, ExtraSettingsUi.COLOR_ON_SURFACE, android.graphics.Typeface.BOLD));
+        if (descText != null && !descText.isEmpty()) {
+            TextView desc = ExtraSettingsUi.caption(context, descText);
+            desc.setMaxLines(2);
+            textCol.addView(desc);
+        }
+
+        final com.google.android.material.materialswitch.MaterialSwitch sw = new com.google.android.material.materialswitch.MaterialSwitch(context);
+        sw.setChecked(checked);
+        TabletThemeManager.tintSwitch(sw);
+        sw.setOnCheckedChangeListener(listener);
+        row.addView(sw, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        content.addView(row);
+        rowCard.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                sw.performClick();
+            }
+        });
+        return rowCard;
+    }
+
     public static void addForceHighRefreshSwitch(final Context context, LinearLayout target) {
         if (target == null) {
             return;
         }
-        LinearLayout row = ExtraSettingsUi.horizontal(context);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, ExtraSettingsUi.dp(context, 4), 0, ExtraSettingsUi.dp(context, 4));
-
-        LinearLayout info = ExtraSettingsUi.vertical(context);
-        TextView title = ExtraSettingsUi.text(
+        MaterialCardView card = buildNativeSwitchCard(
             context,
+            R.drawable.ic_speed_24,
             TabletUiHelper.tr(context, "实验性强制高刷（1px LTPO 保活）", "實驗性強制高刷（1px LTPO 保活）", "Experimental force high refresh rate"),
-            14f,
-            ExtraSettingsUi.COLOR_ON_SURFACE,
-            android.graphics.Typeface.NORMAL
-        );
-        info.addView(title);
-        TextView desc = ExtraSettingsUi.caption(
-            context,
             TabletUiHelper.tr(
                 context,
-                "通过底边 1px 透明保活条防止 LTPO 屏幕降频到 60Hz（默认关闭，会略微增加功耗与发热）",
-                "透過底邊 1px 透明保活條防止 LTPO 螢幕降頻到 60Hz（預設關閉，會略微增加功耗與發熱）",
-                "Keeps LTPO displays active with a 1px transparent strip (default off; slightly higher power use)"
-            )
-        );
-        desc.setMaxLines(2);
-        info.addView(desc);
-        row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-        com.google.android.material.materialswitch.MaterialSwitch sw = new com.google.android.material.materialswitch.MaterialSwitch(context);
-        sw.setChecked(TabletDisplayRefreshHelper.isForceHighRefreshEnabled(context));
-        sw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override
-            public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
-                TabletDisplayRefreshHelper.setForceHighRefreshEnabled(context, isChecked);
-                TabletHaptics.vibrateToggle(context);
+                "通过底边 1px 透明保活条防止 LTPO 屏幕降频到 60Hz（默认关闭，略微增加功耗）",
+                "透過底邊 1px 透明保活條防止 LTPO 螢幕降頻到 60Hz（預設關閉，略微增加功耗）",
+                "Keeps LTPO displays active with a 1px transparent strip (default off)"
+            ),
+            TabletDisplayRefreshHelper.isForceHighRefreshEnabled(context),
+            new android.widget.CompoundButton.OnCheckedChangeListener() {
+                @Override
+                public void onCheckedChanged(android.widget.CompoundButton buttonView, boolean isChecked) {
+                    TabletDisplayRefreshHelper.setForceHighRefreshEnabled(context, isChecked);
+                    TabletHaptics.vibrateToggle(context);
+                }
             }
-        });
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        swLp.setMarginStart(ExtraSettingsUi.dp(context, 12));
-        row.addView(sw, swLp);
-
-        ExtraSettingsUi.addSmallSpacing(target, row);
+        );
+        ExtraSettingsUi.addSmallSpacing(target, card);
     }
 
     private static View extractTrailingInfoButton(View iconTitleRow) {

@@ -69,7 +69,7 @@ public final class TabletVersionManagerLayout {
         // Left Master Card + internal ScrollView
         MaterialCardView masterCard = ExtraSettingsUi.card(context);
         masterCard.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
-        masterCard.setStrokeColor(Color.argb(40, 143, 150, 165));
+        masterCard.setStrokeColor(TabletThemeManager.subtleStroke());
         masterCard.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
         masterCard.setRadius(ExtraSettingsUi.dp(context, 20));
 
@@ -85,7 +85,7 @@ public final class TabletVersionManagerLayout {
         // Right Detail Card + internal ScrollView (100% height match with Master Card)
         MaterialCardView detailCard = ExtraSettingsUi.card(context);
         detailCard.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE_CONTAINER);
-        detailCard.setStrokeColor(Color.argb(40, 143, 150, 165));
+        detailCard.setStrokeColor(TabletThemeManager.subtleStroke());
         detailCard.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
         detailCard.setRadius(ExtraSettingsUi.dp(context, 20));
 
@@ -167,7 +167,7 @@ public final class TabletVersionManagerLayout {
                 detailPane.addView(child, lp);
                 if (isTitle) {
                     View divider = new View(context);
-                    divider.setBackgroundColor(Color.argb(45, 143, 150, 165));
+                    divider.setBackgroundColor(TabletThemeManager.subtleDivider());
                     LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(context, 1));
                     divLp.topMargin = ExtraSettingsUi.dp(context, 12);
                     divLp.bottomMargin = ExtraSettingsUi.dp(context, 4);
@@ -215,10 +215,10 @@ public final class TabletVersionManagerLayout {
         if (masterList == null) {
             return;
         }
-        int selectedFill = Color.rgb(32, 52, 41);
+        int selectedFill = TabletThemeManager.selectedRowFill();
         int selectedStroke = ExtraSettingsUi.COLOR_PRIMARY;
         int normalFill = ExtraSettingsUi.COLOR_SURFACE_CONTAINER;
-        int normalStroke = Color.argb(40, 143, 150, 165);
+        int normalStroke = TabletThemeManager.subtleStroke();
         float radius = ExtraSettingsUi.dp(context, 14);
         int strokeSel = ExtraSettingsUi.dp(context, 2);
         int strokeNorm = ExtraSettingsUi.dp(context, 1);
@@ -256,9 +256,9 @@ public final class TabletVersionManagerLayout {
         int padV = ExtraSettingsUi.dp(context, 12);
         row.setPadding(padH, padV, padH, padV);
         float radius = ExtraSettingsUi.dp(context, 14);
-        int selFill = Color.rgb(32, 52, 41);
+        int selFill = TabletThemeManager.selectedRowFill();
         int normFill = ExtraSettingsUi.COLOR_SURFACE_CONTAINER;
-        int normStroke = Color.argb(40, 143, 150, 165);
+        int normStroke = TabletThemeManager.subtleStroke();
         row.setBackground(TabletUiHelper.makeRoundedBg(
             active ? selFill : normFill,
             active ? ExtraSettingsUi.COLOR_PRIMARY : normStroke,
@@ -308,8 +308,8 @@ public final class TabletVersionManagerLayout {
         LinearLayout ll = (LinearLayout) groupView;
         ll.setPadding(ExtraSettingsUi.dp(context, 12), ExtraSettingsUi.dp(context, 10), ExtraSettingsUi.dp(context, 12), ExtraSettingsUi.dp(context, 12));
         ll.setBackground(TabletUiHelper.makeRoundedBg(
-            Color.rgb(26, 31, 35),
-            Color.argb(45, 143, 150, 165),
+            ExtraSettingsUi.COLOR_SURFACE_CONTAINER,
+            TabletThemeManager.subtleStroke(),
             ExtraSettingsUi.dp(context, 1),
             ExtraSettingsUi.dp(context, 16)
         ));

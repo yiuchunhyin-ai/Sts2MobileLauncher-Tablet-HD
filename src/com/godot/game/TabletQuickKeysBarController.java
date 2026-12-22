@@ -338,27 +338,33 @@ public final class TabletQuickKeysBarController {
         if (context == null || container == null) {
             return;
         }
-        View divider = ExtraSettingsUi.divider(context);
-        if (divider != null) {
-            ExtraSettingsUi.addSmallSpacing(container, divider);
-        }
         com.google.android.material.card.MaterialCardView rowCard = ExtraSettingsUi.card(context);
-        rowCard.setRadius(ExtraSettingsUi.dp(context, 14));
-        rowCard.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE);
-        rowCard.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
-        rowCard.setStrokeColor(ExtraSettingsUi.COLOR_OUTLINE);
+        rowCard.setRadius(ExtraSettingsUi.dp(context, 16));
+        rowCard.setCardBackgroundColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+        rowCard.setStrokeWidth(0);
         rowCard.setClickable(true);
         rowCard.setFocusable(true);
         LinearLayout inner = ExtraSettingsUi.cardContent(context, rowCard);
+        int ph = ExtraSettingsUi.dp(context, 14);
+        int pv = ExtraSettingsUi.dp(context, 12);
+        inner.setPadding(ph, pv, ph, pv);
 
         LinearLayout row = ExtraSettingsUi.horizontal(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
+
+        android.widget.ImageView icon = ExtraSettingsUi.icon(
+            context,
+            R.drawable.ic_keyboard_24,
+            ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
+            22
+        );
+        row.addView(icon);
 
         LinearLayout textCol = ExtraSettingsUi.vertical(context);
         TextView title = ExtraSettingsUi.text(
             context,
             TabletUiHelper.tr(context, "局内自定义浮动快捷键条", "局內自訂浮動快捷鍵列", "In-Game Quick Keys Bar"),
-            14.5f,
+            15f,
             ExtraSettingsUi.COLOR_ON_SURFACE,
             Typeface.BOLD
         );
@@ -366,15 +372,19 @@ public final class TabletQuickKeysBarController {
 
         final TextView subtitle = ExtraSettingsUi.caption(context, buildStatusSummary(context));
         textCol.addView(subtitle);
-        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tLp.setMarginStart(ExtraSettingsUi.dp(context, 12));
+        tLp.setMarginEnd(ExtraSettingsUi.dp(context, 10));
+        row.addView(textCol, tLp);
 
         TextView action = ExtraSettingsUi.text(
             context,
-            TabletUiHelper.tr(context, "配置", "設定", "Configure"),
+            TabletUiHelper.tr(context, "配置 ›", "設定 ›", "Config ›"),
             13f,
             ExtraSettingsUi.COLOR_PRIMARY,
             Typeface.BOLD
         );
+        action.setSingleLine(true);
         row.addView(action);
         inner.addView(row);
 

@@ -552,6 +552,29 @@ def patch_game_page(classes11):
 
     c = replace_once(c, old_topbar_pad, new_topbar_pad, 'GamePage.buildTopAppBar padding')
 
+    old_topbar_chip = """    invoke-direct {p0}, Lcom/godot/game/GamePage;->buildSteamChip()Landroid/view/View;
+
+    move-result-object v2
+
+    invoke-virtual {v0, v2}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    .line 295
+    return-object v0"""
+    new_topbar_chip = """    invoke-direct {p0}, Lcom/godot/game/GamePage;->buildSteamChip()Landroid/view/View;
+
+    move-result-object v2
+
+    invoke-virtual {v0, v2}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    iget-object v1, p0, Lcom/godot/game/GamePage;->context:Landroid/content/Context;
+
+    invoke-static {v1, v0, v2}, Lcom/godot/game/TabletGamePageLayout;->attachTopRightQuickActionsToHeader(Landroid/content/Context;Landroid/widget/LinearLayout;Landroid/view/View;)V
+
+    .line 295
+    return-object v0"""
+    if 'attachTopRightQuickActionsToHeader' not in c:
+        c = replace_once(c, old_topbar_chip, new_topbar_chip, 'GamePage.buildTopAppBar quick actions')
+
     wide_method_re = re.compile(r'\.method private populateWideContent\(Landroid/widget/LinearLayout;\)V.*?\n\.end method', re.DOTALL)
     assert wide_method_re.search(c), "populateWideContent not found in GamePage.smali"
 
@@ -4952,8 +4975,6 @@ def patch_more_diagnostics_nav():
 
     sget v0, Lcom/godot/game/R$id;->nav_about:I
 
-    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
-
     invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
 
     return-void
@@ -4975,8 +4996,6 @@ def patch_more_diagnostics_nav():
     invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
 
     sget v0, Lcom/godot/game/R$id;->nav_about:I
-
-    iput v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
 
     invoke-static {p0, v0}, Lcom/godot/game/ExtraSettingsPreferences;->setLastSelectedMainTab(Landroid/content/Context;I)V
 
@@ -5485,6 +5504,8 @@ def sanity_checks_and_build(new_pkg, apk_name_tag, desktop_name):
         assert b'Lcom/godot/game/TabletUpdateCheckCoordinator;' in c11
         assert b'Lcom/godot/game/TabletSteamPresenceService;' in c11
         assert b'Lcom/godot/game/TabletSteamCloudEnhancer;' in c11
+        assert b'Lcom/godot/game/TabletPageTransition;' in c11
+        assert b'Lcom/godot/game/TabletThemeManager;' in c11
         assert b'Lcom/godot/game/TabletHaptics;' in c11
         assert b'Lcom/godot/game/TabletModMetaStore;' in c11
         assert b'Lcom/godot/game/TabletWhatsNewDialog;' in c11
@@ -8080,7 +8101,1179 @@ def patch_v142_features(classes11):
     with open(sp_path, 'w', encoding='utf-8') as f:
         f.write(sp)
 
+    # 11. v1.4.8: Smooth directional page transition animation on GameSettingsActivity.openTab
+    gsa_open_old = """    invoke-virtual {v1, v0, v2}, Landroid/widget/FrameLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    invoke-static {v0}, Lcom/godot/game/TabletUiHelper;->ensurePageChromeInset(Landroid/view/View;)V"""
+    gsa_open_new = """    invoke-virtual {v1, v0, v2}, Landroid/widget/FrameLayout;->addView(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V
+
+    invoke-static {v0}, Lcom/godot/game/TabletUiHelper;->ensurePageChromeInset(Landroid/view/View;)V
+
+    invoke-static {v0, p1}, Lcom/godot/game/TabletPageTransition;->animateGameSettingsTab(Landroid/view/View;I)V"""
+    if 'TabletPageTransition;->animateGameSettingsTab' not in gsa:
+        gsa = replace_once(gsa, gsa_open_old, gsa_open_new, 'GameSettingsActivity.openTab transition animation')
+        with open(gsa_path, 'w', encoding='utf-8') as f:
+            f.write(gsa)
+
     print("v1.4.2 features patched successfully.")
+
+
+
+def _v150_clamp255(v):
+    return 0 if v < 0 else (255 if v > 255 else int(round(v)))
+
+
+def _v150_blend(c1, c2, ratio):
+    r = max(0.0, min(1.0, ratio))
+    inv = 1.0 - r
+    a1, r1, g1, b1 = (c1 >> 24) & 0xFF, (c1 >> 16) & 0xFF, (c1 >> 8) & 0xFF, c1 & 0xFF
+    a2, r2, g2, b2 = (c2 >> 24) & 0xFF, (c2 >> 16) & 0xFF, (c2 >> 8) & 0xFF, c2 & 0xFF
+    return (_v150_clamp255(a1 * inv + a2 * r) << 24) | (_v150_clamp255(r1 * inv + r2 * r) << 16) | (_v150_clamp255(g1 * inv + g2 * r) << 8) | _v150_clamp255(b1 * inv + b2 * r)
+
+
+def _v150_luminance(c):
+    def ch(x):
+        f = x / 255.0
+        return f / 12.92 if f <= 0.03928 else ((f + 0.055) / 1.055) ** 2.4
+    return 0.2126 * ch((c >> 16) & 0xFF) + 0.7152 * ch((c >> 8) & 0xFF) + 0.0722 * ch(c & 0xFF)
+
+
+def _v150_adjust_light_primary(seed):
+    import colorsys
+    r, g, b = ((seed >> 16) & 0xFF) / 255.0, ((seed >> 8) & 0xFF) / 255.0, (seed & 0xFF) / 255.0
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    s = min(1.0, s * 1.05)
+    v = min(0.76, v * 0.88)
+    deg = h * 360.0
+    if 35.0 <= deg <= 65.0:
+        v = min(v, 0.64)
+        s = min(1.0, s * 1.12)
+    nr, ng, nb = colorsys.hsv_to_rgb(h, s, v)
+    return 0xFF000000 | (int(round(nr * 255)) << 16) | (int(round(ng * 255)) << 8) | int(round(nb * 255))
+
+
+def _v150_hex(c):
+    return f"#{c & 0xFFFFFFFF:08x}"
+
+
+def _v150_compute_palette(color_key, dark):
+    seeds = {
+        'spire_green': 0xFF2E8B99,  # 玄岩青（默认，取代原森屿翠）
+        'ironclad_red': 0xFFC24A4A,
+        'silent_emerald': 0xFF3F8A4B,
+        'defect_gold': 0xFFD2A72E,
+        'watcher_violet': 0xFF6F4C93,
+        'colorless_blue': 0xFF2196F3,
+    }
+    seed = seeds[color_key]
+    if dark:
+        dark_base = 0xFF101218
+        primary = _v150_blend(seed, 0xFFFFFFFF, 0.44)
+        surf = _v150_blend(seed, 0xFF171A22, 0.86)
+        return {
+            'background': _v150_blend(seed, dark_base, 0.90),
+            'surface': surf,
+            'surfaceContainerLowest': _v150_blend(seed, 0xFF0A0C10, 0.92),
+            'surfaceContainerLow': _v150_blend(seed, 0xFF14171F, 0.88),
+            'surfaceContainer': _v150_blend(seed, 0xFF1E222B, 0.84),
+            'surfaceContainerHigh': _v150_blend(seed, 0xFF252A36, 0.82),
+            'surfaceContainerHighest': _v150_blend(seed, 0xFF2E3442, 0.78),
+            'surfaceVariant': _v150_blend(seed, 0xFF282D39, 0.80),
+            'outline': _v150_blend(0xFF7B8292, seed, 0.24),
+            'outlineVariant': _v150_blend(0xFF3C4252, seed, 0.20),
+            'onSurface': _v150_blend(0xFFEDEFF4, seed, 0.05),
+            'onSurfaceVariant': _v150_blend(0xFFC2C7D3, seed, 0.14),
+            'primary': primary,
+            'onPrimary': 0xFF15171C if _v150_luminance(primary) > 0.44 else 0xFFFFFFFF,
+            'primaryContainer': _v150_blend(seed, dark_base, 0.46),
+            'onPrimaryContainer': _v150_blend(seed, 0xFFFFFFFF, 0.84),
+            'secondaryContainer': _v150_blend(seed, 0xFF2E3340, 0.72),
+            'error': 0xFFFFB4AB,
+            'onError': 0xFF690005,
+        }
+    primary = _v150_adjust_light_primary(seed)
+    return {
+        'background': _v150_blend(seed, 0xFFF7F8FC, 0.95),
+        'surface': _v150_blend(seed, 0xFFFFFFFF, 0.92),
+        'surfaceContainerLowest': 0xFFFFFFFF,
+        'surfaceContainerLow': _v150_blend(seed, 0xFFFFFFFF, 0.95),
+        'surfaceContainer': _v150_blend(seed, 0xFFFFFFFF, 0.96),
+        'surfaceContainerHigh': _v150_blend(seed, 0xFFF2F4F9, 0.93),
+        'surfaceContainerHighest': _v150_blend(seed, 0xFFE6EAF2, 0.88),
+        'surfaceVariant': _v150_blend(seed, 0xFFE9ECF3, 0.86),
+        'outline': _v150_blend(0xFF737986, seed, 0.24),
+        'outlineVariant': _v150_blend(0xFFC8CDD8, seed, 0.18),
+        'onSurface': _v150_blend(0xFF1A1D24, seed, 0.06),
+        'onSurfaceVariant': _v150_blend(0xFF454B57, seed, 0.16),
+        'primary': primary,
+        'onPrimary': 0xFF171A20 if _v150_luminance(primary) > 0.48 else 0xFFFFFFFF,
+        'primaryContainer': _v150_blend(seed, 0xFFFFFFFF, 0.80),
+        'onPrimaryContainer': _v150_blend(seed, 0xFF11151B, 0.62),
+        'secondaryContainer': _v150_blend(seed, 0xFFE8ECF4, 0.80),
+        'error': 0xFFBA1A1A,
+        'onError': 0xFFFFFFFF,
+    }
+
+
+def _v150_strip_final_color_fields(path):
+    with open(path, 'r', encoding='utf-8') as f:
+        text = f.read()
+    text = re.sub(
+        r'\.field (public|private) static final (COLOR_[A-Z0-9_]+):I',
+        r'.field \1 static \2:I',
+        text,
+    )
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+
+
+def patch_v150_features(classes11):
+    print("\n=== Patching v1.5.0 dual-mode theme (Light/Dark + 6 colors), soft borders, overlays & polish ===")
+
+    # 1. Strip final on ExtraSettingsUi & GamePage static COLOR_* fields
+    esu_p = os.path.join(classes11, 'ExtraSettingsUi.smali')
+    _v150_strip_final_color_fields(esu_p)
+    _v150_strip_final_color_fields(os.path.join(classes11, 'GamePage.smali'))
+
+    # 1b. ExtraSettingsUi.card() soft hairline border + clickableCard() theme ripple
+    with open(esu_p, 'r', encoding='utf-8') as f:
+        esu = f.read()
+    if 'cardBorderColor()I' not in esu:
+        esu = replace_once(
+            esu,
+            '    sget v1, Lcom/godot/game/ExtraSettingsUi;->COLOR_OUTLINE:I\n\n    invoke-virtual {v0, v1}, Lcom/google/android/material/card/MaterialCardView;->setStrokeColor(I)V',
+            '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->cardBorderColor()I\n\n    move-result v1\n\n    invoke-virtual {v0, v1}, Lcom/google/android/material/card/MaterialCardView;->setStrokeColor(I)V',
+            'ExtraSettingsUi.card soft border',
+        )
+        esu_old_ripple = '    const/16 v1, 0xee\n\n    const/16 v2, 0xd3\n\n    const/16 v3, 0x48\n\n    const/16 v4, 0xc9\n\n    invoke-static {v3, v4, v1, v2}, Landroid/graphics/Color;->argb(IIII)I\n\n    move-result v1'
+        esu_new_ripple = '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railRipple()I\n\n    move-result v1'
+        assert esu_old_ripple in esu, 'ExtraSettingsUi hardcoded green ripples not found'
+        esu = esu.replace(esu_old_ripple, esu_new_ripple)
+        with open(esu_p, 'w', encoding='utf-8') as f:
+            f.write(esu)
+
+    # 2. Inject TabletThemeManager.apply(this) BEFORE super.onCreate
+    for fname in ('GameSettingsActivity.smali', 'SteamWorkshopActivity.smali', 'SteamAccountActivity.smali', 'WebDavCloudActivity.smali'):
+        p = os.path.join(classes11, fname)
+        with open(p, 'r', encoding='utf-8') as f:
+            txt = f.read()
+        if 'TabletThemeManager;->apply(Landroid/app/Activity;)V' not in txt:
+            old = '    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V'
+            new = '    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->apply(Landroid/app/Activity;)V\n\n    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V'
+            txt = replace_once(txt, old, new, f'{fname} TabletThemeManager.apply')
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write(txt)
+
+    # 3. SteamWorkshopActivity.onConfigurationChanged -> follow system day/night switch
+    sw_p = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_p, 'r', encoding='utf-8') as f:
+        sw = f.read()
+    if 'TabletThemeManager;->onConfigurationChanged' not in sw:
+        old_sw_cfg = '    invoke-static {p0}, Lcom/godot/game/TabletWorkshopRotationHelper;->onConfigurationChanged(Lcom/godot/game/SteamWorkshopActivity;)V'
+        new_sw_cfg = old_sw_cfg + '\n\n    invoke-static {p0, p1}, Lcom/godot/game/TabletThemeManager;->onConfigurationChanged(Landroid/app/Activity;Landroid/content/res/Configuration;)V'
+        sw = replace_once(sw, old_sw_cfg, new_sw_cfg, 'SteamWorkshopActivity TabletThemeManager.onConfigurationChanged')
+        with open(sw_p, 'w', encoding='utf-8') as f:
+            f.write(sw)
+
+    # 4. GameSettingsActivity NavigationRail / BottomNav dynamic colors (fix inverted active text!)
+    gsa_p = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gsa_p, 'r', encoding='utf-8') as f:
+        gsa = f.read()
+    if 'TabletThemeManager;->railBackground' not in gsa:
+        gsa = replace_once(
+            gsa,
+            '    const/16 v0, 0x23\n\n    const/16 v1, 0x1f\n\n    const/16 v2, 0x1e\n\n    invoke-static {v2, v0, v1}, Landroid/graphics/Color;->rgb(III)I\n\n    move-result v0\n\n    invoke-virtual {p1, v0}, Lcom/google/android/material/navigation/NavigationBarView;->setBackgroundColor(I)V',
+            '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railBackground()I\n\n    move-result v0\n\n    invoke-virtual {p1, v0}, Lcom/google/android/material/navigation/NavigationBarView;->setBackgroundColor(I)V',
+            'GSA nav rail background theme',
+        )
+        gsa = replace_once(
+            gsa,
+            '    const/16 v4, 0xcf\n\n    const/16 v5, 0xe9\n\n    const/16 v6, 0xd6\n\n    invoke-static {v4, v5, v6}, Landroid/graphics/Color;->rgb(III)I\n\n    move-result v4\n\n    const/16 v5, 0xc1\n\n    const/16 v6, 0xc9\n\n    invoke-static {v5, v6, v5}, Landroid/graphics/Color;->rgb(III)I\n\n    move-result v7',
+            '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railIconActive()I\n\n    move-result v4\n\n    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railIconInactive()I\n\n    move-result v7',
+            'GSA nav rail icon colors theme',
+        )
+        gsa = replace_once(
+            gsa,
+            '    const/16 v3, 0xe1\n\n    const/16 v4, 0xe3\n\n    const/16 v7, 0xdf\n\n    invoke-static {v3, v4, v7}, Landroid/graphics/Color;->rgb(III)I\n\n    move-result v3\n\n    invoke-static {v5, v6, v5}, Landroid/graphics/Color;->rgb(III)I\n\n    move-result v4',
+            '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railTextActive()I\n\n    move-result v3\n\n    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railTextInactive()I\n\n    move-result v4',
+            'GSA nav rail text colors theme',
+        )
+        gsa = replace_once(
+            gsa,
+            '    const/16 v2, 0xd9\n\n    const/16 v3, 0x9a\n\n    const/16 v4, 0x48\n\n    const/16 v5, 0x81\n\n    invoke-static {v4, v5, v2, v3}, Landroid/graphics/Color;->argb(IIII)I\n\n    move-result v2',
+            '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railRipple()I\n\n    move-result v2',
+            'GSA nav rail ripple theme',
+        )
+        gsa = replace_once(
+            gsa,
+            '    const/16 v3, 0x4b\n\n    const/16 v4, 0x3b\n\n    const/16 v5, 0x33\n\n    invoke-static {v5, v3, v4}, Landroid/graphics/Color;->rgb(III)I\n\n    move-result v3',
+            '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railIndicator()I\n\n    move-result v3',
+            'GSA nav rail indicator theme',
+        )
+        with open(gsa_p, 'w', encoding='utf-8') as f:
+            f.write(gsa)
+
+    # 5. GamePage.smali + GamePage$ActionItemView.smali (visible soft borders on all 4 bottom buttons!)
+    gp_p = os.path.join(classes11, 'GamePage.smali')
+    with open(gp_p, 'r', encoding='utf-8') as f:
+        gp = f.read()
+    if 'appendPortraitNoGameGuideIfMissing' not in gp:
+        gp = replace_once(
+            gp,
+            '    const/16 v1, 0xb3\n\n    invoke-static {v1, v0, v0, v0}, Landroid/graphics/Color;->argb(IIII)I\n\n    move-result v1',
+            '    sget v1, Lcom/godot/game/GamePage;->COLOR_ON_PRIMARY_CONTAINER:I',
+            'GamePage heroSubtitle theme color',
+        )
+        gp = replace_once(
+            gp,
+            '    const/16 v3, 0x4d\n\n    invoke-static {v3, v0, v0, v0}, Landroid/graphics/Color;->argb(IIII)I\n\n    move-result v3',
+            '    sget v3, Lcom/godot/game/ExtraSettingsUi;->COLOR_MUTED:I',
+            'GamePage payloadMissing button text theme',
+        )
+        gp = replace_once(
+            gp,
+            '    const/16 v5, 0x14\n\n    invoke-static {v5, v0, v0, v0}, Landroid/graphics/Color;->argb(IIII)I\n\n    move-result v5',
+            '    sget v5, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE_VARIANT:I',
+            'GamePage payloadMissing button bg theme',
+        )
+        old_gp_p = '    invoke-static {v0, p1}, Lcom/godot/game/TabletGamePageLayout;->appendPortraitSteamRow(Landroid/content/Context;Landroid/widget/LinearLayout;)V'
+        new_gp_p = old_gp_p + '\n\n    invoke-static {v0, p1}, Lcom/godot/game/TabletGamePageLayout;->appendPortraitNoGameGuideIfMissing(Landroid/content/Context;Landroid/widget/LinearLayout;)V'
+        gp = replace_once(gp, old_gp_p, new_gp_p, 'GamePage portrait no-game guide')
+        with open(gp_p, 'w', encoding='utf-8') as f:
+            f.write(gp)
+
+    aiv_p = os.path.join(classes11, 'GamePage$ActionItemView.smali')
+    with open(aiv_p, 'r', encoding='utf-8') as f:
+        aiv = f.read()
+    if 'panelBorderColor()I' not in aiv:
+        aiv = replace_once(
+            aiv,
+            '    const/16 v2, 0xd\n\n    const/16 v3, 0xff\n\n    invoke-static {v2, v3, v3, v3}, Landroid/graphics/Color;->argb(IIII)I\n\n    move-result v2',
+            '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->panelBorderColor()I\n\n    move-result v2',
+            'GamePage$ActionItemView visible uniform border',
+        )
+        with open(aiv_p, 'w', encoding='utf-8') as f:
+            f.write(aiv)
+
+    # 6. SettingsPage.smali: portrait Appearance card + tintSwitch on addSwitchRow & addSwitchDetailsRow
+    sp_p = os.path.join(classes11, 'SettingsPage.smali')
+    with open(sp_p, 'r', encoding='utf-8') as f:
+        sp = f.read()
+    if 'addAppearanceCardIfPortrait' not in sp:
+        old_sp = '    :cond_port_sys\n    filled-new-array {v1, v2, v3}, [Landroid/view/View;'
+        new_sp = '    :cond_port_sys\n    invoke-static {v4, p2}, Lcom/godot/game/TabletThemeManager;->addAppearanceCardIfPortrait(Landroid/content/Context;Landroid/widget/LinearLayout;)V\n\n    filled-new-array {v1, v2, v3}, [Landroid/view/View;'
+        sp = replace_once(sp, old_sp, new_sp, 'SettingsPage portrait Appearance card')
+    if 'TabletThemeManager;->tintSwitch' not in sp:
+        old_sw_call = '    invoke-virtual {v4, p5}, Lcom/google/android/material/materialswitch/MaterialSwitch;->setChecked(Z)V'
+        new_sw_call = old_sw_call + '\n\n    invoke-static {v4}, Lcom/godot/game/TabletThemeManager;->tintSwitch(Lcom/google/android/material/materialswitch/MaterialSwitch;)V'
+        assert sp.count(old_sw_call) >= 1
+        sp = sp.replace(old_sw_call, new_sw_call)
+    with open(sp_p, 'w', encoding='utf-8') as f:
+        f.write(sp)
+
+    # 7. Generate 12 complete Theme.Sts2ExtraSettings.* + matching Dialog & BottomSheet overlays
+    styles_p = os.path.join(TARGET_BASE, 'res', 'values', 'styles.xml')
+    with open(styles_p, 'r', encoding='utf-8') as f:
+        st = f.read()
+    # Idempotent: strip any previously injected v1.5.0 theme/dialog/sheet styles before re-injecting
+    st = re.sub(
+        r'\s*<style name="(?:Theme\.Sts2ExtraSettings\.|ThemeOverlay\.Sts2Dialog\.|ThemeOverlay\.Sts2Sheet\.)[^"]+"[^>]*>.*?</style>',
+        '',
+        st,
+        flags=re.DOTALL,
+    )
+    if True:
+        color_keys = ('spire_green', 'ironclad_red', 'silent_emerald', 'defect_gold', 'watcher_violet', 'colorless_blue')
+        blocks = []
+        for ck in color_keys:
+            for dark in (False, True):
+                pal = _v150_compute_palette(ck, dark)
+                parent = '@style/Theme.Material3.Dark.NoActionBar' if dark else '@style/Theme.Material3.Light.NoActionBar'
+                dlg_parent = '@style/ThemeOverlay.Material3.MaterialAlertDialog'
+                sheet_parent = '@style/ThemeOverlay.Material3.BottomSheetDialog'
+                is_light = 'false' if dark else 'true'
+                sfx = f"{ck}.{'dark' if dark else 'light'}"
+                name = f"Theme.Sts2ExtraSettings.{sfx}"
+                dlg_name = f"ThemeOverlay.Sts2Dialog.{sfx}"
+                sheet_name = f"ThemeOverlay.Sts2Sheet.{sfx}"
+                blocks.append(f"""    <style name="{dlg_name}" parent="{dlg_parent}">
+        <item name="isLightTheme">{is_light}</item>
+        <item name="colorPrimary">{_v150_hex(pal['primary'])}</item>
+        <item name="colorOnPrimary">{_v150_hex(pal['onPrimary'])}</item>
+        <item name="colorPrimaryContainer">{_v150_hex(pal['primaryContainer'])}</item>
+        <item name="colorOnPrimaryContainer">{_v150_hex(pal['onPrimaryContainer'])}</item>
+        <item name="colorSecondary">{_v150_hex(pal['primary'])}</item>
+        <item name="colorSecondaryContainer">{_v150_hex(pal['secondaryContainer'])}</item>
+        <item name="colorSurface">{_v150_hex(pal['surface'])}</item>
+        <item name="colorSurfaceContainerLowest">{_v150_hex(pal['surfaceContainerLowest'])}</item>
+        <item name="colorSurfaceContainerLow">{_v150_hex(pal['surfaceContainerLow'])}</item>
+        <item name="colorSurfaceContainer">{_v150_hex(pal['surfaceContainer'])}</item>
+        <item name="colorSurfaceContainerHigh">{_v150_hex(pal['surfaceContainerHigh'])}</item>
+        <item name="colorSurfaceContainerHighest">{_v150_hex(pal['surfaceContainerHighest'])}</item>
+        <item name="colorSurfaceVariant">{_v150_hex(pal['surfaceVariant'])}</item>
+        <item name="colorOnSurface">{_v150_hex(pal['onSurface'])}</item>
+        <item name="colorOnSurfaceVariant">{_v150_hex(pal['onSurfaceVariant'])}</item>
+        <item name="colorOutline">{_v150_hex(pal['outline'])}</item>
+        <item name="colorOutlineVariant">{_v150_hex(pal['outlineVariant'])}</item>
+        <item name="android:colorBackground">{_v150_hex(pal['surfaceContainerHigh'])}</item>
+        <item name="backgroundTint">{_v150_hex(pal['surfaceContainerHigh'])}</item>
+    </style>
+    <style name="{sheet_name}" parent="{sheet_parent}">
+        <item name="isLightTheme">{is_light}</item>
+        <item name="colorPrimary">{_v150_hex(pal['primary'])}</item>
+        <item name="colorSurface">{_v150_hex(pal['surface'])}</item>
+        <item name="colorSurfaceContainerLow">{_v150_hex(pal['surfaceContainerLow'])}</item>
+        <item name="colorSurfaceContainer">{_v150_hex(pal['surfaceContainer'])}</item>
+        <item name="colorSurfaceContainerHigh">{_v150_hex(pal['surfaceContainerHigh'])}</item>
+        <item name="colorOnSurface">{_v150_hex(pal['onSurface'])}</item>
+        <item name="colorOnSurfaceVariant">{_v150_hex(pal['onSurfaceVariant'])}</item>
+        <item name="android:colorBackground">{_v150_hex(pal['surface'])}</item>
+    </style>
+    <style name="{name}" parent="{parent}">
+        <item name="isLightTheme">{is_light}</item>
+        <item name="android:windowBackground">{_v150_hex(pal['background'])}</item>
+        <item name="android:colorBackground">{_v150_hex(pal['background'])}</item>
+        <item name="android:statusBarColor">{_v150_hex(pal['background'])}</item>
+        <item name="android:navigationBarColor">{_v150_hex(pal['surface'])}</item>
+        <item name="android:windowLightStatusBar">{is_light}</item>
+        <item name="colorError">{_v150_hex(pal['error'])}</item>
+        <item name="colorOnError">{_v150_hex(pal['onError'])}</item>
+        <item name="colorOnPrimary">{_v150_hex(pal['onPrimary'])}</item>
+        <item name="colorOnPrimaryContainer">{_v150_hex(pal['onPrimaryContainer'])}</item>
+        <item name="colorOnSecondary">{_v150_hex(pal['onPrimaryContainer'])}</item>
+        <item name="colorOnSecondaryContainer">{_v150_hex(pal['onSurface'])}</item>
+        <item name="colorOnSurface">{_v150_hex(pal['onSurface'])}</item>
+        <item name="colorOnSurfaceVariant">{_v150_hex(pal['onSurfaceVariant'])}</item>
+        <item name="colorOutline">{_v150_hex(pal['outline'])}</item>
+        <item name="colorOutlineVariant">{_v150_hex(pal['outlineVariant'])}</item>
+        <item name="colorPrimary">{_v150_hex(pal['primary'])}</item>
+        <item name="colorPrimaryContainer">{_v150_hex(pal['primaryContainer'])}</item>
+        <item name="colorSecondary">{_v150_hex(pal['primary'])}</item>
+        <item name="colorSecondaryContainer">{_v150_hex(pal['secondaryContainer'])}</item>
+        <item name="colorSurface">{_v150_hex(pal['surface'])}</item>
+        <item name="colorSurfaceContainerLowest">{_v150_hex(pal['surfaceContainerLowest'])}</item>
+        <item name="colorSurfaceContainerLow">{_v150_hex(pal['surfaceContainerLow'])}</item>
+        <item name="colorSurfaceContainer">{_v150_hex(pal['surfaceContainer'])}</item>
+        <item name="colorSurfaceContainerHigh">{_v150_hex(pal['surfaceContainerHigh'])}</item>
+        <item name="colorSurfaceContainerHighest">{_v150_hex(pal['surfaceContainerHighest'])}</item>
+        <item name="colorSurfaceVariant">{_v150_hex(pal['surfaceVariant'])}</item>
+        <item name="colorControlActivated">{_v150_hex(pal['primary'])}</item>
+        <item name="alertDialogTheme">@style/{dlg_name}</item>
+        <item name="materialAlertDialogTheme">@style/{dlg_name}</item>
+        <item name="bottomSheetDialogTheme">@style/{sheet_name}</item>
+    </style>""")
+        inject = '\n'.join(blocks) + '\n</resources>'
+        st = replace_once(st, '</resources>', inject, 'styles.xml inject 12 Theme + Dialog + Sheet styles')
+        with open(styles_p, 'w', encoding='utf-8') as f:
+            f.write(st)
+
+    # 8. ExtraSettingsUi.divider() -> dynamic theme subtleDivider() instead of hardcoded dark RGB(0x37,0x3d,0x4c)
+    esu_p = os.path.join(classes11, 'ExtraSettingsUi.smali')
+    with open(esu_p, 'r', encoding='utf-8') as f:
+        esu_c = f.read()
+    old_div = """    const/16 v1, 0x3d
+
+    const/16 v2, 0x4c
+
+    const/16 v3, 0x37
+
+    invoke-static {v3, v1, v2}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v1"""
+    new_div = """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->subtleDivider()I
+
+    move-result v1"""
+    if 'subtleDivider()I' not in esu_c:
+        esu_c = replace_once(esu_c, old_div, new_div, 'ExtraSettingsUi.divider theme subtleDivider')
+        with open(esu_p, 'w', encoding='utf-8') as f:
+            f.write(esu_c)
+
+    # 9. GameSettingsActivity.showMainShell(I) -> stay on Settings after theme mode/color recreate()
+    gsa_p = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gsa_p, 'r', encoding='utf-8') as f:
+        gsa_c = f.read()
+    old_show = """    invoke-direct {p0, p1}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
+
+    .line 284
+    invoke-direct {p0}, Lcom/godot/game/GameSettingsActivity;->deliverPendingPickerResult()V"""
+    new_show = """    invoke-direct {p0, p1}, Lcom/godot/game/GameSettingsActivity;->selectNavigationItem(I)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->consumePendingReopenSettings(Landroid/app/Activity;)Z
+
+    .line 284
+    invoke-direct {p0}, Lcom/godot/game/GameSettingsActivity;->deliverPendingPickerResult()V"""
+    if 'consumePendingReopenSettings' not in gsa_c:
+        gsa_c = replace_once(gsa_c, old_show, new_show, 'GameSettingsActivity restore Settings after theme recreate')
+        with open(gsa_p, 'w', encoding='utf-8') as f:
+            f.write(gsa_c)
+
+    # 10. SettingsPage & GameVersionManagerPage segmented tabs soft border instead of opaque COLOR_OUTLINE
+    old_seg = """    sget v1, Lcom/godot/game/ExtraSettingsUi;->COLOR_OUTLINE:I
+
+    invoke-static {v1}, Landroid/content/res/ColorStateList;->valueOf(I)Landroid/content/res/ColorStateList;
+
+    move-result-object v1
+
+    invoke-virtual {v0, v1}, Lcom/google/android/material/button/MaterialButton;->setStrokeColor(Landroid/content/res/ColorStateList;)V"""
+    new_seg = """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->panelBorderColor()I
+
+    move-result v1
+
+    invoke-static {v1}, Landroid/content/res/ColorStateList;->valueOf(I)Landroid/content/res/ColorStateList;
+
+    move-result-object v1
+
+    invoke-virtual {v0, v1}, Lcom/google/android/material/button/MaterialButton;->setStrokeColor(Landroid/content/res/ColorStateList;)V"""
+    for seg_file in ('SettingsPage.smali', 'GameVersionManagerPage.smali'):
+        sp_p = os.path.join(classes11, seg_file)
+        with open(sp_p, 'r', encoding='utf-8') as f:
+            sp_c = f.read()
+        if old_seg in sp_c:
+            sp_c = replace_once(sp_c, old_seg, new_seg, f'{seg_file} segmented tab soft border')
+            with open(sp_p, 'w', encoding='utf-8') as f:
+                f.write(sp_c)
+
+    # 11. Round-2 polish: eliminate ALL hardcoded #48C9EED3 green ripples & #1E3227 dark-green cards
+    def _replace_all(path, replacements, label):
+        with open(path, 'r', encoding='utf-8') as f:
+            txt = f.read()
+        changed = 0
+        for old_s, new_s in replacements:
+            if old_s in txt:
+                cnt = txt.count(old_s)
+                txt = txt.replace(old_s, new_s)
+                changed += cnt
+        if changed:
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write(txt)
+            print(f"  [{label}] replaced {changed} hardcoded color block(s)")
+
+    # 11a. GameVersionManagerPage.smali -> green tab ripples #48C9EED3
+    _replace_all(
+        os.path.join(classes11, 'GameVersionManagerPage.smali'),
+        [
+            ("""    const/16 v2, 0xee
+
+    const/16 v3, 0xd3
+
+    const/16 v4, 0x48
+
+    const/16 v5, 0xc9
+
+    invoke-static {v4, v5, v2, v3}, Landroid/graphics/Color;->argb(IIII)I
+
+    move-result v2""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railRipple()I
+
+    move-result v2"""),
+            ("""    const/16 v1, 0xee
+
+    const/16 v2, 0xd3
+
+    const/16 v3, 0x48
+
+    const/16 v4, 0xc9
+
+    invoke-static {v3, v4, v1, v2}, Landroid/graphics/Color;->argb(IIII)I
+
+    move-result v1""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railRipple()I
+
+    move-result v1"""),
+        ],
+        'GameVersionManagerPage ripples',
+    )
+
+    # 11b. ExtraSettingsUi.smali -> #1E3227 selected fill + #48C9EED3 & #60FFFFFF ripples
+    _replace_all(
+        os.path.join(classes11, 'ExtraSettingsUi.smali'),
+        [
+            ("""    const/16 v0, 0x32
+
+    const/16 v1, 0x27
+
+    const/16 v2, 0x1e
+
+    invoke-static {v2, v0, v1}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v0""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->selectedRowFill()I
+
+    move-result v0"""),
+            ("""    const/16 v1, 0xee
+
+    const/16 v3, 0xd3
+
+    const/16 v4, 0x48
+
+    const/16 v5, 0xc9
+
+    invoke-static {v4, v5, v1, v3}, Landroid/graphics/Color;->argb(IIII)I
+
+    move-result v1""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railRipple()I
+
+    move-result v1"""),
+            ("""    const/16 v1, 0x60
+
+    const/16 v2, 0xff
+
+    invoke-static {v1, v2, v2, v2}, Landroid/graphics/Color;->argb(IIII)I
+
+    move-result v1""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railRipple()I
+
+    move-result v1"""),
+        ],
+        'ExtraSettingsUi fills/ripples',
+    )
+
+    # 11c. SettingsPage.smali -> #1E3227 black-green preset buttons (画面/操作) + #1CA6D3B7 green tint
+    _replace_all(
+        os.path.join(classes11, 'SettingsPage.smali'),
+        [
+            ("""    const/16 v0, 0x32
+
+    const/16 v1, 0x27
+
+    const/16 v2, 0x1e
+
+    invoke-static {v2, v0, v1}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v0""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->selectedRowFill()I
+
+    move-result v0"""),
+            ("""    const/16 v7, 0xd3
+
+    const/16 v8, 0xb7
+
+    const/16 v9, 0x1c
+
+    const/16 v10, 0xa6
+
+    invoke-static {v9, v10, v7, v8}, Landroid/graphics/Color;->argb(IIII)I
+
+    move-result v7""",
+             """    const/16 v7, 0x28
+
+    const/16 v8, 0x1e
+
+    invoke-static {v7, v8}, Lcom/godot/game/TabletThemeManager;->primaryTint(II)I
+
+    move-result v7"""),
+        ],
+        'SettingsPage preset cards & tints',
+    )
+
+    # 11d. ModsPage.smali -> #48C9EED3 ripple + dark green/brown/gray/red card fills
+    _replace_all(
+        os.path.join(classes11, 'ModsPage.smali'),
+        [
+            ("""    const/16 v1, 0xee
+
+    const/16 v3, 0xd3
+
+    const/16 v4, 0x48
+
+    const/16 v5, 0xc9
+
+    invoke-static {v4, v5, v1, v3}, Landroid/graphics/Color;->argb(IIII)I
+
+    move-result v1""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->railRipple()I
+
+    move-result v1"""),
+            ("""    const/16 v0, 0x32
+
+    const/16 v1, 0x27
+
+    const/16 v2, 0x1e
+
+    invoke-static {v2, v0, v1}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v0""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->enabledModCardFill()I
+
+    move-result v0"""),
+            ("""    const/16 v0, 0x28
+
+    const/16 v1, 0x18
+
+    const/16 v2, 0x30
+
+    invoke-static {v2, v0, v1}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v0""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->warnModCardFill()I
+
+    move-result v0"""),
+            ("""    const/16 v1, 0x68
+
+    const/16 v2, 0x54
+
+    const/16 v3, 0x48
+
+    invoke-static {v3, v1, v2}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v1""",
+             """    const/16 v1, 0x68
+
+    const/16 v2, 0x48
+
+    invoke-static {v1, v2}, Lcom/godot/game/TabletThemeManager;->softStroke(II)I
+
+    move-result v1"""),
+            ("""    const/16 v8, 0x47
+
+    const/16 v9, 0x4e
+
+    const/16 v12, 0x44
+
+    invoke-static {v12, v8, v9}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v8""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->subtleDivider()I
+
+    move-result v8"""),
+            ("""    const/16 v1, 0x21
+
+    const/16 v3, 0x1f
+
+    const/16 v4, 0x36
+
+    invoke-static {v4, v1, v3}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v1""",
+             """    const/16 v1, 0x36
+
+    const/16 v3, 0x22
+
+    invoke-static {v1, v3}, Lcom/godot/game/TabletThemeManager;->errorTint(II)I
+
+    move-result v1"""),
+        ],
+        'ModsPage fills/ripples',
+    )
+
+    # 11e. GamePage.smali -> #1F81D99A green glow
+    _replace_all(
+        os.path.join(classes11, 'GamePage.smali'),
+        [
+            ("""    const/16 v1, 0xd9
+
+    const/16 v2, 0x9a
+
+    const/16 v3, 0x1f
+
+    const/16 v4, 0x81
+
+    invoke-static {v3, v4, v1, v2}, Landroid/graphics/Color;->argb(IIII)I
+
+    move-result v1""",
+             """    const/16 v1, 0x22
+
+    const/16 v2, 0x1c
+
+    invoke-static {v1, v2}, Lcom/godot/game/TabletThemeManager;->primaryTint(II)I
+
+    move-result v1"""),
+        ],
+        'GamePage green glow',
+    )
+
+    # 11f. SteamAccountActivity.smali -> full theme adaptation (top bar, gradient, branch cards, badges, borders, onResume)
+    sa_p = os.path.join(classes11, 'SteamAccountActivity.smali')
+    _replace_all(
+        sa_p,
+        [
+            ("""    const/16 v3, 0x62
+
+    const/16 v4, 0x70
+
+    const/16 v5, 0x5a
+
+    invoke-static {v5, v3, v4}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v3""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->cardBorderColor()I
+
+    move-result v3"""),
+            ("""    const/16 v3, 0x1d
+
+    const/16 v4, 0x26
+
+    const/16 v5, 0xdc
+
+    const/16 v6, 0x19
+
+    invoke-static {v5, v6, v3, v4}, Landroid/graphics/Color;->argb(IIII)I""",
+             """    sget v5, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE:I"""),
+            ("""    const/16 v13, 0x1f
+
+    const/16 v3, 0x4f
+
+    const/16 v7, 0x31
+
+    invoke-static {v13, v3, v7}, Landroid/graphics/Color;->rgb(III)I""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->heroCardFill()I"""),
+            ("""    const/16 v7, 0x1d
+
+    const/16 v13, 0x26
+
+    const/16 v6, 0x19
+
+    invoke-static {v6, v7, v13}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v6""",
+             """    sget v6, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE:I"""),
+            ("""    const/16 v13, 0x3d
+
+    move-object/from16 v17, v11
+
+    .end local v11    # "headerParams":Landroid/widget/LinearLayout$LayoutParams;
+    .local v17, "headerParams":Landroid/widget/LinearLayout$LayoutParams;
+    const/16 v11, 0x2a
+
+    invoke-static {v11, v7, v13}, Landroid/graphics/Color;->rgb(III)I""",
+             """    move-object/from16 v17, v11
+
+    .end local v11    # "headerParams":Landroid/widget/LinearLayout$LayoutParams;
+    .local v17, "headerParams":Landroid/widget/LinearLayout$LayoutParams;
+    sget v7, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE_CONTAINER:I"""),
+            ("""    const/16 v10, 0x62
+
+    move-object/from16 v17, v2
+
+    const/16 v2, 0x70
+
+    move-object/from16 v19, v3
+
+    const/16 v3, 0x5a
+
+    :try_start_1
+    invoke-static {v3, v10, v2}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v10""",
+             """    move-object/from16 v17, v2
+
+    move-object/from16 v19, v3
+
+    :try_start_1
+    invoke-static {}, Lcom/godot/game/TabletThemeManager;->cardBorderColor()I
+
+    move-result v10"""),
+            ("""    const/16 v2, 0x32
+
+    const/16 v3, 0x27
+
+    const/16 v10, 0x1e
+
+    invoke-static {v10, v2, v3}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v2""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->selectedRowFill()I
+
+    move-result v2"""),
+            ("""    const/16 v2, 0x1c
+
+    const/16 v3, 0x24
+
+    const/16 v10, 0x18
+
+    invoke-static {v10, v2, v3}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v2""",
+             """    sget v2, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE:I"""),
+            ("""    const/16 v2, 0x4f
+
+    const/16 v3, 0x31
+
+    const/16 v4, 0xb4
+
+    const/16 v5, 0x1f
+
+    invoke-static {v4, v5, v2, v3}, Landroid/graphics/Color;->argb(IIII)I""",
+             """    sget v4, Lcom/godot/game/ExtraSettingsUi;->COLOR_PRIMARY_CONTAINER:I"""),
+            ("""    const/16 v2, 0xd3
+
+    const/16 v3, 0xb7
+
+    const/16 v4, 0x78
+
+    const/16 v5, 0xa6
+
+    invoke-static {v4, v5, v2, v3}, Landroid/graphics/Color;->argb(IIII)I""",
+             """    const/16 v4, 0x78
+
+    const/16 v5, 0x60
+
+    invoke-static {v4, v5}, Lcom/godot/game/TabletThemeManager;->primaryTint(II)I"""),
+            ("""    const/16 v0, 0x62
+
+    const/16 v1, 0x70
+
+    const/16 v2, 0x5a
+
+    invoke-static {v2, v0, v1}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v0""",
+             """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->cardBorderColor()I
+
+    move-result v0"""),
+            ("""    if-eqz p3, :cond_3
+
+    const/16 v2, 0x32
+
+    const/16 v3, 0x27
+
+    const/16 v4, 0x1e
+
+    goto :goto_2
+
+    :cond_3
+    const/16 v2, 0x1c
+
+    const/16 v3, 0x24
+
+    const/16 v4, 0x18
+
+    :goto_2
+    invoke-static {v4, v2, v3}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v2""",
+             """    if-eqz p3, :cond_3
+
+    invoke-static {}, Lcom/godot/game/TabletThemeManager;->selectedRowFill()I
+
+    move-result v2
+
+    goto :goto_2
+
+    :cond_3
+    sget v2, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE:I
+
+    :goto_2"""),
+        ],
+        'SteamAccountActivity theme colors',
+    )
+    with open(sa_p, 'r', encoding='utf-8') as f:
+        sa_c = f.read()
+    # Fix top bar argb replacement register (v5 -> v3 is used by setBackgroundColor? double check below)
+    if 'invoke-virtual {v0, v3}, Landroid/widget/LinearLayout;->setBackgroundColor(I)V' in sa_c and 'sget v5, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE:I' in sa_c:
+        sa_c = sa_c.replace(
+            '    sget v5, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE:I\n\n    move-result v3',
+            '    sget v3, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE:I',
+        )
+    if 'sget v4, Lcom/godot/game/ExtraSettingsUi;->COLOR_PRIMARY_CONTAINER:I\n\n    move-result v2' in sa_c:
+        sa_c = sa_c.replace(
+            '    sget v4, Lcom/godot/game/ExtraSettingsUi;->COLOR_PRIMARY_CONTAINER:I\n\n    move-result v2',
+            '    sget v2, Lcom/godot/game/ExtraSettingsUi;->COLOR_PRIMARY_CONTAINER:I',
+        )
+    if 'invoke-static {v4, v5}, Lcom/godot/game/TabletThemeManager;->primaryTint(II)I\n\n    move-result v2' in sa_c:
+        pass  # valid! move-result v2 directly consumes primaryTint return
+    if '    sget v7, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE_CONTAINER:I\n\n    move-result v7' in sa_c:
+        sa_c = sa_c.replace(
+            '    sget v7, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE_CONTAINER:I\n\n    move-result v7',
+            '    sget v7, Lcom/godot/game/ExtraSettingsUi;->COLOR_SURFACE_CONTAINER:I',
+        )
+    if '    invoke-static {}, Lcom/godot/game/TabletThemeManager;->heroCardFill()I\n\n    move-result v3' in sa_c:
+        pass  # valid!
+    if '.method protected onResume()V' not in sa_c:
+        sa_c += """
+.method protected onResume()V
+    .locals 0
+
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->ensureThemeCurrent(Landroid/app/Activity;)Z
+
+    return-void
+.end method
+"""
+    with open(sa_p, 'w', encoding='utf-8') as f:
+        f.write(sa_c)
+
+    # 11g. Secondary tool Activities -> integrate TabletThemeManager.apply(this) + ensureThemeCurrent(this)
+    sec_files = [
+        os.path.join(classes11, 'NexusModsStoreActivity.smali'),
+        os.path.join(classes11, 'WorkshopImageViewerActivity.smali'),
+        os.path.join(classes11, 'LogFileViewerActivity.smali'),
+        os.path.join(classes11, 'FileBrowserActivity.smali'),
+        os.path.join(classes11, 'TextEditorActivity.smali'),
+        os.path.join(classes11, 'GodotLaunchRetryActivity.smali'),
+        os.path.join(classes11, 'loganalysis', 'LogAnalysisActivity.smali'),
+    ]
+    for sf in sec_files:
+        if not os.path.exists(sf):
+            continue
+        with open(sf, 'r', encoding='utf-8') as f:
+            sc = f.read()
+        if 'TabletThemeManager;->apply(Landroid/app/Activity;)V' not in sc:
+            sc_new = sc.replace(
+                '    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V',
+                '    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->apply(Landroid/app/Activity;)V\n\n    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V',
+                1,
+            )
+            if sc_new != sc:
+                sc = sc_new
+        if 'TabletThemeManager;->ensureThemeCurrent(Landroid/app/Activity;)Z' not in sc:
+            if '.method protected onResume()V' in sc:
+                sc = sc.replace(
+                    '    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V',
+                    '    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V\n\n    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->ensureThemeCurrent(Landroid/app/Activity;)Z',
+                    1,
+                )
+            else:
+                sc += """
+.method protected onResume()V
+    .locals 0
+
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->ensureThemeCurrent(Landroid/app/Activity;)Z
+
+    return-void
+.end method
+"""
+        with open(sf, 'w', encoding='utf-8') as f:
+            f.write(sc)
+    # Fix FileBrowserActivity.smali hardcoded #81D99A
+    _replace_all(
+        os.path.join(classes11, 'FileBrowserActivity.smali'),
+        [
+            ("""    const/16 v1, 0xd9
+
+    const/16 v2, 0x9a
+
+    const/16 v3, 0x81
+
+    invoke-static {v3, v1, v2}, Landroid/graphics/Color;->rgb(III)I
+
+    move-result v1""",
+             """    sget v1, Lcom/godot/game/ExtraSettingsUi;->COLOR_PRIMARY:I"""),
+        ],
+        'FileBrowserActivity green accent',
+    )
+
+    # 11h. Skip redundant startup compat-pack background scan when recreating for theme switch
+    with open(gsa_p, 'r', encoding='utf-8') as f:
+        gsa_c = f.read()
+    old_compat_call = """    const/4 v0, 0x0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->installBundledCompatPacksInBackground(Z)V"""
+    new_compat_call = """    invoke-static {}, Lcom/godot/game/TabletThemeManager;->isThemeRecreating()Z
+
+    move-result v0
+
+    if-nez v0, :cond_skip_compat_recreate
+
+    const/4 v0, 0x0
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->installBundledCompatPacksInBackground(Z)V
+
+    :cond_skip_compat_recreate"""
+    if 'cond_skip_compat_recreate' not in gsa_c and old_compat_call in gsa_c:
+        gsa_c = replace_once(gsa_c, old_compat_call, new_compat_call, 'GameSettingsActivity skip compat scan on theme recreate')
+        with open(gsa_p, 'w', encoding='utf-8') as f:
+            f.write(gsa_c)
+
+    # 12a. Round-3: ExtraSettingsUi.showInfoDialog -> lightweight bottom Toast
+    with open(esu_p, 'r', encoding='utf-8') as f:
+        esu_c = f.read()
+    old_info = """.method public static showInfoDialog(Landroid/content/Context;II)V
+    .locals 3
+    .param p0, "context"    # Landroid/content/Context;
+    .param p1, "titleRes"    # I
+    .param p2, "messageRes"    # I
+
+    .line 511
+    new-instance v0, Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;
+
+    invoke-direct {v0, p0}, Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;-><init>(Landroid/content/Context;)V
+
+    .line 512
+    invoke-virtual {v0, p1}, Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;->setTitle(I)Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;
+
+    move-result-object v0
+
+    .line 513
+    invoke-virtual {v0, p2}, Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;->setMessage(I)Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;
+
+    move-result-object v0
+
+    .line 514
+    const v1, 0x104000a
+
+    const/4 v2, 0x0
+
+    invoke-virtual {v0, v1, v2}, Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;->setPositiveButton(ILandroid/content/DialogInterface$OnClickListener;)Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;
+
+    move-result-object v0
+
+    .line 515
+    invoke-virtual {v0}, Lcom/google/android/material/dialog/MaterialAlertDialogBuilder;->show()Landroidx/appcompat/app/AlertDialog;
+
+    .line 516
+    return-void
+.end method"""
+    new_info = """.method public static showInfoDialog(Landroid/content/Context;II)V
+    .locals 2
+    .param p0, "context"    # Landroid/content/Context;
+    .param p1, "titleRes"    # I
+    .param p2, "messageRes"    # I
+
+    if-nez p0, :cond_info_ok
+
+    return-void
+
+    :cond_info_ok
+    :try_start_info
+    invoke-virtual {p0, p2}, Landroid/content/Context;->getString(I)Ljava/lang/String;
+
+    move-result-object v0
+
+    const/4 v1, 0x1
+
+    invoke-static {p0, v0, v1}, Landroid/widget/Toast;->makeText(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;
+
+    move-result-object v0
+
+    invoke-virtual {v0}, Landroid/widget/Toast;->show()V
+    :try_end_info
+    .catch Ljava/lang/Throwable; {:try_start_info .. :try_end_info} :catch_info
+
+    :catch_info
+    return-void
+.end method"""
+    if old_info in esu_c:
+        esu_c = replace_once(esu_c, old_info, new_info, 'ExtraSettingsUi.showInfoDialog -> Toast')
+        with open(esu_p, 'w', encoding='utf-8') as f:
+            f.write(esu_c)
+
+    # 12b. Round-3: SteamWorkshopActivity.buildDrawerHeader -> concise single-line "创意工坊"
+    sw_p = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_p, 'r', encoding='utf-8') as f:
+        sw_c = f.read()
+    old_ws_title = """    sget v4, Lcom/godot/game/R$string;->workshop_title:I
+
+    invoke-virtual {p0, v4}, Lcom/godot/game/SteamWorkshopActivity;->getString(I)Ljava/lang/String;
+
+    move-result-object v4
+
+    sget v5, Lcom/godot/game/ExtraSettingsUi;->COLOR_ON_SURFACE:I
+
+    const/4 v6, 0x1
+
+    const/high16 v8, 0x41880000    # 17.0f
+
+    invoke-static {p0, v4, v8, v5, v6}, Lcom/godot/game/ExtraSettingsUi;->text(Landroid/content/Context;Ljava/lang/String;FII)Landroid/widget/TextView;
+
+    move-result-object v4
+
+    invoke-virtual {v2, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V"""
+    new_ws_title = """    const-string v4, "\\u521b\\u610f\\u5de5\\u574a"
+
+    sget v5, Lcom/godot/game/ExtraSettingsUi;->COLOR_ON_SURFACE:I
+
+    const/4 v6, 0x1
+
+    const/high16 v8, 0x41700000    # 15.0f
+
+    invoke-static {p0, v4, v8, v5, v6}, Lcom/godot/game/ExtraSettingsUi;->text(Landroid/content/Context;Ljava/lang/String;FII)Landroid/widget/TextView;
+
+    move-result-object v4
+
+    invoke-virtual {v4, v6}, Landroid/widget/TextView;->setSingleLine(Z)V
+
+    sget-object v5, Landroid/text/TextUtils$TruncateAt;->END:Landroid/text/TextUtils$TruncateAt;
+
+    invoke-virtual {v4, v5}, Landroid/widget/TextView;->setEllipsize(Landroid/text/TextUtils$TruncateAt;)V
+
+    invoke-virtual {v2, v4}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V"""
+    if old_ws_title in sw_c:
+        sw_c = replace_once(sw_c, old_ws_title, new_ws_title, 'SteamWorkshopActivity drawer header single-line 创意工坊')
+        with open(sw_p, 'w', encoding='utf-8') as f:
+            f.write(sw_c)
+
+    # 12c. Round-3: SteamAccountActivity.populateSecurityTab -> compact 1-row 3-col buttons + right-aligned 安全说明
+    with open(sa_p, 'r', encoding='utf-8') as f:
+        sa_c = f.read()
+    old_sa_sec = """    invoke-static {v1, v9}, Lcom/godot/game/ExtraSettingsUi;->addCardSpacing(Landroid/widget/LinearLayout;Landroid/view/View;)V
+
+    .line 1151
+    return-void"""
+    new_sa_sec = """    invoke-static {v1, v9}, Lcom/godot/game/ExtraSettingsUi;->addCardSpacing(Landroid/widget/LinearLayout;Landroid/view/View;)V
+
+    iget-object v2, v0, Lcom/godot/game/SteamAccountActivity;->loginButton:Lcom/google/android/material/button/MaterialButton;
+
+    iget-object v3, v0, Lcom/godot/game/SteamAccountActivity;->verifyLoginButton:Lcom/google/android/material/button/MaterialButton;
+
+    iget-object v4, v0, Lcom/godot/game/SteamAccountActivity;->logoutButton:Lcom/google/android/material/button/MaterialButton;
+
+    invoke-static {v0, v2, v3, v4, v9}, Lcom/godot/game/TabletSteamCloudEnhancer;->compactSecurityActions(Landroid/content/Context;Landroid/view/View;Landroid/view/View;Landroid/view/View;Landroid/view/View;)V
+
+    .line 1151
+    return-void"""
+    if 'compactSecurityActions' not in sa_c and old_sa_sec in sa_c:
+        sa_c = replace_once(sa_c, old_sa_sec, new_sa_sec, 'SteamAccountActivity compact security buttons')
+        with open(sa_p, 'w', encoding='utf-8') as f:
+            f.write(sa_c)
+
+    # 13. Round-4: Skip ModInstallReadiness full-screen scan gate during theme recreate + attach old-frame crossfade overlay
+    with open(gsa_p, 'r', encoding='utf-8') as f:
+        gsa_c4 = f.read()
+    old_readiness_block = """    new-instance v1, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda168;
+
+    invoke-direct {v1, v0}, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda168;-><init>(Lcom/godot/game/ExtraSettingsRepository;)V
+
+    new-instance v0, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda169;
+
+    invoke-direct {v0, p0, p1}, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda169;-><init>(Lcom/godot/game/GameSettingsActivity;Landroid/os/Bundle;)V
+
+    invoke-static {p0, v1, v0}, Lcom/godot/game/ModInstallReadiness;->open(Landroidx/appcompat/app/AppCompatActivity;Lcom/godot/game/ModInstallReadiness$Work;Ljava/lang/Runnable;)V"""
+    new_readiness_block = """    new-instance v1, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda168;
+
+    invoke-direct {v1, v0}, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda168;-><init>(Lcom/godot/game/ExtraSettingsRepository;)V
+
+    new-instance v0, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda169;
+
+    invoke-direct {v0, p0, p1}, Lcom/godot/game/GameSettingsActivity$$ExternalSyntheticLambda169;-><init>(Lcom/godot/game/GameSettingsActivity;Landroid/os/Bundle;)V
+
+    invoke-static {}, Lcom/godot/game/TabletThemeManager;->shouldSkipModReadinessOnRecreate()Z
+
+    move-result p1
+
+    if-eqz p1, :cond_run_mod_readiness
+
+    invoke-interface {v0}, Ljava/lang/Runnable;->run()V
+
+    goto :goto_after_mod_readiness
+
+    :cond_run_mod_readiness
+    invoke-static {p0, v1, v0}, Lcom/godot/game/ModInstallReadiness;->open(Landroidx/appcompat/app/AppCompatActivity;Lcom/godot/game/ModInstallReadiness$Work;Ljava/lang/Runnable;)V
+
+    :goto_after_mod_readiness"""
+    changed_gsa4 = False
+    if 'shouldSkipModReadinessOnRecreate' not in gsa_c4 and old_readiness_block in gsa_c4:
+        gsa_c4 = replace_once(gsa_c4, old_readiness_block, new_readiness_block, 'GameSettingsActivity.onCreate skip ModInstallReadiness on theme recreate')
+        changed_gsa4 = True
+    old_setcontent = """    .line 278
+    :goto_0
+    invoke-virtual {p0, v1}, Lcom/godot/game/GameSettingsActivity;->setContentView(Landroid/view/View;)V"""
+    new_setcontent = """    .line 278
+    :goto_0
+    invoke-virtual {p0, v1}, Lcom/godot/game/GameSettingsActivity;->setContentView(Landroid/view/View;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->attachCrossfadeOverlay(Landroid/app/Activity;)V"""
+    if 'attachCrossfadeOverlay' not in gsa_c4 and old_setcontent in gsa_c4:
+        gsa_c4 = replace_once(gsa_c4, old_setcontent, new_setcontent, 'GameSettingsActivity.showMainShell attachCrossfadeOverlay')
+        changed_gsa4 = True
+    if changed_gsa4:
+        with open(gsa_p, 'w', encoding='utf-8') as f:
+            f.write(gsa_c4)
+
+    print("v1.5.0 polish features patched successfully.")
 
 
 def main():
@@ -8145,6 +9338,7 @@ def main():
     patch_boot_overlay(classes11)
     patch_workshop_workspace(classes11)
     patch_v142_features(classes11)
+    patch_v150_features(classes11)
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

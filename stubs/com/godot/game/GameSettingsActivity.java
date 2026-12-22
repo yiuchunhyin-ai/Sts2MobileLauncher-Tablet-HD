@@ -17,6 +17,10 @@ public class GameSettingsActivity extends Activity {
     public void openMore() {}
     public void openSteamAccount() {}
     public void openSteamWorkshop() {}
+    public void openVersionsTab() {}
+    public void requestImportGamePayload() {}
+    public void requestManualUpdateCheck() {}
+    public void openUrl(String url) {}
     public void refreshCurrentScreen() {}
     public void tabletOpenModsTab() {}
     public void tabletOpenWorkshopDownloads() {}

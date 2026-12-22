@@ -441,7 +441,7 @@ public final class TabletModAssistantHelper {
                 int cp = ExtraSettingsUi.dp(ctx, 13);
                 card.setPadding(cp, ExtraSettingsUi.dp(ctx, 11), ExtraSettingsUi.dp(ctx, 10), ExtraSettingsUi.dp(ctx, 11));
                 GradientDrawable bg = new GradientDrawable();
-                bg.setColor(isActive ? Color.argb(56, 166, 211, 183) : ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+                bg.setColor(isActive ? TabletThemeManager.primaryTint(56, 38) : ExtraSettingsUi.COLOR_SURFACE_VARIANT);
                 bg.setStroke(ExtraSettingsUi.dp(ctx, 1), isActive ? ExtraSettingsUi.COLOR_PRIMARY : Color.argb(40, 143, 150, 165));
                 bg.setCornerRadius(ExtraSettingsUi.dp(ctx, 12));
                 card.setBackground(bg);
@@ -797,7 +797,7 @@ public final class TabletModAssistantHelper {
         if (!modTags.isEmpty()) {
             int maxT = Math.min(modTags.size(), 3);
             for (int i = 0; i < maxT; i++) {
-                TextView tg = buildDialogTag(ctx, modTags.get(i), ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Color.argb(60, 143, 150, 165), Color.argb(26, 255, 255, 255));
+                TextView tg = buildDialogTag(ctx, modTags.get(i), ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, TabletThemeManager.tagStroke(), TabletThemeManager.tagBg());
                 LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 if (i > 0) tLp.setMarginStart(ExtraSettingsUi.dp(ctx, 5));
                 tagRow.addView(tg, tLp);
@@ -805,12 +805,12 @@ public final class TabletModAssistantHelper {
         } else {
             String cat = page.tabletDisplayCategory(entry);
             if (!TextUtils.isEmpty(cat)) {
-                tagRow.addView(buildDialogTag(ctx, cat, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Color.argb(60, 143, 150, 165), Color.argb(26, 255, 255, 255)));
+                tagRow.addView(buildDialogTag(ctx, cat, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, TabletThemeManager.tagStroke(), TabletThemeManager.tagBg()));
             }
         }
         int statusColor = enabled ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_MUTED;
-        int statusBg = enabled ? Color.argb(34, 166, 211, 183) : Color.argb(24, 255, 255, 255);
-        int statusStroke = enabled ? Color.argb(90, 166, 211, 183) : Color.argb(56, 143, 150, 165);
+        int statusBg = enabled ? TabletThemeManager.primaryTint(38, 32) : TabletThemeManager.tagBg();
+        int statusStroke = enabled ? TabletThemeManager.primaryTint(95, 120) : TabletThemeManager.subtleStroke();
         TextView statusTag = buildDialogTag(
             ctx,
             enabled ? TabletUiHelper.tr(ctx, "已启用", "已啟用", "Enabled") : TabletUiHelper.tr(ctx, "已禁用", "已停用", "Disabled"),
@@ -832,7 +832,7 @@ public final class TabletModAssistantHelper {
 
         // 分隔线
         View div = new View(ctx);
-        div.setBackgroundColor(Color.argb(46, 143, 150, 165));
+        div.setBackgroundColor(TabletThemeManager.subtleDivider());
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(ctx, 1));
         divLp.topMargin = ExtraSettingsUi.dp(ctx, 14);
         divLp.bottomMargin = ExtraSettingsUi.dp(ctx, 12);
@@ -857,8 +857,8 @@ public final class TabletModAssistantHelper {
         if (issues != null && !issues.isEmpty()) {
             LinearLayout issueBox = ExtraSettingsUi.vertical(ctx);
             GradientDrawable ibg = new GradientDrawable();
-            ibg.setColor(Color.argb(32, 255, 193, 7));
-            ibg.setStroke(ExtraSettingsUi.dp(ctx, 1), Color.argb(110, 255, 201, 111));
+            ibg.setColor(TabletThemeManager.warningTint(32, 26));
+            ibg.setStroke(ExtraSettingsUi.dp(ctx, 1), TabletThemeManager.warningTint(110, 120));
             ibg.setCornerRadius(ExtraSettingsUi.dp(ctx, 10));
             issueBox.setBackground(ibg);
             int ip = ExtraSettingsUi.dp(ctx, 10);
@@ -960,8 +960,8 @@ public final class TabletModAssistantHelper {
                 ctx,
                 TabletUiHelper.tr(ctx, "查看工坊", "查看工坊", "Workshop"),
                 R.drawable.ic_steam_24,
-                ExtraSettingsUi.COLOR_PRIMARY,
-                Color.argb(38, 166, 211, 183)
+                ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER,
+                ExtraSettingsUi.COLOR_PRIMARY_CONTAINER
             );
             btnWs.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -1016,7 +1016,7 @@ public final class TabletModAssistantHelper {
             TabletUiHelper.tr(ctx, "删除", "刪除", "Delete"),
             R.drawable.ic_delete_24,
             ExtraSettingsUi.COLOR_ERROR,
-            Color.argb(46, 255, 180, 171)
+            TabletThemeManager.errorTint(46, 26)
         );
         btnDelete.setOnClickListener(new View.OnClickListener() {
             @Override

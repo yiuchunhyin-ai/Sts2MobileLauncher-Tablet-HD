@@ -38,8 +38,14 @@ public final class TabletUpdateInstaller {
     private static final String RELEASES_LATEST = "https://github.com/" + REPO + "/releases/latest";
     private static final Pattern APK_LINK = Pattern.compile("href=\"([^\"]+\\.apk[^\"]*)\"");
     private static final long MIN_APK_BYTES = 5L * 1024L * 1024L;
+    private static volatile boolean downloadInFlight = false;
+    private static volatile AlertDialog activeDownloadDialog = null;
 
     private TabletUpdateInstaller() {
+    }
+
+    public static boolean isDownloadInFlight() {
+        return downloadInFlight;
     }
 
     /** Activity 已销毁 / 正在销毁时禁止再操作窗口与弹窗，否则系统已摘除窗口会抛 IllegalArgumentException。 */
@@ -65,10 +71,20 @@ public final class TabletUpdateInstaller {
     }
 
     public static void downloadAndInstall(final Activity activity, final String versionName) {
-        if (activity == null || activity.isFinishing()) {
+        if (!isAlive(activity)) {
             return;
         }
+        if (downloadInFlight && activeDownloadDialog != null) {
+            try {
+                if (activeDownloadDialog.isShowing()) {
+                    return;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        downloadInFlight = true;
         final Handler main = new Handler(Looper.getMainLooper());
+        Log.i("TabletUpdateInstaller", "start downloadAndInstall version=" + versionName);
 
         final ProgressBar progress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
@@ -95,65 +111,105 @@ public final class TabletUpdateInstaller {
         box.addView(progress, barLp);
 
         final boolean[] cancelled = new boolean[] { false };
-        final AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
-            .setTitle(TabletUiHelper.tr(activity, "下载更新", "下載更新", "Download Update"))
-            .setView(box)
-            .setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
-                @Override
-                public void onClick(DialogInterface d, int which) {
-                    cancelled[0] = true;
-                }
-            })
-            .setCancelable(false)
-            .show();
+        final AlertDialog dialog;
+        try {
+            dialog = new MaterialAlertDialogBuilder(activity)
+                .setTitle(TabletUiHelper.tr(activity, "下载更新", "下載更新", "Download Update"))
+                .setView(box)
+                .setNegativeButton(android.R.string.cancel, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface d, int which) {
+                        cancelled[0] = true;
+                        downloadInFlight = false;
+                        activeDownloadDialog = null;
+                    }
+                })
+                .setCancelable(false)
+                .create();
+            dialog.setCanceledOnTouchOutside(false);
+            dialog.show();
+            activeDownloadDialog = dialog;
+        } catch (Throwable t) {
+            downloadInFlight = false;
+            activeDownloadDialog = null;
+            Log.e("TabletUpdateInstaller", "failed to show progress dialog", t);
+            Toast.makeText(
+                activity,
+                TabletUiHelper.tr(activity, "无法弹出下载窗口，已改为跳转浏览器", "無法彈出下載視窗，已改為跳轉瀏覽器", "Unable to show dialog, opening browser"),
+                Toast.LENGTH_LONG
+            ).show();
+            openBrowser(activity);
+            return;
+        }
 
         new Thread(new Runnable() {
             @Override
             public void run() {
-                Exception lastError = null;
-                List<String> sources = buildSources(versionName);
-                String scraped = resolveApkFromReleasePage();
-                if (scraped != null && !sources.contains(scraped)) {
-                    sources.add(scraped);
-                }
-                for (String url : sources) {
-                    if (cancelled[0] || !isAlive(activity)) {
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                dismissDialogSafely(dialog, activity);
-                            }
-                        });
-                        return;
+                Throwable lastError = null;
+                try {
+                    List<String> sources = buildSources(versionName);
+                    String scraped = resolveApkFromReleasePage();
+                    if (scraped != null && !sources.contains(scraped)) {
+                        sources.add(0, scraped);
                     }
-                    try {
-                        final File apk = download(activity, url, progress, status, main, cancelled);
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                dismissDialogSafely(dialog, activity);
-                                if (isAlive(activity)) {
-                                    installApk(activity, apk);
+                    Log.i("TabletUpdateInstaller", "download sources count=" + sources.size());
+                    for (String url : sources) {
+                        if (cancelled[0] || !isAlive(activity)) {
+                            main.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    downloadInFlight = false;
+                                    activeDownloadDialog = null;
+                                    dismissDialogSafely(dialog, activity);
                                 }
-                            }
-                        });
-                        return;
-                    } catch (Exception e) {
-                        lastError = e;
+                            });
+                            return;
+                        }
+                        try {
+                            Log.i("TabletUpdateInstaller", "trying url=" + url);
+                            final File apk = download(activity, url, progress, status, main, cancelled);
+                            main.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    downloadInFlight = false;
+                                    activeDownloadDialog = null;
+                                    dismissDialogSafely(dialog, activity);
+                                    if (isAlive(activity)) {
+                                        installApk(activity, apk);
+                                    }
+                                }
+                            });
+                            return;
+                        } catch (Throwable e) {
+                            lastError = e;
+                            Log.w("TabletUpdateInstaller", "source failed: " + url + " err=" + e.getMessage());
+                        }
                     }
+                } catch (Throwable outer) {
+                    lastError = outer;
+                    Log.e("TabletUpdateInstaller", "outer download worker error", outer);
                 }
                 if (cancelled[0]) {
+                    downloadInFlight = false;
+                    activeDownloadDialog = null;
                     return;
                 }
                 final String detail = lastError == null || lastError.getMessage() == null
-                    ? ""
+                    ? (lastError == null ? "未知错误" : lastError.getClass().getSimpleName())
                     : lastError.getMessage();
                 main.post(new Runnable() {
                     @Override
                     public void run() {
+                        downloadInFlight = false;
+                        activeDownloadDialog = null;
                         dismissDialogSafely(dialog, activity);
                         if (isAlive(activity)) {
                             showFailure(activity, detail);
+                        } else {
+                            try {
+                                Toast.makeText(activity.getApplicationContext(), "更新下载失败：" + detail, Toast.LENGTH_LONG).show();
+                            } catch (Throwable ignored) {
+                            }
                         }
                     }
                 });
@@ -199,7 +255,7 @@ public final class TabletUpdateInstaller {
             }
             File out = new File(dir, "sts2hd-update.apk");
             if (out.exists() && !out.delete()) {
-                throw new IOException("无法覆盖旧安装包");
+                out = new File(dir, "sts2hd-update-" + System.currentTimeMillis() + ".apk");
             }
 
             InputStream in = conn.getInputStream();
@@ -505,26 +561,34 @@ public final class TabletUpdateInstaller {
         if (!isAlive(activity)) {
             return;
         }
-        new MaterialAlertDialogBuilder(activity)
-            .setTitle(TabletUiHelper.tr(activity, "下载失败", "下載失敗", "Download failed"))
-            .setMessage(
-                TabletUiHelper.tr(
-                    activity,
-                    "无法从 GitHub 下载更新包。\n" + detail + "\n\n可改用浏览器打开 Release 页面手动下载。",
-                    "無法從 GitHub 下載更新包。\n" + detail + "\n\n可改用瀏覽器開啟 Release 頁面手動下載。",
-                    "Unable to download the update from GitHub.\n" + detail + "\n\nOpen the release page in a browser instead."
+        try {
+            new MaterialAlertDialogBuilder(activity)
+                .setTitle(TabletUiHelper.tr(activity, "下载失败", "下載失敗", "Download failed"))
+                .setMessage(
+                    TabletUiHelper.tr(
+                        activity,
+                        "无法从 GitHub 下载更新包。\n" + detail + "\n\n可改用浏览器打开 Release 页面手动下载。",
+                        "無法從 GitHub 下載更新包。\n" + detail + "\n\n可改用瀏覽器開啟 Release 頁面手動下載。",
+                        "Unable to download the update from GitHub.\n" + detail + "\n\nOpen the release page in a browser instead."
+                    )
                 )
-            )
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(
-                TabletUiHelper.tr(activity, "打开浏览器", "開啟瀏覽器", "Open browser"),
-                new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        openBrowser(activity);
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(
+                    TabletUiHelper.tr(activity, "打开浏览器", "開啟瀏覽器", "Open browser"),
+                    new DialogInterface.OnClickListener() {
+                        @Override
+                        public void onClick(DialogInterface dialog, int which) {
+                            openBrowser(activity);
+                        }
                     }
-                }
-            )
-            .show();
+                )
+                .show();
+        } catch (Throwable t) {
+            Log.e("TabletUpdateInstaller", "showFailure dialog error", t);
+            try {
+                Toast.makeText(activity, "更新下载失败：" + detail, Toast.LENGTH_LONG).show();
+            } catch (Throwable ignored) {
+            }
+        }
     }
 }

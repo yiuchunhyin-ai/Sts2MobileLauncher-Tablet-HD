@@ -106,7 +106,7 @@ public final class TabletWorkshopDetailLayout {
             badgeFg = ExtraSettingsUi.COLOR_ON_PRIMARY_CONTAINER;
         } else {
             badgeText = TabletUiHelper.tr(activity, "未安装 · 查看", "未安裝 · 查看", "Missing · Open");
-            badgeBg = Color.argb(45, 255, 179, 0);
+            badgeBg = TabletThemeManager.warningTint(45, 32);
             badgeFg = ExtraSettingsUi.COLOR_WARNING;
         }
 
@@ -218,7 +218,7 @@ public final class TabletWorkshopDetailLayout {
 
         MaterialCardView card = ExtraSettingsUi.card(activity);
         card.setRadius(ExtraSettingsUi.dp(activity, 16));
-        card.setStrokeColor(Color.argb(38, 143, 150, 165));
+        card.setStrokeColor(TabletThemeManager.subtleStroke());
         card.setStrokeWidth(ExtraSettingsUi.dp(activity, 1));
         LinearLayout content = ExtraSettingsUi.cardContent(activity, card);
 
@@ -686,7 +686,7 @@ public final class TabletWorkshopDetailLayout {
         btn.setPadding(ExtraSettingsUi.dp(context, 16), ExtraSettingsUi.dp(context, 10), ExtraSettingsUi.dp(context, 16), ExtraSettingsUi.dp(context, 10));
         btn.setBackground(TabletUiHelper.makeRoundedBg(
             ExtraSettingsUi.COLOR_SURFACE_VARIANT,
-            Color.argb(55, 143, 150, 165),
+            TabletThemeManager.subtleStroke(),
             ExtraSettingsUi.dp(context, 1),
             ExtraSettingsUi.dp(context, 999)
         ));

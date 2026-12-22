@@ -21,6 +21,7 @@ import java.util.WeakHashMap;
 
 public final class TabletGamePageLayout {
     private static final WeakHashMap<View, HeroStatsSync> HERO_STATS = new WeakHashMap<>();
+    private static volatile Boolean sLastNoGame = null;
 
     private TabletGamePageLayout() {
     }
@@ -50,13 +51,22 @@ public final class TabletGamePageLayout {
         page.setBaselineAligned(false);
 
         restructureHeroForWide(context, heroCard, statusRow);
-        // Hero 文案由 GamePage.updateHero() 在页面构建后写入，延迟到布局/文案就绪后再补充无本体引导
+        // 主题切换重建期间同步预插引导卡，消除 350ms 延迟弹卡跳变；常规冷启动也在首帧和 180ms 各复核一次
+        if (TabletThemeManager.isThemeRecreating() && Boolean.TRUE.equals(sLastNoGame)) {
+            fillHeroEmptyArea(context, heroCard, maintGrid, true);
+        }
+        heroCard.post(new Runnable() {
+            @Override
+            public void run() {
+                fillHeroEmptyArea(context, heroCard, maintGrid, false);
+            }
+        });
         heroCard.postDelayed(new Runnable() {
             @Override
             public void run() {
-                fillHeroEmptyArea(context, heroCard, maintGrid);
+                fillHeroEmptyArea(context, heroCard, maintGrid, false);
             }
-        }, 350);
+        }, 180);
         page.addView(heroCard, matchWrap(context, 0));
         if (statusRow != null) {
             statusRow.setVisibility(View.GONE);
@@ -86,6 +96,176 @@ public final class TabletGamePageLayout {
         // 页面已挂到壳上，此时补齐顶部标题栏的状态栏内边距
         TabletUiHelper.padPageTopHeader(context, content, 4);
         centerDashboardInScrollViewport(context, content);
+    }
+
+    /** 在首页右上角「登录 Steam」左侧补充轻量「检查更新」与「白天/深色切换」圆形图标按钮（由 GamePage.buildTopAppBar 直连）。 */
+    public static void attachTopRightQuickActionsToHeader(final Context context, LinearLayout headerBar, View steamBtn) {
+        if (context == null || headerBar == null || steamBtn == null || !(context instanceof GameSettingsActivity)) {
+            return;
+        }
+        final GameSettingsActivity act = (GameSettingsActivity) context;
+        try {
+            if (headerBar.findViewWithTag("tablet_home_quick_actions") != null) {
+                return;
+            }
+            int insertIdx = headerBar.indexOfChild(steamBtn);
+            if (insertIdx < 0) {
+                return;
+            }
+            LinearLayout bar = ExtraSettingsUi.horizontal(context);
+            bar.setTag("tablet_home_quick_actions");
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+
+            View updateBtn = makeTopIconButton(
+                context,
+                R.drawable.ic_sync_24,
+                TabletUiHelper.tr(context, "检查更新", "檢查更新", "Check updates"),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        TabletHaptics.performClick(v);
+                        act.requestManualUpdateCheck();
+                    }
+                }
+            );
+            bar.addView(updateBtn);
+
+            boolean isDark = TabletThemeManager.isDark();
+            View themeBtn = makeTopIconButtonWithDrawable(
+                context,
+                makeSunMoonDrawable(context, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, isDark),
+                TabletUiHelper.tr(
+                    context,
+                    isDark ? "切换浅色模式" : "切换深色模式",
+                    isDark ? "切換淺色模式" : "切換深色模式",
+                    isDark ? "Switch to light mode" : "Switch to dark mode"
+                ),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        TabletThemeManager.toggleLightDarkQuick(act);
+                    }
+                }
+            );
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ExtraSettingsUi.dp(context, 36),
+                ExtraSettingsUi.dp(context, 36)
+            );
+            tLp.setMarginStart(ExtraSettingsUi.dp(context, 8));
+            bar.addView(themeBtn, tLp);
+
+            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            );
+            barLp.setMarginEnd(ExtraSettingsUi.dp(context, 10));
+            headerBar.addView(bar, insertIdx, barLp);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static View makeTopIconButtonWithDrawable(Context context, android.graphics.drawable.Drawable drawable, String desc, View.OnClickListener onClick) {
+        FrameLayout box = new FrameLayout(context);
+        int size = ExtraSettingsUi.dp(context, 36);
+        box.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+        bg.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.panelBorderColor());
+        box.setBackground(bg);
+        ExtraSettingsUi.applyRipple(box);
+        box.setClickable(true);
+        box.setFocusable(true);
+        box.setContentDescription(desc);
+        android.widget.ImageView iv = new android.widget.ImageView(context);
+        iv.setImageDrawable(drawable);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(
+            ExtraSettingsUi.dp(context, 18),
+            ExtraSettingsUi.dp(context, 18),
+            Gravity.CENTER
+        );
+        box.addView(iv, ivLp);
+        box.setOnClickListener(onClick);
+        return box;
+    }
+
+    /** 矢量太阳（暗色模式下提示切到浅色）/ 月亮（浅色模式下提示切到深色）图标。 */
+    private static android.graphics.drawable.Drawable makeSunMoonDrawable(final Context context, final int color, final boolean sun) {
+        return new android.graphics.drawable.Drawable() {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+            @Override
+            public void draw(android.graphics.Canvas canvas) {
+                android.graphics.Rect b = getBounds();
+                float cx = b.exactCenterX();
+                float cy = b.exactCenterY();
+                float s = Math.min(b.width(), b.height());
+                p.setColor(color);
+                if (sun) {
+                    p.setStyle(android.graphics.Paint.Style.STROKE);
+                    p.setStrokeWidth(s * 0.095f);
+                    p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+                    float r = s * 0.21f;
+                    canvas.drawCircle(cx, cy, r, p);
+                    float r1 = s * 0.34f;
+                    float r2 = s * 0.44f;
+                    for (int i = 0; i < 8; i++) {
+                        double a = i * Math.PI / 4.0;
+                        float dx = (float) Math.cos(a);
+                        float dy = (float) Math.sin(a);
+                        canvas.drawLine(cx + dx * r1, cy + dy * r1, cx + dx * r2, cy + dy * r2, p);
+                    }
+                } else {
+                    p.setStyle(android.graphics.Paint.Style.FILL);
+                    android.graphics.Path moon = new android.graphics.Path();
+                    android.graphics.Path cut = new android.graphics.Path();
+                    moon.addCircle(cx, cy, s * 0.36f, android.graphics.Path.Direction.CW);
+                    cut.addCircle(cx + s * 0.16f, cy - s * 0.14f, s * 0.31f, android.graphics.Path.Direction.CW);
+                    moon.op(cut, android.graphics.Path.Op.DIFFERENCE);
+                    canvas.drawPath(moon, p);
+                }
+            }
+
+            @Override
+            public void setAlpha(int alpha) {
+                p.setAlpha(alpha);
+            }
+
+            @Override
+            public void setColorFilter(android.graphics.ColorFilter cf) {
+                p.setColorFilter(cf);
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public int getOpacity() {
+                return android.graphics.PixelFormat.TRANSLUCENT;
+            }
+        };
+    }
+
+    private static View makeTopIconButton(Context context, int iconRes, String desc, View.OnClickListener onClick) {
+        FrameLayout box = new FrameLayout(context);
+        int size = ExtraSettingsUi.dp(context, 36);
+        box.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+        bg.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.panelBorderColor());
+        box.setBackground(bg);
+        ExtraSettingsUi.applyRipple(box);
+        box.setClickable(true);
+        box.setFocusable(true);
+        box.setContentDescription(desc);
+        android.widget.ImageView iv = ExtraSettingsUi.icon(context, iconRes, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, 18);
+        FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(
+            ExtraSettingsUi.dp(context, 18),
+            ExtraSettingsUi.dp(context, 18),
+            Gravity.CENTER
+        );
+        box.addView(iv, ivLp);
+        box.setOnClickListener(onClick);
+        return box;
     }
 
     private static void centerDashboardInScrollViewport(Context context, LinearLayout content) {
@@ -171,6 +351,11 @@ public final class TabletGamePageLayout {
         TextView savesSourceSub;
         TextView workshopValue;
         TextView workshopSub;
+        TextView bodyValue;
+        TextView bodySub;
+        TextView compatValue;
+        TextView compatSub;
+        View heroCardRef;
         long lastWorkshopRefreshAt;
 
         void syncSources() {
@@ -178,6 +363,34 @@ public final class TabletGamePageLayout {
             copyText(modsSourceSub, modsSub);
             copyText(savesSourceValue, savesValue);
             copyText(savesSourceSub, savesSub);
+            if (bodyValue != null && context != null) {
+                boolean missing = heroCardRef != null && heroHasNoGame(heroCardRef);
+                bodyValue.setText(missing ? TabletUiHelper.tr(context, "未导入", "未匯入", "Missing") : TabletUiHelper.tr(context, "已就绪", "已就緒", "Ready"));
+                bodyValue.setTextColor(missing ? TabletThemeManager.heroTextWarning() : TabletThemeManager.heroTextPrimary());
+                if (bodySub != null) {
+                    bodySub.setText(TabletUiHelper.tr(context, "点击管理版本 ›", "點擊管理版本 ›", "Manage ›"));
+                }
+            }
+            if (compatValue != null && context != null) {
+                boolean hasCompat = hasAnyCompatPack(context);
+                compatValue.setText(hasCompat ? TabletUiHelper.tr(context, "已安装", "已安裝", "Installed") : TabletUiHelper.tr(context, "未安装", "未安裝", "None"));
+                compatValue.setTextColor(hasCompat ? TabletThemeManager.heroTextPrimary() : TabletThemeManager.heroTextSecondary());
+                if (compatSub != null) {
+                    compatSub.setText(TabletUiHelper.tr(context, "查看兼容包 ›", "檢視相容包 ›", "View ›"));
+                }
+            }
+        }
+
+        private static boolean hasAnyCompatPack(Context ctx) {
+            try {
+                java.io.File dir = new java.io.File(ctx.getFilesDir(), "compat_packs");
+                if (dir.isDirectory()) {
+                    java.io.File[] list = dir.listFiles();
+                    return list != null && list.length > 0;
+                }
+            } catch (Throwable ignored) {
+            }
+            return false;
         }
 
         void refreshWorkshop(boolean force) {
@@ -198,10 +411,11 @@ public final class TabletGamePageLayout {
             if (!valueText.equals(String.valueOf(workshopValue.getText()))) {
                 workshopValue.setText(valueText);
             }
-            workshopValue.setTextColor(count > 0 ? 0xFFFFE082 : 0xB3FFFFFF);
+            workshopValue.setTextColor(count > 0 ? TabletThemeManager.heroTextWarning() : TabletThemeManager.heroTextSecondary());
             String subText = count > 0
-                ? TabletUiHelper.tr(context, "个可更新 MOD", "個可更新 MOD", "update(s) available")
-                : TabletUiHelper.tr(context, "已是最新", "已是最新", "Up to date");
+                ? TabletUiHelper.tr(context, "去更新 ›", "去更新 ›", "Update ›")
+                : TabletUiHelper.tr(context, "已是最新 · 查看 ›", "已是最新 · 檢視 ›", "Up to date ›");
+            workshopSub.setTextColor(count > 0 ? ExtraSettingsUi.COLOR_PRIMARY : TabletThemeManager.heroTextSecondary());
             if (!subText.equals(String.valueOf(workshopSub.getText()))) {
                 workshopSub.setText(subText);
             }
@@ -274,7 +488,7 @@ public final class TabletGamePageLayout {
             child.setLayoutParams(lp);
             leftCol.addView(child);
         }
-        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.15f);
         inner.addView(leftCol, leftLp);
 
         // 右栏：纵向三行迷你统计（模组 / 本地存档 / 工坊更新）
@@ -302,11 +516,17 @@ public final class TabletGamePageLayout {
         sync.savesSub = (TextView) panel.findViewWithTag("tablet_hero_stat_saves_sub");
         sync.workshopValue = (TextView) panel.findViewWithTag("tablet_hero_stat_workshop_value");
         sync.workshopSub = (TextView) panel.findViewWithTag("tablet_hero_stat_workshop_sub");
+        sync.bodyValue = (TextView) panel.findViewWithTag("tablet_hero_stat_body_value");
+        sync.bodySub = (TextView) panel.findViewWithTag("tablet_hero_stat_body_sub");
+        sync.compatValue = (TextView) panel.findViewWithTag("tablet_hero_stat_compat_value");
+        sync.compatSub = (TextView) panel.findViewWithTag("tablet_hero_stat_compat_sub");
+        sync.heroCardRef = heroCard;
         sync.lastWorkshopRefreshAt = 0L;
 
-        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         panelLp.setMarginStart(ExtraSettingsUi.dp(context, 20));
         inner.addView(panel, panelLp);
+        installEqualHeightSync(inner, leftCol, panel);
 
         HERO_STATS.put(heroCard, sync);
         final View finalHeroCard = heroCard;
@@ -359,27 +579,106 @@ public final class TabletGamePageLayout {
         }, 350);
     }
 
+    private static void installEqualHeightSync(final View container, final View leftCol, final View rightPanel) {
+        if (container == null || leftCol == null || rightPanel == null) {
+            return;
+        }
+        final Runnable syncHeights = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    View guideCard = leftCol.findViewWithTag("tablet_guide_panel");
+                    View targetLeft = guideCard != null ? guideCard : leftCol;
+                    int lh = targetLeft.getMeasuredHeight();
+                    int rh = rightPanel.getMeasuredHeight();
+                    int maxH = Math.max(lh, rh);
+                    if (maxH <= 0) {
+                        return;
+                    }
+                    // 左右两张卡片顶/底边缘像素级对齐（仅当有独立引导面板时同步引导面板与右侧统计面板）
+                    if (guideCard != null) {
+                        if (guideCard.getMinimumHeight() != maxH) {
+                            guideCard.setMinimumHeight(maxH);
+                        }
+                        if (rightPanel.getMinimumHeight() != maxH) {
+                            rightPanel.setMinimumHeight(maxH);
+                        }
+                    } else if (rightPanel.getMinimumHeight() != rh) {
+                        rightPanel.setMinimumHeight(rh);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        };
+        container.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+            @Override
+            public void onGlobalLayout() {
+                syncHeights.run();
+            }
+        });
+        container.post(syncHeights);
+    }
+
     private static LinearLayout buildHeroStatsPanel(Context context, View modsSource, View savesSource) {
         LinearLayout panel = ExtraSettingsUi.vertical(context);
         panel.setPadding(
-            ExtraSettingsUi.dp(context, 14),
-            ExtraSettingsUi.dp(context, 6),
-            ExtraSettingsUi.dp(context, 14),
-            ExtraSettingsUi.dp(context, 6)
+            ExtraSettingsUi.dp(context, 16),
+            ExtraSettingsUi.dp(context, 4),
+            ExtraSettingsUi.dp(context, 16),
+            ExtraSettingsUi.dp(context, 4)
         );
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0x1AFFFFFF);
+        bg.setColor(TabletThemeManager.heroSubtlePanel());
         bg.setCornerRadius(ExtraSettingsUi.dp(context, 16));
-        bg.setStroke(ExtraSettingsUi.dp(context, 1), 0x26FFFFFF);
+        bg.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.panelBorderColor());
         panel.setBackground(bg);
         panel.setTag("tablet_hero_stats");
+
+        View bodyRow = addStatRow(context, panel, TabletUiHelper.tr(context, "游戏本体", "遊戲本體", "Game"), "body", null);
+        bodyRow.setClickable(true);
+        bodyRow.setFocusable(true);
+        ExtraSettingsUi.applyRipple(bodyRow);
+        bodyRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (context instanceof GameSettingsActivity) {
+                    ((GameSettingsActivity) context).openVersionsTab();
+                }
+            }
+        });
+        addStatRowDivider(context, panel);
+
+        View compatRow = addStatRow(context, panel, TabletUiHelper.tr(context, "兼容包", "相容包", "Compat"), "compat", null);
+        compatRow.setClickable(true);
+        compatRow.setFocusable(true);
+        ExtraSettingsUi.applyRipple(compatRow);
+        compatRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (context instanceof GameSettingsActivity) {
+                    ((GameSettingsActivity) context).openVersionsTab();
+                }
+            }
+        });
+        addStatRowDivider(context, panel);
 
         addStatRow(context, panel, TabletUiHelper.tr(context, "模组", "模組", "MODs"), "mods", modsSource);
         addStatRowDivider(context, panel);
         addStatRow(context, panel, TabletUiHelper.tr(context, "本地存档", "本機存檔", "Saves"), "saves", savesSource);
         addStatRowDivider(context, panel);
-        addStatRow(context, panel, TabletUiHelper.tr(context, "工坊更新", "工坊更新", "Workshop"), "workshop", null);
+
+        View wsRow = addStatRow(context, panel, TabletUiHelper.tr(context, "工坊更新", "工坊更新", "Workshop"), "workshop", null);
+        wsRow.setClickable(true);
+        wsRow.setFocusable(true);
+        ExtraSettingsUi.applyRipple(wsRow);
+        wsRow.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TabletWorkshopWorkspaceLayout.openWorkshopDownloadsFromMods(context);
+            }
+        });
         addStatRowDivider(context, panel);
+
         View steamRow = addStatRow(context, panel, TabletUiHelper.tr(context, "Steam 云", "Steam 雲", "Steam"), "steam", null);
         TextView steamVal = (TextView) steamRow.findViewWithTag("tablet_hero_stat_steam_value");
         TextView steamSub = (TextView) steamRow.findViewWithTag("tablet_hero_stat_steam_sub");
@@ -454,29 +753,32 @@ public final class TabletGamePageLayout {
     ) {
         LinearLayout row = ExtraSettingsUi.horizontal(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(ExtraSettingsUi.dp(context, 40));
         row.setPadding(
             ExtraSettingsUi.dp(context, 2),
-            ExtraSettingsUi.dp(context, 11),
+            ExtraSettingsUi.dp(context, 4),
             ExtraSettingsUi.dp(context, 2),
-            ExtraSettingsUi.dp(context, 11)
+            ExtraSettingsUi.dp(context, 4)
         );
+        // 方案 A：6 行等权重平分右侧统计卡高度，彻底消除顶部/底部空白带
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
+            0,
+            1f
         );
         panel.addView(row, rowLp);
 
-        TextView labelView = ExtraSettingsUi.text(context, label, 11.5f, 0xB3FFFFFF, 0);
+        TextView labelView = ExtraSettingsUi.text(context, label, 12f, TabletThemeManager.heroTextSecondary(), 0);
         labelView.setSingleLine(true);
         labelView.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
-            ExtraSettingsUi.dp(context, 52),
+            ExtraSettingsUi.dp(context, 54),
             ViewGroup.LayoutParams.WRAP_CONTENT
         );
         labelLp.setMarginEnd(ExtraSettingsUi.dp(context, 8));
         row.addView(labelView, labelLp);
 
-        TextView valueView = ExtraSettingsUi.text(context, "", 17.5f, 0xFFFFFFFF, 1);
+        TextView valueView = ExtraSettingsUi.text(context, "", 15.5f, TabletThemeManager.heroTextPrimary(), 1);
         valueView.setSingleLine(true);
         valueView.setGravity(Gravity.CENTER_VERTICAL);
         valueView.setMinWidth(ExtraSettingsUi.dp(context, 62));
@@ -487,7 +789,7 @@ public final class TabletGamePageLayout {
         valueLp.setMarginEnd(ExtraSettingsUi.dp(context, 10));
         row.addView(valueView, valueLp);
 
-        TextView subView = ExtraSettingsUi.text(context, "", 10.5f, 0xCCFFFFFF, 0);
+        TextView subView = ExtraSettingsUi.text(context, "", 11f, TabletThemeManager.heroTextSecondary(), 0);
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.END);
         subView.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -516,7 +818,7 @@ public final class TabletGamePageLayout {
 
     private static void addStatRowDivider(Context context, LinearLayout panel) {
         View divider = new View(context);
-        divider.setBackgroundColor(0x1FFFFFFF);
+        divider.setBackgroundColor(TabletThemeManager.subtleDivider());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ExtraSettingsUi.dp(context, 1)
@@ -524,8 +826,23 @@ public final class TabletGamePageLayout {
         panel.addView(divider, lp);
     }
 
-    private static void fillHeroEmptyArea(Context context, View heroCard, View maintGrid) {
-        if (!(heroCard instanceof ViewGroup) || !heroHasNoGame(heroCard)) {
+    private static void fillHeroEmptyArea(Context context, View heroCard, View maintGrid, boolean forceCachedNoGame) {
+        if (!(heroCard instanceof ViewGroup)) {
+            return;
+        }
+        boolean noGame = forceCachedNoGame || heroHasNoGame(heroCard);
+        if (!forceCachedNoGame) {
+            // 仅在 Hero 文案已非「正在检查游戏本体」时更新缓存，防止误覆盖
+            if (findText(heroCard, new String[]{"正在检查游戏本体", "Checking game"}) == null) {
+                sLastNoGame = noGame;
+            }
+        }
+        if (!noGame) {
+            // 若预插过但实际已检测到本体，立即移除
+            View stale = heroCard.findViewWithTag("tablet_hero_guide");
+            if (stale != null && stale.getParent() instanceof ViewGroup && !forceCachedNoGame) {
+                ((ViewGroup) stale.getParent()).removeView(stale);
+            }
             return;
         }
         ViewGroup cardGroup = (ViewGroup) heroCard;
@@ -542,7 +859,7 @@ public final class TabletGamePageLayout {
             return;
         }
 
-        // 无游戏本体时：引导面板插到左栏版本信息与启动按钮之间，右侧统计保持纵向居中
+        // 无游戏本体时：引导面板插到左栏版本信息与启动按钮之间，右侧 6 行统计自动等高平分铺满
         LinearLayout panel = buildGuidePanel(context, maintGrid);
         panel.setTag("tablet_hero_guide");
         LinearLayout.LayoutParams panelLp = new LinearLayout.LayoutParams(
@@ -603,81 +920,190 @@ public final class TabletGamePageLayout {
 
     private static LinearLayout buildGuidePanel(Context context, View maintGrid) {
         LinearLayout panel = ExtraSettingsUi.vertical(context);
+        panel.setTag("tablet_guide_panel");
         panel.setGravity(Gravity.CENTER_VERTICAL);
         int hPad = ExtraSettingsUi.dp(context, 16);
-        int vPad = ExtraSettingsUi.dp(context, 14);
+        int vPad = ExtraSettingsUi.dp(context, 12);
         panel.setPadding(hPad, vPad, hPad, vPad);
-        // 与 Hero 卡片同底色，仅用极淡的白色叠加区分层级，避免硬边框产生"外绿内黑"的割裂感
         GradientDrawable background = new GradientDrawable();
-        background.setColor(0x0DFFFFFF);
+        background.setColor(TabletThemeManager.heroSubtlePanel());
         background.setCornerRadius(ExtraSettingsUi.dp(context, 16));
+        background.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.panelBorderColor());
         panel.setBackground(background);
 
-        TextView title = ExtraSettingsUi.sectionTitle(
-            context,
-            TabletUiHelper.tr(context, "三步开始游戏", "三步開始遊戲", "Get started in 3 steps")
-        );
-        panel.addView(title);
+        boolean steamLoggedIn = false;
+        try {
+            steamLoggedIn = TabletSteamCloudEnhancer.isSteamSignedIn(context);
+        } catch (Throwable ignored) {
+        }
 
-        TextView subtitle = ExtraSettingsUi.body(
+        // 顶部精简状态行 + 3 步紧凑引导（与右侧统计面板保持一致密度与视觉语言）
+        TextView hint = ExtraSettingsUi.text(
             context,
             TabletUiHelper.tr(
                 context,
-                "还没有检测到游戏数据，导入你合法拥有的 PC 版游戏文件后即可启动（支持 ZIP / RAR / 7Z 等压缩包）。",
-                "還沒有偵測到遊戲資料，匯入你合法擁有的 PC 版遊戲檔案後即可啟動（支援 ZIP / RAR / 7Z 等壓縮包）。",
-                "No game data detected yet. Import your legally owned PC game files to start (ZIP / RAR / 7Z supported)."
-            )
+                steamLoggedIn ? "Steam 已登录 · 选择方式获取本体" : "尚未检测到游戏本体 · 选一种方式获取",
+                steamLoggedIn ? "Steam 已登入 · 選擇方式取得本體" : "尚未偵測到遊戲本體 · 選一種方式取得",
+                steamLoggedIn ? "Steam signed in · pick a source below" : "No game data yet · pick a source below"
+            ),
+            12f,
+            TabletThemeManager.heroTextSecondary(),
+            android.graphics.Typeface.BOLD
         );
-        subtitle.setTextSize(12.5f);
-        subtitle.setTextColor(ExtraSettingsUi.COLOR_MUTED);
-        subtitle.setMaxLines(2);
-        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        subLp.topMargin = ExtraSettingsUi.dp(context, 6);
-        panel.addView(subtitle, subLp);
+        hint.setSingleLine(true);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.bottomMargin = ExtraSettingsUi.dp(context, 8);
+        panel.addView(hint, hintLp);
 
         panel.addView(buildStepRow(context, "1", TabletUiHelper.tr(
             context,
-            "点击右侧「导入本体」，选择游戏压缩包",
-            "點擊右側「匯入本體」，選擇遊戲壓縮包",
-            "Tap \"Import game\" on the right and choose the game archive"
+            "点下方「Steam / 导入 / 网盘」获取本体",
+            "點下方「Steam / 匯入 / 網盤」取得本體",
+            "Pick Steam, Import, or Cloud below"
         ), true));
         panel.addView(buildStepRow(context, "2", TabletUiHelper.tr(
             context,
-            "等待校验完成，启动器会自动配置运行环境",
-            "等待校驗完成，啟動器會自動配置執行環境",
-            "Wait for verification; the launcher configures everything automatically"
+            "自动校验并配置运行环境",
+            "自動校驗並配置執行環境",
+            "Auto-verify & prepare runtime"
         ), false));
         panel.addView(buildStepRow(context, "3", TabletUiHelper.tr(
             context,
-            "回到本页点击「启动游戏」即可开始",
-            "回到本頁點擊「啟動遊戲」即可開始",
-            "Return here and tap Launch to play"
+            "完成后直接点击「启动游戏」",
+            "完成後直接點擊「啟動遊戲」",
+            "Tap Launch when ready"
         ), false));
 
-        MaterialButton importButton = new MaterialButton(context);
-        importButton.setText(TabletUiHelper.tr(
+        // 3 个直达功能按钮：Steam / 导入 / 网盘（与版本页完全一致的真实操作）
+        LinearLayout btnRow = ExtraSettingsUi.horizontal(context);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brLp.topMargin = ExtraSettingsUi.dp(context, 10);
+
+        final boolean loggedInFinal = steamLoggedIn;
+        MaterialButton steamBtn = makeGuideActionBtn(
             context,
-            "选择游戏压缩包",
-            "選擇遊戲壓縮包",
-            "Choose game archive"
-        ));
-        importButton.setTextSize(13f);
-        importButton.setAllCaps(false);
-        importButton.setTextColor(ExtraSettingsUi.COLOR_ON_PRIMARY);
-        importButton.setBackgroundTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY));
-        importButton.setCornerRadius(ExtraSettingsUi.dp(context, 20));
-        importButton.setMinHeight(ExtraSettingsUi.dp(context, 38));
-        importButton.setOnClickListener(new View.OnClickListener() {
+            loggedInFinal ? TabletUiHelper.tr(context, "Steam ✓", "Steam ✓", "Steam ✓") : "Steam",
+            R.drawable.ic_steam_24,
+            true
+        );
+        steamBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                performImportClick(maintGrid);
+                if (context instanceof GameSettingsActivity) {
+                    ((GameSettingsActivity) context).openSteamAccount();
+                }
             }
         });
-        LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        buttonLp.topMargin = ExtraSettingsUi.dp(context, 10);
-        panel.addView(importButton, buttonLp);
 
+        MaterialButton importBtn = makeGuideActionBtn(
+            context,
+            TabletUiHelper.tr(context, "导入", "匯入", "Import"),
+            R.drawable.ic_upload_file_24,
+            false
+        );
+        importBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (context instanceof GameSettingsActivity) {
+                    ((GameSettingsActivity) context).requestImportGamePayload();
+                } else {
+                    performImportClick(maintGrid);
+                }
+            }
+        });
+
+        MaterialButton cloudBtn = makeGuideActionBtn(
+            context,
+            TabletUiHelper.tr(context, "网盘", "網盤", "Cloud"),
+            R.drawable.ic_ms_cloud_sync_24,
+            false
+        );
+        cloudBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (context instanceof GameSettingsActivity) {
+                    ((GameSettingsActivity) context).openUrl("https://pan.quark.cn/s/9e8dcfd284cb");
+                }
+            }
+        });
+
+        int gap = ExtraSettingsUi.dp(context, 8);
+        btnRow.addView(steamBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        iLp.setMarginStart(gap);
+        btnRow.addView(importBtn, iLp);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        cLp.setMarginStart(gap);
+        btnRow.addView(cloudBtn, cLp);
+        panel.addView(btnRow, brLp);
+
+        TextView versionsLink = ExtraSettingsUi.text(
+            context,
+            TabletUiHelper.tr(context, "查看已导入版本 / 兼容包 ›", "檢視已匯入版本 / 相容包 ›", "Manage versions & compat packs ›"),
+            12f,
+            ExtraSettingsUi.COLOR_PRIMARY,
+            android.graphics.Typeface.BOLD
+        );
+        versionsLink.setGravity(Gravity.END);
+        versionsLink.setPadding(ExtraSettingsUi.dp(context, 4), ExtraSettingsUi.dp(context, 8), ExtraSettingsUi.dp(context, 2), 0);
+        versionsLink.setClickable(true);
+        versionsLink.setFocusable(true);
+        ExtraSettingsUi.applyRipple(versionsLink);
+        versionsLink.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (context instanceof GameSettingsActivity) {
+                    ((GameSettingsActivity) context).openVersionsTab();
+                }
+            }
+        });
+        panel.addView(versionsLink, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return panel;
+    }
+
+    private static MaterialButton makeGuideActionBtn(Context context, String text, int iconRes, boolean primary) {
+        MaterialButton btn = new MaterialButton(context);
+        btn.setText(text);
+        btn.setTextSize(12.5f);
+        btn.setAllCaps(false);
+        btn.setSingleLine(true);
+        btn.setMinHeight(ExtraSettingsUi.dp(context, 40));
+        btn.setMinimumHeight(ExtraSettingsUi.dp(context, 40));
+        btn.setPadding(ExtraSettingsUi.dp(context, 8), 0, ExtraSettingsUi.dp(context, 8), 0);
+        btn.setCornerRadius(ExtraSettingsUi.dp(context, 14));
+        btn.setIconResource(iconRes);
+        btn.setIconSize(ExtraSettingsUi.dp(context, 16));
+        btn.setIconPadding(ExtraSettingsUi.dp(context, 5));
+        btn.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        if (primary) {
+            btn.setTextColor(ExtraSettingsUi.COLOR_ON_PRIMARY);
+            btn.setIconTint(ColorStateList.valueOf(ExtraSettingsUi.COLOR_ON_PRIMARY));
+            btn.setBackgroundTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY));
+            btn.setStrokeWidth(0);
+        } else {
+            btn.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE);
+            btn.setIconTint(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY));
+            btn.setBackgroundTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_SURFACE));
+            btn.setStrokeColor(ColorStateList.valueOf(TabletThemeManager.panelBorderColor()));
+            btn.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
+        }
+        return btn;
+    }
+
+    /** 竖屏分支：若未检测到游戏本体，紧跟状态行插入同文案三步引导卡片。 */
+    public static void appendPortraitNoGameGuideIfMissing(Context context, LinearLayout root) {
+        if (context == null || root == null || ExtraSettingsUi.isWideLayout(context)) {
+            return;
+        }
+        if (!heroHasNoGame(root)) {
+            return;
+        }
+        com.google.android.material.card.MaterialCardView card = ExtraSettingsUi.card(context);
+        LinearLayout panel = buildGuidePanel(context, root);
+        card.addView(panel, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ExtraSettingsUi.dp(context, 14);
+        root.addView(card, lp);
     }
 
     private static LinearLayout buildStepRow(Context context, String index, String text, boolean first) {

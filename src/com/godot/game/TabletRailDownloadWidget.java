@@ -197,6 +197,9 @@ public final class TabletRailDownloadWidget {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
+        if (TabletThemeManager.ensureThemeCurrent(activity)) {
+            return;
+        }
         ensureLifecycleHook(activity);
         TabletDisplayRefreshHelper.onResumed(activity);
         TabletSteamCloudEnhancer.refreshAll(activity);
@@ -636,7 +639,7 @@ public final class TabletRailDownloadWidget {
             int strokeColor;
             int textColor;
             if (hasAttention && !active) {
-                bgColor = Color.argb(48, 255, 179, 0);
+                bgColor = TabletThemeManager.warningTint(48, 32);
                 strokeColor = ExtraSettingsUi.COLOR_WARNING;
                 textColor = ExtraSettingsUi.COLOR_WARNING;
             } else {

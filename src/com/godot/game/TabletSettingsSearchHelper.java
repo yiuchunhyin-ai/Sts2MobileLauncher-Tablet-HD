@@ -53,9 +53,9 @@ public final class TabletSettingsSearchHelper {
             ExtraSettingsUi.dp(context, 8)
         );
         GradientDrawable background = new GradientDrawable();
-        background.setColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+        background.setColor(ExtraSettingsUi.COLOR_SURFACE);
         background.setCornerRadius(ExtraSettingsUi.dp(context, 12));
-        background.setStroke(ExtraSettingsUi.dp(context, 1), ExtraSettingsUi.COLOR_OUTLINE);
+        background.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.cardBorderColor());
         input.setBackground(background);
 
         row.addView(input, new LinearLayout.LayoutParams(

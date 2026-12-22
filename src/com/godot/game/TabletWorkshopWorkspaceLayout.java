@@ -59,6 +59,19 @@ public final class TabletWorkshopWorkspaceLayout {
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static volatile boolean pendingOpenDownloadsOnResume = false;
 
+    private static void startActivityNoSystemAnim(android.app.Activity activity, Intent intent) {
+        if (activity == null || intent == null) {
+            return;
+        }
+        try {
+            android.os.Bundle opts = android.app.ActivityOptions.makeCustomAnimation(activity, 0, 0).toBundle();
+            activity.startActivity(intent, opts);
+        } catch (Throwable ignored) {
+            activity.startActivity(intent);
+        }
+        suppressActivityTransition(activity);
+    }
+
     public static void openWorkshopDownloadsFromMods(Context ctx) {
         if (ctx == null) {
             return;
@@ -69,10 +82,9 @@ public final class TabletWorkshopWorkspaceLayout {
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
             if (!(ctx instanceof Activity)) {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            }
-            ctx.startActivity(intent);
-            if (ctx instanceof Activity) {
-                ((Activity) ctx).overridePendingTransition(0, 0);
+                ctx.startActivity(intent);
+            } else {
+                startActivityNoSystemAnim((Activity) ctx, intent);
             }
         } catch (Throwable ignored) {
         }
@@ -497,7 +509,7 @@ public final class TabletWorkshopWorkspaceLayout {
             return;
         }
         tv.setText(fav ? "★" : "☆");
-        tv.setTextColor(fav ? COLOR_STAR_GOLD : ExtraSettingsUi.COLOR_MUTED);
+        tv.setTextColor(fav ? TabletThemeManager.starGold() : ExtraSettingsUi.COLOR_MUTED);
         tv.setContentDescription(fav ? "取消收藏" : "收藏");
     }
 
@@ -508,18 +520,44 @@ public final class TabletWorkshopWorkspaceLayout {
 
     // --- Seamless zero-animation navigation ---
 
+    private static void suppressActivityTransition(android.app.Activity activity) {
+        if (activity == null) {
+            return;
+        }
+        try {
+            activity.overridePendingTransition(0, 0);
+        } catch (Throwable ignored) {
+        }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                java.lang.reflect.Method m = android.app.Activity.class.getMethod("overrideActivityTransition", int.class, int.class, int.class);
+                m.invoke(activity, 0, 0, 0); // OVERRIDE_TRANSITION_OPEN
+                m.invoke(activity, 1, 0, 0); // OVERRIDE_TRANSITION_CLOSE
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     public static void openWorkshopFromSettings(GameSettingsActivity activity) {
         if (activity == null) {
             return;
         }
         try {
+            TabletPageTransition.markCrossActivityFrom(navOrderForCurrentTab(activity.currentTabId));
             Intent intent = new Intent(activity, SteamWorkshopActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-            activity.startActivity(intent);
-            activity.overridePendingTransition(0, 0);
+            startActivityNoSystemAnim(activity, intent);
         } catch (Exception e) {
             activity.finish();
         }
+    }
+
+    private static int navOrderForCurrentTab(int tabId) {
+        if (tabId == R.id.nav_game) return 1;
+        if (tabId == R.id.nav_mods) return 2;
+        if (tabId == R.id.nav_versions) return 4;
+        if (tabId == R.id.nav_settings) return 5;
+        return 6;
     }
 
     public static void openSettingsTabFromWorkshop(SteamWorkshopActivity activity, int menuOrder) {
@@ -534,11 +572,11 @@ public final class TabletWorkshopWorkspaceLayout {
             }
             return;
         }
+        TabletPageTransition.markCrossActivityFrom(3);
         TabletRailDownloadWidget.requestOpenTabOnResume(menuOrder);
         Intent intent = new Intent(activity, GameSettingsActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        activity.startActivity(intent);
-        activity.overridePendingTransition(0, 0);
+        startActivityNoSystemAnim(activity, intent);
     }
 
     public static void requestLaunchFromWorkshop(SteamWorkshopActivity activity) {
@@ -639,7 +677,7 @@ public final class TabletWorkshopWorkspaceLayout {
 
         // 3. 1dp Divider
         View divider = new View(activity);
-        divider.setBackgroundColor(ExtraSettingsUi.COLOR_OUTLINE);
+        divider.setBackgroundColor(TabletThemeManager.subtleDivider());
         h.sidebarDivider = divider;
         root.addView(divider, new LinearLayout.LayoutParams(
             ExtraSettingsUi.dp(activity, 1),
@@ -665,7 +703,7 @@ public final class TabletWorkshopWorkspaceLayout {
             rail.inflateMenu(menuRes);
         }
 
-        rail.setBackgroundColor(Color.rgb(0x1e, 0x23, 0x1f));
+        rail.setBackgroundColor(TabletThemeManager.railBackground());
 
         int[][] states = new int[][] {
             new int[] { android.R.attr.state_checked },
@@ -673,11 +711,11 @@ public final class TabletWorkshopWorkspaceLayout {
         };
         ColorStateList iconColors = new ColorStateList(
             states,
-            new int[] { Color.rgb(0xcf, 0xe9, 0xd6), Color.rgb(0xc1, 0xc9, 0xc1) }
+            new int[] { TabletThemeManager.railIconActive(), TabletThemeManager.railIconInactive() }
         );
         ColorStateList textColors = new ColorStateList(
             states,
-            new int[] { Color.rgb(0xe1, 0xe3, 0xdf), Color.rgb(0xc1, 0xc9, 0xc1) }
+            new int[] { ExtraSettingsUi.COLOR_ON_SURFACE, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT }
         );
 
         Menu menu = rail.getMenu();
@@ -711,9 +749,9 @@ public final class TabletWorkshopWorkspaceLayout {
 
         rail.setItemIconTintList(iconColors);
         rail.setItemTextColor(textColors);
-        rail.setItemRippleColor(ColorStateList.valueOf(Color.argb(0x48, 0x81, 0xd9, 0x9a)));
+        rail.setItemRippleColor(ColorStateList.valueOf(TabletThemeManager.railRipple()));
         rail.setItemActiveIndicatorEnabled(true);
-        rail.setItemActiveIndicatorColor(ColorStateList.valueOf(Color.rgb(0x33, 0x4b, 0x3b)));
+        rail.setItemActiveIndicatorColor(ColorStateList.valueOf(TabletThemeManager.railIndicator()));
         rail.setItemActiveIndicatorWidth(ExtraSettingsUi.dp(activity, 72));
         rail.setItemActiveIndicatorHeight(ExtraSettingsUi.dp(activity, 32));
         rail.setItemActiveIndicatorShapeAppearance(
@@ -875,8 +913,12 @@ public final class TabletWorkshopWorkspaceLayout {
         if (h == null) {
             return;
         }
+        int prevScreen = h.currentScreen;
         h.currentScreen = screen;
         h.applySidebarVisibility();
+        if (prevScreen != screen && activity != null && activity.screenHost != null) {
+            TabletPageTransition.animateWorkshopScreen(activity.screenHost, prevScreen, screen);
+        }
         if (screen == 0) {
             if (h.listMode == MODE_FAVORITES) {
                 refreshFavoritesList(activity);
@@ -889,11 +931,17 @@ public final class TabletWorkshopWorkspaceLayout {
     }
 
     public static void onResume(SteamWorkshopActivity activity) {
+        if (TabletThemeManager.ensureThemeCurrent(activity)) {
+            return;
+        }
         TabletDisplayRefreshHelper.onResumed(activity);
+        Holder h = HOLDERS.get(activity);
+        if (activity != null && activity.screenHost != null) {
+            TabletPageTransition.consumeCrossActivityIntoWorkshop(activity.screenHost, h != null ? h.currentScreen : 0);
+        }
         if (activity != null && activity.searchList != null) {
             optimizeWorkshopRecyclerView(activity.searchList);
         }
-        Holder h = HOLDERS.get(activity);
         if (h == null) {
             return;
         }
@@ -928,6 +976,9 @@ public final class TabletWorkshopWorkspaceLayout {
 
     public static void onPause(SteamWorkshopActivity activity) {
         TabletDisplayRefreshHelper.onPaused(activity);
+        if (activity != null && activity.screenHost != null) {
+            TabletPageTransition.resetScreenHost(activity.screenHost);
+        }
         // 离页前保存当前浏览列表（含滚动位置），返回时直接恢复、不再自动重拉
         TabletWorkshopTabCacheHelper.saveBrowseState(activity);
         Holder h = HOLDERS.get(activity);
@@ -1019,7 +1070,7 @@ public final class TabletWorkshopWorkspaceLayout {
             );
             // Leading ★ glyph matching card star style
             if (favRow instanceof LinearLayout) {
-                TextView star = ExtraSettingsUi.text(activity, favoritesActive ? "★" : "☆", 16f, COLOR_STAR_GOLD, Typeface.BOLD);
+                TextView star = ExtraSettingsUi.text(activity, favoritesActive ? "★" : "☆", 16f, TabletThemeManager.starGold(), Typeface.BOLD);
                 LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                     ExtraSettingsUi.dp(activity, 18),
                     ViewGroup.LayoutParams.WRAP_CONTENT

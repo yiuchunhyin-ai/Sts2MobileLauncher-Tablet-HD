@@ -42,6 +42,7 @@ public final class R {
         public static int ic_auto_awesome_24;
         public static int ic_desktop_windows_24;
         public static int ic_high_quality_24;
+        public static int ic_speed_24;
         public static int ic_touch_app_24;
         public static int ic_keyboard_24;
         public static int ic_dashboard_24;

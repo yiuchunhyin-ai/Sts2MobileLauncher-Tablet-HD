@@ -56,6 +56,15 @@ public final class TabletSteamCloudEnhancer {
         bindRowState(context, refs);
     }
 
+    public static boolean isSteamSignedIn(Context context) {
+        try {
+            AuthSnapLite auth = readAuthSnapshotReflect(context);
+            return auth != null && auth.signedIn;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** 构建竖屏模式下的紧凑 Steam 云与时长入口卡片（点击打开与横屏相同的统一管理弹窗）。 */
     public static View buildPortraitSteamCard(final Context context) {
         LinearLayout card = ExtraSettingsUi.horizontal(context);
@@ -66,7 +75,7 @@ public final class TabletSteamCloudEnhancer {
 
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(ExtraSettingsUi.COLOR_SURFACE);
-        bg.setStroke(ExtraSettingsUi.dp(context, 1), Color.argb(46, 143, 150, 165));
+        bg.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.subtleStroke());
         bg.setCornerRadius(ExtraSettingsUi.dp(context, 18));
         card.setBackground(bg);
         ExtraSettingsUi.applyRipple(card);
@@ -146,21 +155,21 @@ public final class TabletSteamCloudEnhancer {
             if (auth != null && auth.signedIn) {
                 if (stats.blocked) {
                     refs.value.setText(TabletUiHelper.tr(context, "顶号中", "頂號中", "Busy"));
-                    refs.value.setTextColor(0xFFFFE082);
+                    refs.value.setTextColor(TabletThemeManager.heroTextWarning());
                 } else if (stats.enabled) {
                     refs.value.setText(TabletUiHelper.tr(context, "同步开", "同步開", "Sync On"));
-                    refs.value.setTextColor(Color.rgb(166, 211, 183));
+                    refs.value.setTextColor(TabletThemeManager.heroAccentDot());
                 } else if (auth.lastSyncMs > 0L) {
                     refs.value.setText(formatTimeShort(auth.lastSyncMs));
-                    refs.value.setTextColor(0xFFFFFFFF);
+                    refs.value.setTextColor(TabletThemeManager.heroTextPrimary());
                 } else {
                     refs.value.setText(TabletUiHelper.tr(context, "已登录", "已登入", "Ready"));
-                    refs.value.setTextColor(0xFFFFFFFF);
+                    refs.value.setTextColor(TabletThemeManager.heroTextPrimary());
                 }
                 refs.sub.setText(TabletUiHelper.tr(context, "累计 " + playShort + " ›", "累計 " + playShort + " ›", playShort + " ›"));
             } else {
                 refs.value.setText(TabletUiHelper.tr(context, "未登录", "未登入", "Off"));
-                refs.value.setTextColor(0xB3FFFFFF);
+                refs.value.setTextColor(TabletThemeManager.heroTextSecondary());
                 refs.sub.setText(stats.totalPlayMs >= 60000L
                     ? TabletUiHelper.tr(context, "累计 " + playShort + " ›", "累計 " + playShort + " ›", playShort + " ›")
                     : TabletUiHelper.tr(context, "管理 / 登录 ›", "管理 / 登入 ›", "Manage ›"));
@@ -242,7 +251,7 @@ public final class TabletSteamCloudEnhancer {
 
         // 状态信息卡
         LinearLayout infoCard = ExtraSettingsUi.vertical(context);
-        infoCard.setBackground(makeRoundedBox(context, ExtraSettingsUi.COLOR_SURFACE_VARIANT, Color.argb(40, 143, 150, 165), 14));
+        infoCard.setBackground(makeRoundedBox(context, ExtraSettingsUi.COLOR_SURFACE_VARIANT, TabletThemeManager.subtleStroke(), 14));
         int ip = ExtraSettingsUi.dp(context, 14);
         infoCard.setPadding(ip, ip, ip, ip);
 
@@ -276,7 +285,7 @@ public final class TabletSteamCloudEnhancer {
         // 同步 Steam 游玩时间开关卡（默认关闭）
         LinearLayout swCard = ExtraSettingsUi.horizontal(context);
         swCard.setGravity(Gravity.CENTER_VERTICAL);
-        swCard.setBackground(makeRoundedBox(context, ExtraSettingsUi.COLOR_SURFACE_VARIANT, Color.argb(40, 143, 150, 165), 14));
+        swCard.setBackground(makeRoundedBox(context, ExtraSettingsUi.COLOR_SURFACE_VARIANT, TabletThemeManager.subtleStroke(), 14));
         swCard.setPadding(ip, ExtraSettingsUi.dp(context, 12), ip, ExtraSettingsUi.dp(context, 12));
 
         LinearLayout swInfo = ExtraSettingsUi.vertical(context);
@@ -527,6 +536,57 @@ public final class TabletSteamCloudEnhancer {
             return new AuthSnapLite(configured, account.trim(), Math.max(lastPull, lastPush));
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    /** 宽屏平板下将「账号安全」底部按钮整合为单行 3 等宽按钮 + 右下紧凑「安全说明」。 */
+    public static void compactSecurityActions(
+        Context context,
+        View loginBtn,
+        View verifyBtn,
+        View logoutBtn,
+        View safetyBtn
+    ) {
+        if (context == null || !ExtraSettingsUi.isWideLayout(context)) {
+            return;
+        }
+        try {
+            if (logoutBtn != null && loginBtn != null && loginBtn.getParent() instanceof LinearLayout) {
+                LinearLayout row = (LinearLayout) loginBtn.getParent();
+                if (logoutBtn.getParent() instanceof ViewGroup) {
+                    ((ViewGroup) logoutBtn.getParent()).removeView(logoutBtn);
+                }
+                if (loginBtn.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) loginBtn.getLayoutParams();
+                    lp.width = 0;
+                    lp.weight = 1f;
+                    lp.setMarginStart(0);
+                    loginBtn.setLayoutParams(lp);
+                }
+                if (verifyBtn != null && verifyBtn.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                    LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) verifyBtn.getLayoutParams();
+                    lp.width = 0;
+                    lp.weight = 1f;
+                    lp.setMarginStart(ExtraSettingsUi.dp(context, 10));
+                    verifyBtn.setLayoutParams(lp);
+                }
+                LinearLayout.LayoutParams loLp = new LinearLayout.LayoutParams(
+                    0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    1f
+                );
+                loLp.setMarginStart(ExtraSettingsUi.dp(context, 10));
+                loLp.topMargin = 0;
+                row.addView(logoutBtn, loLp);
+            }
+            if (safetyBtn != null && safetyBtn.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams sLp = (LinearLayout.LayoutParams) safetyBtn.getLayoutParams();
+                sLp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                sLp.gravity = Gravity.END;
+                safetyBtn.setLayoutParams(sLp);
+                safetyBtn.setPadding(ExtraSettingsUi.dp(context, 18), 0, ExtraSettingsUi.dp(context, 18), 0);
+            }
+        } catch (Throwable ignored) {
         }
     }
 }

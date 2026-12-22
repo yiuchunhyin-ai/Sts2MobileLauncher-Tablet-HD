@@ -163,7 +163,7 @@ public final class TabletModsPageLayout {
 
         // ==================== 左侧上下文筛选栏 ====================
         LinearLayout sidebar = ExtraSettingsUi.vertical(context);
-        sidebar.setBackgroundColor(Color.rgb(20, 24, 32));
+        sidebar.setBackgroundColor(TabletThemeManager.sidebarBackground());
         int sidePadH = ExtraSettingsUi.dp(context, 12);
         sidebar.setPadding(sidePadH, 0, sidePadH, ExtraSettingsUi.dp(context, 14));
         TabletUiHelper.ensureTopInset(context, sidebar, 14);
@@ -182,6 +182,8 @@ public final class TabletModsPageLayout {
         filterScroll.setVerticalScrollBarEnabled(false);
         filterScroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         LinearLayout filterCol = ExtraSettingsUi.vertical(context);
+        filterCol.setPadding(0, 0, 0, ExtraSettingsUi.dp(context, 14));
+        filterScroll.setClipToPadding(false);
 
         LinearLayout statusGroup = ExtraSettingsUi.vertical(context);
         LinearLayout typeGroup = ExtraSettingsUi.vertical(context);
@@ -215,8 +217,14 @@ public final class TabletModsPageLayout {
 
         filterScroll.addView(filterCol, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        scrollLp.bottomMargin = ExtraSettingsUi.dp(context, 10);
         sidebar.addView(filterScroll, scrollLp);
+
+        View bottomSep = new View(context);
+        bottomSep.setBackgroundColor(TabletThemeManager.subtleDivider());
+        LinearLayout.LayoutParams sepLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(context, 1));
+        sepLp.topMargin = ExtraSettingsUi.dp(context, 4);
+        sepLp.bottomMargin = ExtraSettingsUi.dp(context, 10);
+        sidebar.addView(bottomSep, sepLp);
 
         // 底部操作区：允许加载 MOD 总开关 → MOD 方案 → 导入 MOD（最底部）
         if (!switchChildren.isEmpty()) {
@@ -233,8 +241,8 @@ public final class TabletModsPageLayout {
         profilesCardBtn.setGravity(Gravity.CENTER_VERTICAL);
         profilesCardBtn.setPadding(ExtraSettingsUi.dp(context, 12), 0, ExtraSettingsUi.dp(context, 10), 0);
         GradientDrawable profBg = new GradientDrawable();
-        profBg.setColor(Color.argb(46, 36, 42, 54));
-        profBg.setStroke(ExtraSettingsUi.dp(context, 1), Color.argb(66, 143, 150, 165));
+        profBg.setColor(ExtraSettingsUi.COLOR_SURFACE_VARIANT);
+        profBg.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.subtleStroke());
         profBg.setCornerRadius(ExtraSettingsUi.dp(context, 11));
         profilesCardBtn.setBackground(profBg);
         ExtraSettingsUi.applyRipple(profilesCardBtn);
@@ -284,7 +292,7 @@ public final class TabletModsPageLayout {
 
         // 左侧与右侧 1dp 分隔线
         View vDivider = new View(context);
-        vDivider.setBackgroundColor(Color.argb(38, 143, 150, 165));
+        vDivider.setBackgroundColor(TabletThemeManager.subtleDivider());
         rootColumn.addView(vDivider, new LinearLayout.LayoutParams(ExtraSettingsUi.dp(context, 1), ViewGroup.LayoutParams.MATCH_PARENT));
 
         // ==================== 右侧主内容区 ====================
@@ -313,7 +321,9 @@ public final class TabletModsPageLayout {
 
         TextView subtitle = ExtraSettingsUi.text(
             context,
-            TabletUiHelper.tr(context, "正在扫描模组…", "正在掃描模組…", "Scanning mods…"),
+            TabletThemeManager.isThemeRecreating()
+                ? ""
+                : TabletUiHelper.tr(context, "正在扫描模组…", "正在掃描模組…", "Scanning mods…"),
             12f,
             ExtraSettingsUi.COLOR_MUTED,
             Typeface.NORMAL
@@ -928,6 +938,7 @@ public final class TabletModsPageLayout {
 
         MaterialSwitch switchView = new MaterialSwitch(context);
         switchView.setTag("switch");
+        TabletThemeManager.tintSwitch(switchView);
         switchView.setScaleX(0.84f);
         switchView.setScaleY(0.84f);
         switchView.setMinWidth(0);
@@ -946,7 +957,7 @@ public final class TabletModsPageLayout {
         body.addView(meta, metaLp);
 
         // 简介（最多 2 行，超出省略）
-        TextView desc = ExtraSettingsUi.text(context, "", 11.5f, Color.rgb(154, 161, 176), Typeface.NORMAL);
+        TextView desc = ExtraSettingsUi.text(context, "", 11.5f, ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Typeface.NORMAL);
         desc.setTag("desc");
         desc.setMaxLines(2);
         desc.setMinLines(2);
@@ -1057,20 +1068,20 @@ public final class TabletModsPageLayout {
         int stroke;
         float strokeDp;
         if (selected) {
-            bg = Color.rgb(28, 48, 38);
+            bg = TabletThemeManager.enabledModCardFill();
             stroke = ExtraSettingsUi.COLOR_PRIMARY;
             strokeDp = 2f;
         } else if (hasIssues) {
-            bg = Color.rgb(42, 36, 26);
+            bg = TabletThemeManager.warnModCardFill();
             stroke = ExtraSettingsUi.COLOR_WARNING;
             strokeDp = 1.5f;
         } else if (enabled) {
             bg = ExtraSettingsUi.COLOR_SURFACE_CONTAINER;
-            stroke = Color.argb(72, 166, 211, 183);
+            stroke = TabletThemeManager.primaryTint(82, 110);
             strokeDp = 1f;
         } else {
-            bg = Color.rgb(26, 30, 39);
-            stroke = Color.argb(38, 143, 150, 165);
+            bg = TabletThemeManager.elevatedCardFill();
+            stroke = TabletThemeManager.subtleStroke();
             strokeDp = 1f;
         }
         card.setCardBackgroundColor(bg);
@@ -1113,7 +1124,7 @@ public final class TabletModsPageLayout {
             return;
         }
         favBtn.setText(fav ? "★" : "☆");
-        favBtn.setTextColor(fav ? Color.rgb(245, 202, 118) : Color.argb(135, 160, 168, 182));
+        favBtn.setTextColor(fav ? TabletThemeManager.starGold() : TabletThemeManager.withAlpha(ExtraSettingsUi.COLOR_MUTED, 150));
     }
 
     private static void renderWideCardTags(Context ctx, ModsPage page, LinearLayout tagsRow, ExtraSettingsRepository.ModEntry entry) {
@@ -1132,10 +1143,10 @@ public final class TabletModsPageLayout {
         if (!rawTags.isEmpty()) {
             int max = Math.min(rawTags.size(), 3);
             for (int i = 0; i < max; i++) {
-                addCardTag(ctx, tagsRow, rawTags.get(i), ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Color.argb(46, 143, 150, 165), Color.argb(20, 255, 255, 255));
+                addCardTag(ctx, tagsRow, rawTags.get(i), ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, TabletThemeManager.tagStroke(), TabletThemeManager.tagBg());
             }
         } else if (page.tabletIsLibraryLike(entry)) {
-            addCardTag(ctx, tagsRow, TabletUiHelper.tr(ctx, "前置库", "前置庫", "Library"), ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, Color.argb(46, 143, 150, 165), Color.argb(20, 255, 255, 255));
+            addCardTag(ctx, tagsRow, TabletUiHelper.tr(ctx, "前置库", "前置庫", "Library"), ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT, TabletThemeManager.tagStroke(), TabletThemeManager.tagBg());
         }
         // 可更新徽章（来自单轮缓存的 updatableWorkshopIds，零 per-card IO）
         WorkspaceRefs wsRefs = WORKSPACES.get(page);
@@ -1178,21 +1189,21 @@ public final class TabletModsPageLayout {
         }
         if (missingDep) {
             addCardTag(ctx, tagsRow, TabletUiHelper.tr(ctx, "缺依赖", "缺依賴", "Missing dep"),
-                ExtraSettingsUi.COLOR_ERROR, Color.argb(95, 255, 180, 171), Color.argb(30, 228, 102, 92));
+                ExtraSettingsUi.COLOR_ERROR, TabletThemeManager.errorTint(95, 110), TabletThemeManager.errorTint(30, 24));
         } else if (disabledDep) {
             addCardTag(ctx, tagsRow, TabletUiHelper.tr(ctx, "依赖未启用", "依賴未啟用", "Dep off"),
-                ExtraSettingsUi.COLOR_WARNING, Color.argb(95, 255, 201, 111), Color.argb(28, 255, 193, 7));
+                ExtraSettingsUi.COLOR_WARNING, TabletThemeManager.warningTint(95, 110), TabletThemeManager.warningTint(28, 24));
         }
         if (missingFile) {
             addCardTag(ctx, tagsRow, TabletUiHelper.tr(ctx, "缺文件", "缺檔案", "Missing file"),
-                ExtraSettingsUi.COLOR_ERROR, Color.argb(95, 255, 180, 171), Color.argb(30, 228, 102, 92));
+                ExtraSettingsUi.COLOR_ERROR, TabletThemeManager.errorTint(95, 110), TabletThemeManager.errorTint(30, 24));
         }
         if (loadOrder) {
             addCardTag(ctx, tagsRow, TabletUiHelper.tr(ctx, "顺序冲突", "順序衝突", "Order"),
-                ExtraSettingsUi.COLOR_WARNING, Color.argb(95, 255, 201, 111), Color.argb(28, 255, 193, 7));
+                ExtraSettingsUi.COLOR_WARNING, TabletThemeManager.warningTint(95, 110), TabletThemeManager.warningTint(28, 24));
         } else if (gameVer) {
             addCardTag(ctx, tagsRow, TabletUiHelper.tr(ctx, "版本不符", "版本不符", "Version"),
-                ExtraSettingsUi.COLOR_WARNING, Color.argb(95, 255, 201, 111), Color.argb(28, 255, 193, 7));
+                ExtraSettingsUi.COLOR_WARNING, TabletThemeManager.warningTint(95, 110), TabletThemeManager.warningTint(28, 24));
         }
     }
 
@@ -1290,6 +1301,7 @@ public final class TabletModsPageLayout {
             public void onClick(View v) {
                 TabletHaptics.performClick(v);
                 refs.page.tabletSetFilter(key);
+                TabletPageTransition.animateListFilterRefresh(findRecyclerView(refs));
             }
         });
         refs.statusRows.add(row);
@@ -1304,10 +1316,38 @@ public final class TabletModsPageLayout {
                 TabletHaptics.performClick(v);
                 refs.activeTypeFilter = key;
                 refs.page.tabletSetFilter(TextUtils.isEmpty(refs.page.filter) ? "all" : refs.page.filter);
+                TabletPageTransition.animateListFilterRefresh(findRecyclerView(refs));
             }
         });
         refs.typeRows.add(row);
         refs.typeGroup.addView(row.root, optionRowLp(refs.context, refs.typeGroup.getChildCount() > 0));
+    }
+
+    private static View findRecyclerView(WorkspaceRefs refs) {
+        if (refs == null || refs.page == null || !(refs.context instanceof android.app.Activity)) {
+            return null;
+        }
+        try {
+            return findRecyclerInTree(((android.app.Activity) refs.context).getWindow().getDecorView());
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static View findRecyclerInTree(View node) {
+        if (node instanceof RecyclerView) {
+            return node;
+        }
+        if (node instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) node;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findRecyclerInTree(vg.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static void addSortRow(final WorkspaceRefs refs, final String key, String label) {
@@ -1365,8 +1405,8 @@ public final class TabletModsPageLayout {
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(ExtraSettingsUi.dp(ctx, 9));
         if (active) {
-            bg.setColor(Color.argb(34, 166, 211, 183));
-            bg.setStroke(ExtraSettingsUi.dp(ctx, 1), Color.argb(95, 166, 211, 183));
+            bg.setColor(TabletThemeManager.primaryTint(38, 32));
+            bg.setStroke(ExtraSettingsUi.dp(ctx, 1), TabletThemeManager.primaryTint(95, 120));
             row.label.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE);
             row.label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             row.count.setTextColor(ExtraSettingsUi.COLOR_PRIMARY);
@@ -1404,8 +1444,8 @@ public final class TabletModsPageLayout {
         LinearLayout box = ExtraSettingsUi.horizontal(ctx);
         box.setGravity(Gravity.CENTER_VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(30, 35, 46));
-        bg.setStroke(ExtraSettingsUi.dp(ctx, 1), Color.argb(46, 143, 150, 165));
+        bg.setColor(ExtraSettingsUi.COLOR_SURFACE_CONTAINER);
+        bg.setStroke(ExtraSettingsUi.dp(ctx, 1), TabletThemeManager.subtleStroke());
         bg.setCornerRadius(ExtraSettingsUi.dp(ctx, 10));
         box.setBackground(bg);
         box.setPadding(ExtraSettingsUi.dp(ctx, 10), 0, ExtraSettingsUi.dp(ctx, 8), 0);
@@ -1455,7 +1495,7 @@ public final class TabletModsPageLayout {
         btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         btn.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
         btn.setBackgroundTintList(ColorStateList.valueOf(Color.TRANSPARENT));
-        btn.setStrokeColor(ColorStateList.valueOf(Color.argb(72, 143, 150, 165)));
+        btn.setStrokeColor(ColorStateList.valueOf(TabletThemeManager.subtleStroke()));
         btn.setStrokeWidth(ExtraSettingsUi.dp(ctx, 1));
         btn.setCornerRadius(ExtraSettingsUi.dp(ctx, 11));
         btn.setMinHeight(0);
@@ -1540,7 +1580,7 @@ public final class TabletModsPageLayout {
         btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         btn.setTextColor(ExtraSettingsUi.COLOR_PRIMARY);
         btn.setBackgroundTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_SURFACE));
-        btn.setStrokeColor(ColorStateList.valueOf(Color.argb(120, 166, 211, 183)));
+        btn.setStrokeColor(ColorStateList.valueOf(TabletThemeManager.primaryTint(120, 150)));
         btn.setStrokeWidth(ExtraSettingsUi.dp(ctx, 1));
         btn.setCornerRadius(ExtraSettingsUi.dp(ctx, 10));
         btn.setMinHeight(0);
@@ -1560,7 +1600,7 @@ public final class TabletModsPageLayout {
         btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         btn.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
         btn.setBackgroundTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_SURFACE));
-        btn.setStrokeColor(ColorStateList.valueOf(Color.argb(66, 143, 150, 165)));
+        btn.setStrokeColor(ColorStateList.valueOf(TabletThemeManager.subtleStroke()));
         btn.setStrokeWidth(ExtraSettingsUi.dp(ctx, 1));
         btn.setCornerRadius(ExtraSettingsUi.dp(ctx, 10));
         btn.setMinHeight(0);
@@ -1655,7 +1695,7 @@ public final class TabletModsPageLayout {
                 if (i == 2 && buttons.size() >= 7) {
                     addBtnGap(context, tier2Row, gapDp);
                     View vDiv = new View(context);
-                    vDiv.setBackgroundColor(Color.rgb(53, 61, 59));
+                    vDiv.setBackgroundColor(TabletThemeManager.subtleDivider());
                     tier2Row.addView(vDiv, new LinearLayout.LayoutParams(ExtraSettingsUi.dp(context, 1), ExtraSettingsUi.dp(context, 20)));
                     addBtnGap(context, tier2Row, gapDp);
                 } else if (i > 0) {
@@ -1727,7 +1767,7 @@ public final class TabletModsPageLayout {
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(ExtraSettingsUi.COLOR_SURFACE);
         bg.setCornerRadius(ExtraSettingsUi.dp(context, 11));
-        bg.setStroke(ExtraSettingsUi.dp(context, 1), Color.argb(66, 143, 150, 165));
+        bg.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.subtleStroke());
         row.setBackground(bg);
         row.setPadding(ExtraSettingsUi.dp(context, 12), 0, ExtraSettingsUi.dp(context, 8), 0);
 
@@ -1772,7 +1812,7 @@ public final class TabletModsPageLayout {
         GradientDrawable pillBg = new GradientDrawable();
         pillBg.setColor(ExtraSettingsUi.COLOR_SURFACE);
         pillBg.setCornerRadius(ExtraSettingsUi.dp(context, 999));
-        pillBg.setStroke(ExtraSettingsUi.dp(context, 1), Color.argb(66, 143, 150, 165));
+        pillBg.setStroke(ExtraSettingsUi.dp(context, 1), TabletThemeManager.subtleStroke());
         switchPill.setBackground(pillBg);
         switchPill.setPadding(
             ExtraSettingsUi.dp(context, 12),

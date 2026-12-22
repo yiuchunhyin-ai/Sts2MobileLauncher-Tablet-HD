@@ -30,6 +30,10 @@ public final class TabletUpdateDialog {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
+        // 若应用内下载正在进行，跳过自动更新弹窗重绘，防止误关/覆盖下载进度框
+        if (TabletUpdateInstaller.isDownloadInFlight()) {
+            return;
+        }
         try {
             if (currentDialog != null && currentDialog.isShowing()) {
                 currentDialog.dismiss();
