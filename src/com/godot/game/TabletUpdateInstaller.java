@@ -42,6 +42,28 @@ public final class TabletUpdateInstaller {
     private TabletUpdateInstaller() {
     }
 
+    /** Activity 已销毁 / 正在销毁时禁止再操作窗口与弹窗，否则系统已摘除窗口会抛 IllegalArgumentException。 */
+    private static boolean isAlive(Activity activity) {
+        return activity != null && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    /** 安全关闭进度弹窗：Activity 重建 / 销毁后窗口可能已被系统移除，直接 dismiss 会崩溃。 */
+    private static void dismissDialogSafely(AlertDialog dialog, Activity activity) {
+        if (dialog == null) {
+            return;
+        }
+        if (!isAlive(activity)) {
+            return;
+        }
+        try {
+            if (dialog.isShowing()) {
+                dialog.dismiss();
+            }
+        } catch (Throwable t) {
+            Log.w("TabletUpdateInstaller", "dismiss dialog safely skipped", t);
+        }
+    }
+
     public static void downloadAndInstall(final Activity activity, final String versionName) {
         if (activity == null || activity.isFinishing()) {
             return;
@@ -95,7 +117,13 @@ public final class TabletUpdateInstaller {
                     sources.add(scraped);
                 }
                 for (String url : sources) {
-                    if (cancelled[0] || activity.isFinishing()) {
+                    if (cancelled[0] || !isAlive(activity)) {
+                        main.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                dismissDialogSafely(dialog, activity);
+                            }
+                        });
                         return;
                     }
                     try {
@@ -103,8 +131,8 @@ public final class TabletUpdateInstaller {
                         main.post(new Runnable() {
                             @Override
                             public void run() {
-                                dialog.dismiss();
-                                if (!activity.isFinishing()) {
+                                dismissDialogSafely(dialog, activity);
+                                if (isAlive(activity)) {
                                     installApk(activity, apk);
                                 }
                             }
@@ -123,8 +151,10 @@ public final class TabletUpdateInstaller {
                 main.post(new Runnable() {
                     @Override
                     public void run() {
-                        dialog.dismiss();
-                        showFailure(activity, detail);
+                        dismissDialogSafely(dialog, activity);
+                        if (isAlive(activity)) {
+                            showFailure(activity, detail);
+                        }
                     }
                 });
             }
@@ -191,7 +221,7 @@ public final class TabletUpdateInstaller {
                     main.post(new Runnable() {
                         @Override
                         public void run() {
-                            if (progress == null || status == null) {
+                            if (!isAlive(activity) || progress == null || status == null) {
                                 return;
                             }
                             if (total > 0L) {
@@ -326,6 +356,9 @@ public final class TabletUpdateInstaller {
     }
 
     private static void showInstallPermissionDialog(final Activity activity, final File apk) {
+        if (!isAlive(activity)) {
+            return;
+        }
         new MaterialAlertDialogBuilder(activity)
             .setTitle(TabletUiHelper.tr(activity, "需要安装权限", "需要安裝權限", "Install permission required"))
             .setMessage(
@@ -423,7 +456,7 @@ public final class TabletUpdateInstaller {
     }
 
     private static void showInstallError(final Activity activity, String detail, final File apk) {
-        if (activity == null || activity.isFinishing()) {
+        if (!isAlive(activity)) {
             return;
         }
         new MaterialAlertDialogBuilder(activity)
@@ -469,7 +502,7 @@ public final class TabletUpdateInstaller {
     }
 
     private static void showFailure(final Activity activity, String detail) {
-        if (activity == null || activity.isFinishing()) {
+        if (!isAlive(activity)) {
             return;
         }
         new MaterialAlertDialogBuilder(activity)

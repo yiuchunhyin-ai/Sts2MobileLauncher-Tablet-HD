@@ -1,5 +1,10 @@
 # 更新日志 (Changelog)
 
+## v1.4.7 (2026-12-22) — 修复更新下载弹窗在 Activity 重建后 dismiss 闪退
+- **版本号升级**：`1.4.7`（`versionCode=1407`）。
+- **根因**：`TabletUpdateInstaller.downloadAndInstall` 在后台下载完成后于主线程调用 `dialog.dismiss()`。若下载期间 `GameSettingsActivity` 被销毁/重建（例如切换页面、旋转、配置变化），其窗口已从 `WindowManager` 摘除，此时 dismiss 抛出 `java.lang.IllegalArgumentException: View ... not attached to window manager` 崩溃。
+- **修复**：新增 `isAlive(Activity)` 与 `dismissDialogSafely(AlertDialog, Activity)`；所有 `dialog.dismiss()` 改为安全关闭（Activity 存活检查 + `isShowing()` + try/catch）；下载进度刷新、完成调起安装、失败提示、安装权限弹窗与错误弹窗统一增加 `isFinishing()/isDestroyed()` 守卫。
+
 ## v1.4.6 (2026-12-22) — 修复安装包缺少 v1 签名导致部分设备报「没有签名文件」
 - **版本号升级**：`1.4.6`（`versionCode=1406`）。
 - **根因**：构建脚本使用 `uber-apk-signer` 签名，当 APK `minSdkVersion=24` 时其底层 apksigner 默认只启用 v2/v3，不生成 v1（JAR）签名；APK 内缺少 `META-INF/MANIFEST.MF`、`.SF`、`.RSA`，仅检查 v1 签名文件的旧设备/第三方安装器会提示「安装包没有签名文件」。
