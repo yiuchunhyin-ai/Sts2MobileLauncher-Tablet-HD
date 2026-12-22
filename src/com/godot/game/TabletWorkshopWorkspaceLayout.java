@@ -976,6 +976,10 @@ public final class TabletWorkshopWorkspaceLayout {
 
     public static void onPause(SteamWorkshopActivity activity) {
         TabletDisplayRefreshHelper.onPaused(activity);
+        // 主动关闭（切到模组等）时不做列表状态保存/重置/解绑，避免退出动画期间列表重绑出现转圈占位
+        if (activity != null && activity.isFinishing()) {
+            return;
+        }
         if (activity != null && activity.screenHost != null) {
             TabletPageTransition.resetScreenHost(activity.screenHost);
         }

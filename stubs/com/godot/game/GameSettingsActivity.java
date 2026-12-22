@@ -22,6 +22,8 @@ public class GameSettingsActivity extends Activity {
     public void requestManualUpdateCheck() {}
     public void openUrl(String url) {}
     public void refreshCurrentScreen() {}
+    public void tabletRebuildCurrentPage() {}
+    public android.widget.FrameLayout tabletContentFrame() { return null; }
     public void tabletOpenModsTab() {}
     public void tabletOpenWorkshopDownloads() {}
     public void tabletSelectNavTab(int itemId) {}

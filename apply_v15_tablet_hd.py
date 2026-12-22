@@ -343,6 +343,8 @@ def prepare_clean_target_dir():
         'smali_classes11/com/godot/game/BuildConfig.smali',
         'smali_classes11/com/godot/game/ExtraSettingsUpdateChecker.smali',
         'smali_classes11/com/godot/game/ExtraSettingsRepository.smali',
+        'smali_classes11/com/godot/game/DirectoryStatsCalculator.smali',
+        'smali_classes11/com/godot/game/DirectoryStatsCalculator$DirectoryStats.smali',
     ]
     for rel in extra_clean_files:
         bak = os.path.join(ORIG_BACKUP, rel)
@@ -9276,6 +9278,173 @@ def patch_v150_features(classes11):
     print("v1.5.0 polish features patched successfully.")
 
 
+def patch_v152_polish(classes11):
+    print("\n=== 14. v1.5.2 polish (status bar, drawer caption, page bg, about header) ===")
+
+    # 14a. GameSettingsActivity: enableEdgeToEdge 之后重新声明系统栏明暗，修复浅色主题状态栏图标不可见
+    gsa_path = os.path.join(classes11, 'GameSettingsActivity.smali')
+    with open(gsa_path, 'r', encoding='utf-8') as f:
+        gsa = f.read()
+    if 'TabletThemeManager;->refreshSystemBars' not in gsa:
+        anchor_edge = """    .line 130
+    invoke-static {p0}, Lcom/godot/game/SystemBarInsetsHelper;->enableEdgeToEdge(Landroid/app/Activity;)V"""
+        new_edge = """    .line 130
+    invoke-static {p0}, Lcom/godot/game/SystemBarInsetsHelper;->enableEdgeToEdge(Landroid/app/Activity;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->refreshSystemBars(Landroid/app/Activity;)V"""
+        gsa = replace_once(gsa, anchor_edge, new_edge, 'GameSettingsActivity refreshSystemBars')
+
+    # 14b. openTab: 切页前先把 contentFrame 背景刷成当前主题底色，消除浅色主题切页白闪
+    if 'tablet_open_tab_bg' not in gsa:
+        old_tab = """    :cond_8
+    :goto_0
+    iget-object v1, p0, Lcom/godot/game/GameSettingsActivity;->contentFrame:Landroid/widget/FrameLayout;
+
+    invoke-virtual {v1}, Landroid/widget/FrameLayout;->removeAllViews()V"""
+        new_tab = """    :cond_8
+    :goto_0
+    # tablet_open_tab_bg
+    iget-object v1, p0, Lcom/godot/game/GameSettingsActivity;->contentFrame:Landroid/widget/FrameLayout;
+
+    sget v2, Lcom/godot/game/ExtraSettingsUi;->COLOR_BACKGROUND:I
+
+    invoke-virtual {v1, v2}, Landroid/widget/FrameLayout;->setBackgroundColor(I)V
+
+    invoke-virtual {v1}, Landroid/widget/FrameLayout;->removeAllViews()V"""
+        gsa = replace_once(gsa, old_tab, new_tab, 'GameSettingsActivity.openTab contentFrame background')
+
+    # 14c. 主题原位切换需要访问私有 contentFrame，补一个 public bridge
+    if 'tabletContentFrame' not in gsa:
+        bridge = """.method public tabletRebuildCurrentPage()V
+    .locals 2
+
+    iget v0, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+
+    const/4 v1, 0x0
+
+    iput-object v1, p0, Lcom/godot/game/GameSettingsActivity;->homePage:Lcom/godot/game/GamePage;
+
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->openTab(I)V
+
+    return-void
+.end method
+
+.method public tabletContentFrame()Landroid/widget/FrameLayout;
+    .locals 1
+
+    iget-object v0, p0, Lcom/godot/game/GameSettingsActivity;->contentFrame:Landroid/widget/FrameLayout;
+
+    return-object v0
+.end method
+
+.method public refreshCurrentScreen()V"""
+        gsa = replace_once(gsa, '.method public refreshCurrentScreen()V', bridge, 'GameSettingsActivity tabletContentFrame bridge')
+
+    # 14c-2. onResume 兜底：跨 Activity 返回时若主题签名变化则重建（与工坊页一致）
+    if 'ensureThemeCurrent' not in gsa:
+        anchor_resume = """    .line 176
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V"""
+        new_resume = """    .line 176
+    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->ensureThemeCurrent(Landroid/app/Activity;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_v152_theme_ok
+
+    return-void
+
+    :cond_v152_theme_ok"""
+        gsa = replace_once(gsa, anchor_resume, new_resume, 'GameSettingsActivity onResume ensureThemeCurrent')
+    with open(gsa_path, 'w', encoding='utf-8') as f:
+        f.write(gsa)
+    print("GameSettingsActivity v1.5.2 hooks patched.")
+
+    # 14d. SteamWorkshopActivity: 同样修复状态栏 + 侧栏账号副标题单行省略
+    sw_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_path, 'r', encoding='utf-8') as f:
+        sw = f.read()
+    if 'TabletThemeManager;->refreshSystemBars' not in sw:
+        anchor_edge_ws = """    .line 194
+    invoke-static {p0}, Lcom/godot/game/SystemBarInsetsHelper;->enableEdgeToEdge(Landroid/app/Activity;)V"""
+        new_edge_ws = """    .line 194
+    invoke-static {p0}, Lcom/godot/game/SystemBarInsetsHelper;->enableEdgeToEdge(Landroid/app/Activity;)V
+
+    invoke-static {p0}, Lcom/godot/game/TabletThemeManager;->refreshSystemBars(Landroid/app/Activity;)V"""
+        sw = replace_once(sw, anchor_edge_ws, new_edge_ws, 'SteamWorkshopActivity refreshSystemBars')
+
+    if 'steamStatusText_single_line' not in sw:
+        old_caption = """    iput-object v4, p0, Lcom/godot/game/SteamWorkshopActivity;->steamStatusText:Landroid/widget/TextView;"""
+        new_caption = """    iput-object v4, p0, Lcom/godot/game/SteamWorkshopActivity;->steamStatusText:Landroid/widget/TextView;
+
+    # steamStatusText_single_line：昵称 · SteamID 单行省略，避免侧栏三行折行
+    invoke-virtual {v4, v6}, Landroid/widget/TextView;->setSingleLine(Z)V
+
+    invoke-virtual {v4, v6}, Landroid/widget/TextView;->setMaxLines(I)V
+
+    sget-object v5, Landroid/text/TextUtils$TruncateAt;->END:Landroid/text/TextUtils$TruncateAt;
+
+    invoke-virtual {v4, v5}, Landroid/widget/TextView;->setEllipsize(Landroid/text/TextUtils$TruncateAt;)V
+
+    const/high16 v5, 0x41200000    # 10.0f
+
+    invoke-virtual {v4, v5}, Landroid/widget/TextView;->setTextSize(F)V"""
+        sw = replace_once(sw, old_caption, new_caption, 'SteamWorkshopActivity steamStatusText single line')
+    with open(sw_path, 'w', encoding='utf-8') as f:
+        f.write(sw)
+    print("SteamWorkshopActivity v1.5.2 hooks patched.")
+
+    # 14e. AboutPage: 标题改成「‹ 更多 + 标题」顶部行，与设置页一致
+    ap_path = os.path.join(classes11, 'AboutPage.smali')
+    with open(ap_path, 'r', encoding='utf-8') as f:
+        ap = f.read()
+    if 'wrapTitleWithBackHeader' not in ap:
+        old_title = """    invoke-static {v1, v3}, Lcom/godot/game/ExtraSettingsUi;->title(Landroid/content/Context;I)Landroid/widget/TextView;
+
+    move-result-object v1
+
+    invoke-virtual {v2, v1}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V"""
+        new_title = """    invoke-static {v1, v3}, Lcom/godot/game/ExtraSettingsUi;->title(Landroid/content/Context;I)Landroid/widget/TextView;
+
+    move-result-object v1
+
+    invoke-virtual {v2, v1}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    invoke-static {v2, v1}, Lcom/godot/game/TabletAboutPageLayout;->wrapTitleWithBackHeader(Landroid/widget/LinearLayout;Landroid/view/View;)V"""
+        ap = replace_once(ap, old_title, new_title, 'AboutPage title back header')
+    with open(ap_path, 'w', encoding='utf-8') as f:
+        f.write(ap)
+    print("AboutPage v1.5.2 title header patched.")
+
+
+def patch_v152_workshop_exit(classes11):
+    """必须在 patch_workshop_downloads_refactor 之后调用（tabletOpenModsPage 由该步骤注入）。"""
+    print("\n=== 14f. v1.5.2 workshop -> mods delayed exit ===")
+    sw_path = os.path.join(classes11, 'SteamWorkshopActivity.smali')
+    with open(sw_path, 'r', encoding='utf-8') as f:
+        sw = f.read()
+    if 'TabletWorkshopExitHelper' in sw:
+        print("Already patched.")
+        return
+    old_mods_page = """    invoke-static {}, Lcom/godot/game/TabletRailDownloadWidget;->requestOpenModsOnResume()V
+
+    invoke-virtual {p0}, Lcom/godot/game/SteamWorkshopActivity;->finish()V
+
+    return-void
+.end method"""
+    new_mods_page = """    invoke-static {}, Lcom/godot/game/TabletRailDownloadWidget;->requestOpenModsOnResume()V
+
+    invoke-static {p0}, Lcom/godot/game/TabletWorkshopExitHelper;->bringLauncherAndFinish(Lcom/godot/game/SteamWorkshopActivity;)V
+
+    return-void
+.end method"""
+    sw = replace_once(sw, old_mods_page, new_mods_page, 'SteamWorkshopActivity tabletOpenModsPage delayed finish')
+    with open(sw_path, 'w', encoding='utf-8') as f:
+        f.write(sw)
+    print("Workshop delayed exit patched.")
+
+
 def main():
     global ORIG_UNPACKED, ORIG_BACKUP
     parser = argparse.ArgumentParser()
@@ -9324,6 +9493,7 @@ def main():
     patch_scrollable_bottom_sheet(classes11)
     patch_steam_workshop(classes11)
     patch_batch2_features(classes11)
+    patch_v152_polish(classes11)
     patch_update_checker(classes11)
     patch_package_and_strings(new_pkg, app_zh, app_en, app_hant)
     patch_manifest_rotation()
@@ -9335,6 +9505,7 @@ def main():
     patch_more_diagnostics_nav()
     patch_llm_log_analysis()
     patch_workshop_downloads_refactor(classes11)
+    patch_v152_workshop_exit(classes11)
     patch_boot_overlay(classes11)
     patch_workshop_workspace(classes11)
     patch_v142_features(classes11)

@@ -10,7 +10,9 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
@@ -69,44 +71,140 @@ public final class TabletAboutPageLayout {
         View upstreamCard = buildUpstreamUpdateCard(context);
         TabletUiHelper.centerSingleRowCardContent(upstreamCard);
 
-        // 顶部让出状态栏高度
-        TabletUiHelper.ensureTopInset(context, root, 18);
+        // 顶部让出状态栏高度（一屏化，内边距收紧）
+        TabletUiHelper.ensureTopInset(context, root, 6);
 
-        // Row 1: 左「作者卡」+ 右「HD 版更新 / 原版更新」竖向堆叠（两张紧凑卡等分高度）
+        // 保持 3 列：①作者 + HD 更新 + 原版更新；②Steam + 下载 + 问题反馈
         if (TabletUiHelper.isLargeTabletLandscape(context)) {
+            addWrapGridRow(context, root, 10, 8, authorCard, updateCheckCard, upstreamCard);
+            addWrapGridRow(context, root, 10, 8, steamCard, downloadCard, issueCard);
+        } else {
             LinearLayout updateStack = ExtraSettingsUi.vertical(context);
             updateStack.setGravity(Gravity.CENTER_VERTICAL);
             updateStack.addView(updateCheckCard, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            upLp.topMargin = ExtraSettingsUi.dp(context, 14);
+            upLp.topMargin = ExtraSettingsUi.dp(context, 10);
             updateStack.addView(upstreamCard, upLp);
-            TabletUiHelper.addColumnRow(context, root, authorCard, updateStack, 1f, 1f, 18);
-        } else {
-            TabletUiHelper.addEqualGridRow(context, root, 16, 14, authorCard, updateCheckCard);
-            TabletUiHelper.addEqualGridRow(context, root, 16, 14, upstreamCard, null);
+            TabletUiHelper.addColumnRow(context, root, authorCard, updateStack, 1f, 1f, 12);
+            TabletUiHelper.addEqualGridRow(context, root, 12, 10, steamCard, downloadCard);
+            TabletUiHelper.addEqualGridRow(context, root, 12, 10, issueCard, null);
         }
 
-        // Row 2: Steam + Download + Issue Feedback (3 equal-height columns on tablet)
+        // 友情链接：保持 3 列，标题行压缩为小间距，不再独占高度
+        ExtraSettingsUi.addSmallSpacing(root, friendHeader);
+
         if (TabletUiHelper.isLargeTabletLandscape(context)) {
-            TabletUiHelper.addEqualGridRow(context, root, 16, 14, steamCard, downloadCard, issueCard);
+            addWrapGridRow(context, root, 10, 8, amethystCard, quickRestartCard, ritsuCard);
+            addWrapGridRow(context, root, 10, 8, modMgrCard, workshopCard, null);
         } else {
-            TabletUiHelper.addEqualGridRow(context, root, 14, 14, steamCard, downloadCard);
-            TabletUiHelper.addEqualGridRow(context, root, 14, 14, issueCard, null);
+            TabletUiHelper.addEqualGridRow(context, root, 12, 10, amethystCard, quickRestartCard);
+            TabletUiHelper.addEqualGridRow(context, root, 12, 10, ritsuCard, modMgrCard);
+            TabletUiHelper.addEqualGridRow(context, root, 12, 10, workshopCard, null);
         }
+        root.setPadding(
+            root.getPaddingLeft(),
+            root.getPaddingTop(),
+            root.getPaddingRight(),
+            ExtraSettingsUi.dp(context, 6)
+        );
+        compactCards(context, root);
+        disableAboutScroll(root);
+    }
 
-        // Friend Links section header
-        ExtraSettingsUi.addCardSpacing(root, friendHeader);
-
-        // Friend Links grid (3 equal-height columns on large tablets, 2 on smaller landscape)
-        if (TabletUiHelper.isLargeTabletLandscape(context)) {
-            TabletUiHelper.addEqualGridRow(context, root, 16, 14, amethystCard, quickRestartCard, ritsuCard);
-            TabletUiHelper.addEqualGridRow(context, root, 16, 14, modMgrCard, workshopCard, null);
-        } else {
-            TabletUiHelper.addEqualGridRow(context, root, 14, 14, amethystCard, quickRestartCard);
-            TabletUiHelper.addEqualGridRow(context, root, 14, 14, ritsuCard, modMgrCard);
-            TabletUiHelper.addEqualGridRow(context, root, 14, 14, workshopCard, null);
+    /**
+     * 关于页专用 3 列行：子卡片高度用 WRAP_CONTENT（不用 MATCH_PARENT）。
+     * MATCH_PARENT 在 ScrollView 的 UNSPECIFIED 高度下会让“全 MATCH_PARENT 行”被压成 1px。
+     */
+    private static void addWrapGridRow(
+        Context context,
+        LinearLayout root,
+        int gapDp,
+        int spacingTopDp,
+        View... views
+    ) {
+        LinearLayout row = ExtraSettingsUi.horizontal(context);
+        row.setBaselineAligned(false);
+        row.setGravity(Gravity.TOP);
+        for (int i = 0; i < views.length; i++) {
+            boolean isEmpty = views[i] == null;
+            View child = !isEmpty ? views[i] : new View(context);
+            int childHeight = isEmpty ? 1 : ViewGroup.LayoutParams.WRAP_CONTENT;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, childHeight, 1f);
+            if (i > 0) {
+                lp.setMarginStart(ExtraSettingsUi.dp(context, gapDp));
+            }
+            row.addView(child, lp);
         }
-        TabletUiHelper.insertBackToMoreChip(context, root);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        );
+        rowParams.topMargin = root.getChildCount() == 0 ? 0 : ExtraSettingsUi.dp(context, spacingTopDp);
+        root.addView(row, rowParams);
+    }
+
+    /** 把「关于」大标题改成与设置页一致的顶部行：左侧「‹ 更多」，右侧标题。 */
+    public static void wrapTitleWithBackHeader(LinearLayout root, View titleView) {
+        if (root == null || titleView == null) {
+            return;
+        }
+        if (root.findViewWithTag("tablet_about_header") != null) {
+            return;
+        }
+        int index = root.indexOfChild(titleView);
+        if (index < 0) {
+            return;
+        }
+        Context context = root.getContext();
+        root.removeViewAt(index);
+        LinearLayout header = ExtraSettingsUi.horizontal(context);
+        header.setTag("tablet_about_header");
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TabletUiHelper.insertBackToMoreChip(context, header);
+        if (titleView instanceof TextView) {
+            ((TextView) titleView).setTextSize(24f);
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        header.addView(titleView, lp);
+        root.addView(header, index);
+    }
+
+    private static void compactCards(Context context, LinearLayout root) {
+        if (root == null) {
+            return;
+        }
+        try {
+            for (int i = 0; i < root.getChildCount(); i++) {
+                View child = root.getChildAt(i);
+                if (child instanceof MaterialCardView) {
+                    ViewGroup.LayoutParams lp = child.getLayoutParams();
+                    if (lp instanceof LinearLayout.LayoutParams) {
+                        ((LinearLayout.LayoutParams) lp).bottomMargin = ExtraSettingsUi.dp(context, 4);
+                        child.setLayoutParams(lp);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void disableAboutScroll(View root) {
+        ViewParent parent = root.getParent();
+        int guard = 0;
+        while (parent != null && guard++ < 8) {
+            if (parent instanceof ScrollView) {
+                ScrollView scrollView = (ScrollView) parent;
+                // 保持 wrap_content 测量：fillViewport=true 会让带 weight 间隔的作者卡被拉满整屏
+                scrollView.setFillViewport(false);
+                scrollView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                scrollView.setVerticalScrollBarEnabled(false);
+                return;
+            }
+            if (!(parent instanceof View)) {
+                return;
+            }
+            parent = ((View) parent).getParent();
+        }
     }
 
     /** 竖屏关于页：追加「原版启动器更新」卡片（与横屏同一实现）。 */
@@ -238,8 +336,8 @@ public final class TabletAboutPageLayout {
             if (inner == null || inner.getChildCount() == 0) {
                 continue;
             }
-            int hPad = ExtraSettingsUi.dp(context, 14);
-            int vPad = ExtraSettingsUi.dp(context, 14);
+            int hPad = ExtraSettingsUi.dp(context, 10);
+            int vPad = ExtraSettingsUi.dp(context, 10);
             inner.setPadding(hPad, vPad, hPad, vPad);
 
             View row = inner.getChildAt(0);
@@ -251,14 +349,14 @@ public final class TabletAboutPageLayout {
                         LinearLayout texts = (LinearLayout) child;
                         if (texts.getChildCount() > 0 && texts.getChildAt(0) instanceof TextView) {
                             TextView title = (TextView) texts.getChildAt(0);
-                            title.setTextSize(14.5f);
-                            title.setMaxLines(2);
+                            title.setTextSize(13.5f);
+                            title.setMaxLines(1);
                             title.setEllipsize(TextUtils.TruncateAt.END);
                         }
                         if (texts.getChildCount() > 1 && texts.getChildAt(1) instanceof TextView) {
                             TextView desc = (TextView) texts.getChildAt(1);
-                            desc.setTextSize(12.5f);
-                            desc.setMaxLines(2);
+                            desc.setTextSize(11.5f);
+                            desc.setMaxLines(1);
                             desc.setEllipsize(TextUtils.TruncateAt.END);
                         }
                     }

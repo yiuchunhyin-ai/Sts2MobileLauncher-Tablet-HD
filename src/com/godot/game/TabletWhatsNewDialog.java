@@ -53,6 +53,20 @@ public final class TabletWhatsNewDialog {
     }
 
     private static String[] notesForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.5.2")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "修复浅色主题下状态栏时间与图标看不清", "修復淺色主題下狀態列時間與圖示看不清", "Fixed status bar icons being hard to see in light mode"),
+                TabletUiHelper.tr(ctx, "切换外观与主题配色更快，并从点击处向外扩散", "切換外觀與主題配色更快，並從點擊處向外擴散", "Faster theme switching with an outward circular reveal from your tap"),
+                TabletUiHelper.tr(ctx, "游戏首页与关于页压缩为一屏展示，切页不再白闪", "遊戲首頁與關於頁壓縮為一屏展示，切頁不再白閃", "Home and About now fit one screen, with no page-switch flash"),
+                TabletUiHelper.tr(ctx, "长按检查更新/切换外观不再出现方块背景", "長按檢查更新/切換外觀不再出現方塊背景", "No more square highlight when holding icon buttons")
+            };
+        }
+        if (versionName != null && versionName.startsWith("1.5.1")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "修复设置页统计「完整数据」大小时闪退", "修復設定頁統計「完整資料」大小時閃退", "Fixed a crash when calculating the data size in Settings"),
+                TabletUiHelper.tr(ctx, "统计更快更稳，大存档与大量 MOD 也能顺畅显示", "統計更快更穩，大存檔與大量 MOD 也能順暢顯示", "Faster and safer size calculation for large saves and mod sets")
+            };
+        }
         if (versionName != null && versionName.startsWith("1.5.0")) {
             return new String[] {
                 TabletUiHelper.tr(ctx, "新增白天/暗黑模式，可跟随系统并切换 6 种主题色", "新增淺色/深色模式，可跟隨系統並切換 6 種主題色", "Light/dark mode with system sync and 6 accent colors"),

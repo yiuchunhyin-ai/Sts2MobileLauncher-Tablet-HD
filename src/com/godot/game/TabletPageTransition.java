@@ -18,17 +18,17 @@ public final class TabletPageTransition {
     private static final String PREFS = "tablet_display_prefs";
     private static final String KEY_ENABLED = "page_transition_enabled";
 
-    private static final long TAB_DURATION_MS = 320L;
-    private static final long SUB_FORWARD_MS = 320L;
-    private static final long SUB_BACK_MS = 280L;
+    private static final long TAB_DURATION_MS = 220L;
+    private static final long SUB_FORWARD_MS = 240L;
+    private static final long SUB_BACK_MS = 220L;
     private static final long FILTER_DURATION_MS = 140L;
     private static final long CROSS_EXPIRE_MS = 1800L;
 
-    private static final float TAB_SHIFT_DP = 96f;
-    private static final float SUB_FORWARD_SHIFT_DP = 96f;
-    private static final float SUB_BACK_SHIFT_DP = 72f;
+    private static final float TAB_SHIFT_DP = 28f;
+    private static final float SUB_FORWARD_SHIFT_DP = 48f;
+    private static final float SUB_BACK_SHIFT_DP = 36f;
     private static final float FILTER_SHIFT_DP = 8f;
-    private static final float TAB_START_ALPHA = 0.08f;
+    private static final float TAB_START_ALPHA = 0.5f;
 
     private static final PathInterpolator DECEL = new PathInterpolator(0.2f, 0.0f, 0.0f, 1.0f);
 
@@ -118,7 +118,8 @@ public final class TabletPageTransition {
             // 跨 Activity 返回：同步预设初态防旧帧闪烁，首帧真正绘制后再起播
             runEnterDeferred(pageView, shiftDp, 0f, TAB_START_ALPHA, TAB_DURATION_MS);
         } else {
-            runEnter(pageView, shiftDp, 0f, TAB_START_ALPHA, TAB_DURATION_MS);
+            // 同窗口切页同样延后到首帧后起播，避免动画与首帧绘制竞争导致“闪一下”
+            runEnterDeferred(pageView, shiftDp, 0f, TAB_START_ALPHA, TAB_DURATION_MS);
         }
     }
 

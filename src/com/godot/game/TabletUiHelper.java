@@ -28,6 +28,32 @@ public final class TabletUiHelper {
 
     private static final String TAG_BACK_TO_MORE = "sts2_back_to_more";
 
+    /** 圆形按钮专用水波纹：椭圆遮罩，长按/慢按都不会出现方形背景块。 */
+    public static void applyCircleRipple(View view) {
+        if (view == null) {
+            return;
+        }
+        try {
+            int color = ExtraSettingsUi.COLOR_PRIMARY;
+            int alphaColor = android.graphics.Color.argb(
+                0x40,
+                android.graphics.Color.red(color),
+                android.graphics.Color.green(color),
+                android.graphics.Color.blue(color)
+            );
+            android.graphics.drawable.RippleDrawable ripple =
+                new android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf(alphaColor),
+                    null,
+                    new android.graphics.drawable.ShapeDrawable(
+                        new android.graphics.drawable.shapes.OvalShape()
+                    )
+                );
+            view.setForeground(ripple);
+        } catch (Throwable ignored) {
+        }
+    }
+
     /** 设置/关于页顶部的「‹ 更多」返回入口：点击回到「更多」页。重复调用不会重复添加。 */
     public static void insertBackToMoreChip(final Context context, final LinearLayout container) {
         if (!(context instanceof GameSettingsActivity) || container == null) {

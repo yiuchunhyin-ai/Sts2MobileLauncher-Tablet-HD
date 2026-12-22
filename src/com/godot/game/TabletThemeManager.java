@@ -17,6 +17,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.view.Window;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
@@ -25,6 +26,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.navigationrail.NavigationRailView;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Field;
 import java.util.WeakHashMap;
@@ -214,18 +216,12 @@ public final class TabletThemeManager {
             SECONDARY_ACTIVITIES.put(activity, Boolean.TRUE);
         }
         try {
-            // styles.xml 使用点号命名：Theme.Sts2ExtraSettings.<color>.<light|dark>
-            String dotName = "Theme.Sts2ExtraSettings." + colorKey + (dark ? ".dark" : ".light");
-            int styleRes = activity.getResources().getIdentifier(dotName, "style", activity.getPackageName());
-            if (styleRes == 0) {
-                String underName = "Theme_Sts2ExtraSettings_" + colorKey + (dark ? "_dark" : "_light");
-                styleRes = activity.getResources().getIdentifier(underName, "style", activity.getPackageName());
-            }
+            int styleRes = resolveThemeStyle(activity, colorKey, dark);
             if (styleRes != 0) {
                 activity.setTheme(styleRes);
-                Log.i(TAG, "applied theme " + dotName + " -> 0x" + Integer.toHexString(styleRes));
+                Log.i(TAG, "applied theme " + colorKey + (dark ? ".dark" : ".light") + " -> 0x" + Integer.toHexString(styleRes));
             } else {
-                Log.w(TAG, "theme resource NOT found for " + dotName);
+                Log.w(TAG, "theme resource NOT found for " + colorKey + (dark ? ".dark" : ".light"));
             }
         } catch (Throwable t) {
             Log.w(TAG, "apply theme error", t);
@@ -233,11 +229,33 @@ public final class TabletThemeManager {
         applySystemBars(activity, dark);
     }
 
+    /** 解析当前配色/明暗对应的 style 资源（点号命名优先，下划线命名兜底）。 */
+    private static int resolveThemeStyle(Context context, String colorKey, boolean dark) {
+        if (context == null) {
+            return 0;
+        }
+        try {
+            String dotName = "Theme.Sts2ExtraSettings." + colorKey + (dark ? ".dark" : ".light");
+            int styleRes = context.getResources().getIdentifier(dotName, "style", context.getPackageName());
+            if (styleRes == 0) {
+                styleRes = context.getResources().getIdentifier(
+                    "Theme_Sts2ExtraSettings_" + colorKey + (dark ? "_dark" : "_light"),
+                    "style",
+                    context.getPackageName()
+                );
+            }
+            return styleRes;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
     /** 在 onResume 调用：若跨 Activity 返回时主题/日夜模式已改变，立即重建以同步全页色彩。 */
     public static boolean ensureThemeCurrent(Activity activity) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return false;
         }
+        refreshSystemBars(activity);
         String applied = APPLIED_SIG.get(activity);
         String now = currentSignature(activity);
         if (applied != null && !applied.equals(now)) {
@@ -274,6 +292,14 @@ public final class TabletThemeManager {
         applyTokens(getColorKey(context), resolveIsDark(context));
     }
 
+    /** 供各 Activity 在 enableEdgeToEdge 之后重新声明系统栏明暗与底色（修复状态栏图标不可见）。 */
+    public static void refreshSystemBars(Activity activity) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        applySystemBars(activity, resolveIsDark(activity));
+    }
+
     public static void applySystemBars(Activity activity, boolean dark) {
         try {
             Window window = activity.getWindow();
@@ -298,6 +324,18 @@ public final class TabletThemeManager {
                     }
                 }
                 decor.setSystemUiVisibility(flags);
+            }
+            // Android 15+ 强制 edge-to-edge 后 setStatusBarColor 失效，需再用 compat 控制器声明一次明暗
+            if (decor != null) {
+                try {
+                    androidx.core.view.WindowInsetsControllerCompat controller =
+                        androidx.core.view.WindowCompat.getInsetsController(window, decor);
+                    if (controller != null) {
+                        controller.setAppearanceLightStatusBars(!dark);
+                        controller.setAppearanceLightNavigationBars(!dark);
+                    }
+                } catch (Throwable ignored) {
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -737,7 +775,8 @@ public final class TabletThemeManager {
                     if (!key.equals(getMode(context))) {
                         setMode(context, key);
                         TabletHaptics.vibrateToggle(context);
-                        prepareSmoothThemeSwitch(context, true);
+                        float[] point = centerOnScreen(v);
+                        prepareSmoothThemeSwitch(context, true, point[0], point[1]);
                     }
                 }
             });
@@ -841,7 +880,8 @@ public final class TabletThemeManager {
                     if (!key.equals(getColorKey(context))) {
                         setColorKey(context, key);
                         TabletHaptics.vibrateToggle(context);
-                        prepareSmoothThemeSwitch(context, true);
+                        float[] point = centerOnScreen(v);
+                        prepareSmoothThemeSwitch(context, true, point[0], point[1]);
                     }
                 }
             });
@@ -873,24 +913,42 @@ public final class TabletThemeManager {
         return skip;
     }
 
-    /** 供游戏首页右上角快捷按钮使用：截取当前帧并丝滑交叉淡出切换到浅色/深色。 */
+    /** 供游戏首页右上角快捷按钮使用：截取当前帧并丝滑切换到浅色/深色。 */
     public static void toggleLightDarkQuick(Activity activity) {
+        toggleLightDarkQuick(activity, null);
+    }
+
+    /** anchor 用于圆形扩散揭示的圆心（可空，空则从内容区中心扩散）。 */
+    public static void toggleLightDarkQuick(Activity activity, View anchor) {
         if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
             return;
         }
         boolean currentlyDark = resolveIsDark(activity);
         setMode(activity, currentlyDark ? MODE_LIGHT : MODE_DARK);
         TabletHaptics.vibrateToggle(activity);
-        prepareSmoothThemeSwitch(activity, false);
+        float[] point = centerOnScreen(anchor);
+        prepareSmoothThemeSwitch(activity, false, point[0], point[1]);
     }
 
-    /** 统一丝滑主题切换入口：先同步抓取旧帧快照，再零闪烁重建并在新 Activity 首帧做 280ms 交叉淡出。 */
     public static void prepareSmoothThemeSwitch(Context context, boolean reopenSettings) {
+        prepareSmoothThemeSwitch(context, reopenSettings, Float.NaN, Float.NaN);
+    }
+
+    /**
+     * 统一丝滑主题切换入口：
+     * - GameSettingsActivity：原位刷新当前页 + 从点击点圆形扩散揭示（280ms），不再 recreate；
+     * - 其它 Activity：保留旧帧快照 + recreate 的兼容路径。
+     */
+    public static void prepareSmoothThemeSwitch(Context context, boolean reopenSettings, float screenX, float screenY) {
         if (!(context instanceof Activity)) {
             return;
         }
         Activity activity = (Activity) context;
         if (activity.isFinishing() || activity.isDestroyed()) {
+            return;
+        }
+        if (activity instanceof GameSettingsActivity
+            && applyThemeInPlace((GameSettingsActivity) activity, screenX, screenY)) {
             return;
         }
         clearTransitionSnapshot();
@@ -908,6 +966,277 @@ public final class TabletThemeManager {
         activity.recreate();
     }
 
+    private static volatile ImageView sRevealLayer = null;
+    private static volatile android.animation.Animator sRevealAnimator = null;
+
+    /**
+     * 原位切换主题：
+     * 1) 先抓整窗快照并**立即**铺在最上层（覆盖侧栏 + 内容），避免「侧栏先变色」的闪帧；
+     * 2) 再刷新 token / 样式 / 系统栏 / 侧栏，并重建当前页；
+     * 3) 旧快照以点击点为圆心「挖洞」（clipOutPath，半径 0 → 最大），视觉上新主题从点击处向外扩散，460ms。
+     */
+    public static boolean applyThemeInPlace(final GameSettingsActivity activity, float screenX, float screenY) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return false;
+        }
+        FrameLayout contentFrame;
+        try {
+            contentFrame = activity.tabletContentFrame();
+        } catch (Throwable t) {
+            contentFrame = null;
+        }
+        if (contentFrame == null || contentFrame.getWidth() <= 0 || contentFrame.getHeight() <= 0) {
+            return false;
+        }
+        final ViewGroup host = (ViewGroup) activity.findViewById(android.R.id.content);
+        if (host == null) {
+            return false;
+        }
+        try {
+            boolean dark = resolveIsDark(activity);
+            String colorKey = getColorKey(activity);
+            removeActiveRevealLayer();
+
+            // 1) 先铺旧帧，再动任何颜色
+            Bitmap snapshot = captureDecorSnapshot(activity);
+            ImageView layer = null;
+            InverseRevealDrawable revealDrawable = null;
+            if (snapshot != null) {
+                revealDrawable = new InverseRevealDrawable(snapshot);
+                layer = new ImageView(activity);
+                layer.setScaleType(ImageView.ScaleType.FIT_XY);
+                layer.setImageDrawable(revealDrawable);
+                layer.setClickable(false);
+                layer.setFocusable(false);
+                layer.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+                host.addView(layer, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                ));
+                sRevealLayer = layer;
+            }
+
+            // 2) 换肤（此时全部被旧帧遮住，不会闪）
+            applyTokens(colorKey, dark);
+            int styleRes = resolveThemeStyle(activity, colorKey, dark);
+            if (styleRes != 0) {
+                activity.setTheme(styleRes);
+            }
+            applySystemBars(activity, dark);
+            recolorNavigationRail(activity);
+            APPLIED_SIG.put(activity, colorKey + "|" + dark);
+            APPLIED_DARK.put(activity, Boolean.valueOf(dark));
+            finishStaleSecondaryActivities(activity);
+            activity.tabletRebuildCurrentPage();
+
+            if (layer == null || revealDrawable == null) {
+                return true;
+            }
+            final ImageView revealView = layer;
+            final InverseRevealDrawable drawable = revealDrawable;
+            int width = revealView.getWidth() > 0 ? revealView.getWidth() : host.getWidth();
+            int height = revealView.getHeight() > 0 ? revealView.getHeight() : host.getHeight();
+            int[] hostLoc = new int[2];
+            host.getLocationOnScreen(hostLoc);
+            float cx = width / 2f;
+            float cy = height / 2f;
+            if (!Float.isNaN(screenX) && !Float.isNaN(screenY)) {
+                cx = screenX - hostLoc[0];
+                cy = screenY - hostLoc[1];
+            }
+            cx = Math.max(0f, Math.min(width, cx));
+            cy = Math.max(0f, Math.min(height, cy));
+            final float centerX = cx;
+            final float centerY = cy;
+            final float maxRadius = (float) Math.ceil(
+                Math.hypot(Math.max(cx, width - cx), Math.max(cy, height - cy))
+            );
+            if (!TabletPageTransition.isEnabled(activity) || maxRadius <= 0f) {
+                removeActiveRevealLayer();
+                return true;
+            }
+            try {
+                drawable.setReveal(centerX, centerY, 0f);
+                android.animation.ValueAnimator animator = android.animation.ValueAnimator.ofFloat(0f, maxRadius);
+                animator.setDuration(460L);
+                animator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+                animator.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override
+                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                        Object value = animation.getAnimatedValue();
+                        float radius = value instanceof Float ? ((Float) value).floatValue() : 0f;
+                        drawable.setReveal(centerX, centerY, radius);
+                    }
+                });
+                animator.addListener(new android.animation.AnimatorListenerAdapter() {
+                    @Override
+                    public void onAnimationEnd(android.animation.Animator animation) {
+                        detachRevealLayer();
+                    }
+
+                    @Override
+                    public void onAnimationCancel(android.animation.Animator animation) {
+                        detachRevealLayer();
+                    }
+                });
+                sRevealAnimator = animator;
+                animator.start();
+            } catch (Throwable t) {
+                removeActiveRevealLayer();
+            }
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "applyThemeInPlace failed, fallback to recreate", t);
+            removeActiveRevealLayer();
+            return false;
+        }
+    }
+
+    /** 旧帧「挖洞」Drawable：圆外绘制旧主题，圆内透明露出新主题，形成从圆心向外扩散的揭示。 */
+    private static final class InverseRevealDrawable extends android.graphics.drawable.Drawable {
+        private final Bitmap bitmap;
+        private final android.graphics.Paint paint =
+            new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        private final android.graphics.Path circle = new android.graphics.Path();
+        private float cx;
+        private float cy;
+        private float radius;
+
+        InverseRevealDrawable(Bitmap bitmap) {
+            this.bitmap = bitmap;
+        }
+
+        void setReveal(float cx, float cy, float radius) {
+            this.cx = cx;
+            this.cy = cy;
+            this.radius = radius;
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (bitmap == null || bitmap.isRecycled()) {
+                return;
+            }
+            android.graphics.Rect bounds = getBounds();
+            int save = canvas.save();
+            circle.reset();
+            circle.addCircle(cx, cy, Math.max(0f, radius), android.graphics.Path.Direction.CW);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                canvas.clipOutPath(circle);
+            } else {
+                canvas.clipPath(circle, android.graphics.Region.Op.DIFFERENCE);
+            }
+            canvas.drawBitmap(bitmap, null, bounds, paint);
+            canvas.restoreToCount(save);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            paint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(android.graphics.ColorFilter colorFilter) {
+            paint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return android.graphics.PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    /** 侧栏（NavigationRail）原位换色，避免重建 Activity。 */
+    public static void recolorNavigationRail(GameSettingsActivity activity) {
+        if (activity == null) {
+            return;
+        }
+        try {
+            NavigationRailView rail = activity.navigationRailView;
+            if (rail == null) {
+                return;
+            }
+            rail.setBackgroundColor(railBackground());
+            int selected = ExtraSettingsUi.COLOR_PRIMARY;
+            int normal = ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT;
+            int[][] states = new int[][] {
+                new int[] { android.R.attr.state_checked },
+                new int[] {}
+            };
+            ColorStateList tint = new ColorStateList(states, new int[] { selected, normal });
+            rail.setItemIconTintList(tint);
+            rail.setItemTextColor(tint);
+            rail.setItemRippleColor(ColorStateList.valueOf(withAlpha(ExtraSettingsUi.COLOR_PRIMARY, 0x33)));
+            rail.setItemActiveIndicatorColor(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY_CONTAINER));
+            // 竖屏底栏同步换色
+            com.google.android.material.bottomnavigation.BottomNavigationView bottom = activity.bottomNavigationView;
+            if (bottom != null) {
+                bottom.setBackgroundColor(railBackground());
+                bottom.setItemIconTintList(tint);
+                bottom.setItemTextColor(tint);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static float[] centerOnScreen(View anchor) {
+        float[] point = new float[] { Float.NaN, Float.NaN };
+        if (anchor == null) {
+            return point;
+        }
+        try {
+            int[] loc = new int[2];
+            anchor.getLocationOnScreen(loc);
+            point[0] = loc[0] + anchor.getWidth() / 2f;
+            point[1] = loc[1] + anchor.getHeight() / 2f;
+        } catch (Throwable ignored) {
+        }
+        return point;
+    }
+
+    private static void detachRevealLayer() {
+        ImageView layer = sRevealLayer;
+        sRevealLayer = null;
+        sRevealAnimator = null;
+        if (layer == null) {
+            return;
+        }
+        ViewParent parent = layer.getParent();
+        if (parent instanceof ViewGroup) {
+            try {
+                ((ViewGroup) parent).removeView(layer);
+            } catch (Throwable ignored) {
+            }
+        }
+        try {
+            android.graphics.drawable.Drawable drawable = layer.getDrawable();
+            layer.setImageDrawable(null);
+            Bitmap bmp = null;
+            if (drawable instanceof InverseRevealDrawable) {
+                bmp = ((InverseRevealDrawable) drawable).bitmap;
+            } else if (drawable instanceof android.graphics.drawable.BitmapDrawable) {
+                bmp = ((android.graphics.drawable.BitmapDrawable) drawable).getBitmap();
+            }
+            if (bmp != null && !bmp.isRecycled()) {
+                bmp.recycle();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void removeActiveRevealLayer() {
+        android.animation.Animator animator = sRevealAnimator;
+        sRevealAnimator = null;
+        if (animator != null) {
+            try {
+                animator.cancel();
+            } catch (Throwable ignored) {
+            }
+        }
+        detachRevealLayer();
+    }
+
     private static Bitmap captureDecorSnapshot(Activity activity) {
         try {
             Window w = activity.getWindow();
@@ -923,15 +1252,15 @@ public final class TabletThemeManager {
             if (width <= 0 || height <= 0) {
                 return null;
             }
-            // 适度限幅避免超分平板瞬时内存峰值过高
+            // 适度限幅避免超分平板瞬时内存峰值过高（RGB565 + 1280 上限，兼顾抓帧速度）
             float scale = 1f;
             int maxDim = Math.max(width, height);
-            if (maxDim > 1920) {
-                scale = 1920f / maxDim;
+            if (maxDim > 1280) {
+                scale = 1280f / maxDim;
             }
             int bw = Math.max(1, Math.round(width * scale));
             int bh = Math.max(1, Math.round(height * scale));
-            Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888);
+            Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565);
             Canvas canvas = new Canvas(bmp);
             if (scale != 1f) {
                 canvas.scale(scale, scale);
