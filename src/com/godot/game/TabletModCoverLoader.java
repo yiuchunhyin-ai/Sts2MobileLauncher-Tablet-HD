@@ -97,6 +97,12 @@ public final class TabletModCoverLoader {
     private static volatile boolean indexLoading = false;
     private static volatile Context appContextRef = null;
     private static volatile OkHttpClient sharedOkHttp = null;
+    private static volatile boolean gameForeground = false;
+
+    /** 供 GodotApp 在 onResume/onPause/onDestroy 调用：游戏运行期挂起非必要封面解码以降低后台 CPU/功耗。 */
+    public static void setGameForeground(boolean active) {
+        gameForeground = active;
+    }
 
     private static final int[][] PALETTES = new int[][] {
         { Color.rgb(34, 52, 46), Color.rgb(18, 25, 24), Color.argb(125, 166, 211, 183), Color.argb(82, 118, 174, 212) },
@@ -347,6 +353,12 @@ public final class TabletModCoverLoader {
         }
 
         final Context diskCtx = ctx != null ? ctx.getApplicationContext() : appContextRef;
+        if (gameForeground) {
+            synchronized (WAITERS) {
+                WAITERS.remove(key);
+            }
+            return;
+        }
         IO.execute(new Runnable() {
             @Override
             public void run() {

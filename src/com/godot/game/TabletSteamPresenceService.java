@@ -49,7 +49,7 @@ public final class TabletSteamPresenceService extends Service {
     private static final String KEY_LAST_ERROR = "last_error";
     private static final String KEY_BLOCKED = "playing_session_blocked";
 
-    private static final long[] RETRY_DELAYS_MS = { 5000L, 15000L, 30000L, 60000L };
+    private static final long[] RETRY_DELAYS_MS = { 10000L, 30000L, 60000L, 120000L, 180000L };
 
     private final AtomicBoolean stopRequested = new AtomicBoolean(false);
     private volatile Thread workerThread;
@@ -295,6 +295,10 @@ public final class TabletSteamPresenceService extends Service {
     }
 
     private void runLoop() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        } catch (Throwable ignored) {
+        }
         Context appCtx = getApplicationContext();
         int retryIdx = 0;
         while (!stopRequested.get()) {

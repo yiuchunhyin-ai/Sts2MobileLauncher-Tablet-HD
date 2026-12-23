@@ -10005,6 +10005,434 @@ def patch_v155_perf_fixes(classes11):
         f.write(gsa)
     print("v1.5.5 perf & interaction fixes patched.")
 
+
+def patch_v157_perf_optimizations(classes11, debuggable=False):
+    print(f"\n=== v1.5.7 Performance Optimizations (debuggable={debuggable}) ===")
+
+    # 1. AndroidManifest.xml: 正式版默认关闭 debuggable，支持 --debuggable 按需开启
+    manifest_path = os.path.join(TARGET_BASE, 'AndroidManifest.xml')
+    with open(manifest_path, 'r', encoding='utf-8') as f:
+        mf = f.read()
+    target_val = 'true' if debuggable else 'false'
+    if re.search(r'android:debuggable="(true|false)"', mf):
+        mf = re.sub(r'android:debuggable="(true|false)"', f'android:debuggable="{target_val}"', mf, count=1)
+    else:
+        mf = mf.replace('<application ', f'<application android:debuggable="{target_val}" ', 1)
+    with open(manifest_path, 'w', encoding='utf-8') as f:
+        f.write(mf)
+    print(f"AndroidManifest android:debuggable={target_val}")
+
+    # 2. AndroidRuntimeEnvironment.smali: Mono 启动前按开关应用实验性 MONO_GC_PARAMS
+    are_path = os.path.join(classes11, 'AndroidRuntimeEnvironment.smali')
+    with open(are_path, 'r', encoding='utf-8') as f:
+        are = f.read()
+    if 'TabletPerformanceConfig;->applyMonoEnvIfEnabled' not in are:
+        are = replace_once(
+            are,
+            """    const-string v5, "java.io.tmpdir"
+
+    invoke-static {v5, v6}, Ljava/lang/System;->setProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;""",
+            """    const-string v5, "java.io.tmpdir"
+
+    invoke-static {v5, v6}, Ljava/lang/System;->setProperty(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;
+
+    invoke-static {p0}, Lcom/godot/game/TabletPerformanceConfig;->applyMonoEnvIfEnabled(Landroid/content/Context;)V""",
+            'AndroidRuntimeEnvironment.configure applyMonoEnvIfEnabled',
+        )
+        with open(are_path, 'w', encoding='utf-8') as f:
+            f.write(are)
+
+    # 3. GameLaunchPreparationManager.smali:
+    #    - 阶段耗时埋点（logStepBegin / logStepEnd）
+    #    - prepareForLaunch 标记开始/dirty
+    #    - refreshBundledCompatPacksIfNeeded 按 versionCode 指纹短路
+    #    - copyBclAssembliesIfNeeded 按开关跳过 .pdb/.mdb 复制
+    glpm_path = os.path.join(classes11, 'GameLaunchPreparationManager.smali')
+    with open(glpm_path, 'r', encoding='utf-8') as f:
+        glpm = f.read()
+    if 'TabletLaunchFastPath;->beginLaunchPrepare' not in glpm:
+        glpm = replace_once(
+            glpm,
+            """    invoke-static {v3, v4}, Lcom/godot/game/AndroidRuntimeEnvironment;->configure(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;""",
+            """    invoke-static {v3, v4}, Lcom/godot/game/AndroidRuntimeEnvironment;->configure(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;
+
+    invoke-static {v3}, Lcom/godot/game/TabletLaunchFastPath;->beginLaunchPrepare(Landroid/content/Context;)V
+
+    invoke-static {v3}, Lcom/godot/game/TabletLaunchFastPath;->markLaunchStarted(Landroid/content/Context;)V""",
+            'GameLaunchPreparationManager.prepareForLaunch beginLaunchPrepare',
+        )
+    if 'TabletLaunchFastPath;->recordStageStart' not in glpm:
+        glpm = replace_once(
+            glpm,
+            """    .line 244
+    new-instance v0, Ljava/lang/StringBuilder;
+
+    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
+
+    const-string v1, "DIAG step_begin \"""",
+            """    .line 244
+    invoke-static {p1}, Lcom/godot/game/TabletLaunchFastPath;->recordStageStart(Ljava/lang/String;)V
+
+    new-instance v0, Ljava/lang/StringBuilder;
+
+    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
+
+    const-string v1, "DIAG step_begin \"""",
+            'GameLaunchPreparationManager.logStepBegin recordStageStart',
+        )
+    if 'TabletLaunchFastPath;->recordStageEnd' not in glpm:
+        glpm = replace_once(
+            glpm,
+            """    .line 248
+    new-instance v0, Ljava/lang/StringBuilder;
+
+    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
+
+    const-string v1, "DIAG step_end \"""",
+            """    .line 248
+    invoke-static {p1}, Lcom/godot/game/TabletLaunchFastPath;->recordStageEnd(Ljava/lang/String;)V
+
+    new-instance v0, Ljava/lang/StringBuilder;
+
+    invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
+
+    const-string v1, "DIAG step_end \"""",
+            'GameLaunchPreparationManager.logStepEnd recordStageEnd',
+        )
+    if 'TabletLaunchFastPath;->canSkipCompatRefresh' not in glpm:
+        glpm = replace_once(
+            glpm,
+            """    .line 229
+    const-string v0, "Sts2LaunchPrep"
+
+    :try_start_0""",
+            """    .line 229
+    const-string v0, "Sts2LaunchPrep"
+
+    iget-object v2, p0, Lcom/godot/game/GameLaunchPreparationManager;->context:Landroid/content/Context;
+
+    invoke-static {v2}, Lcom/godot/game/TabletLaunchFastPath;->canSkipCompatRefresh(Landroid/content/Context;)Z
+
+    move-result v2
+
+    if-eqz v2, :cond_v157_compat_run
+
+    return-void
+
+    :cond_v157_compat_run
+    :try_start_0""",
+            'GameLaunchPreparationManager.refreshBundledCompatPacksIfNeeded fast-path',
+        )
+    if 'TabletLaunchFastPath;->markCompatRefreshCompleted' not in glpm:
+        glpm = replace_once(
+            glpm,
+            """    .line 240
+    .end local v1    # "manager":Lcom/godot/game/CompatPackManager;
+    .end local v2    # "count":I
+    :cond_1
+    goto :goto_0""",
+            """    .line 240
+    .end local v1    # "manager":Lcom/godot/game/CompatPackManager;
+    .end local v2    # "count":I
+    :cond_1
+    iget-object v3, p0, Lcom/godot/game/GameLaunchPreparationManager;->context:Landroid/content/Context;
+
+    invoke-static {v3}, Lcom/godot/game/TabletLaunchFastPath;->markCompatRefreshCompleted(Landroid/content/Context;)V
+
+    goto :goto_0""",
+            'GameLaunchPreparationManager.refreshBundledCompatPacksIfNeeded mark complete',
+        )
+    if 'TabletLaunchFastPath;->shouldSkipAssetCopy' not in glpm:
+        glpm = replace_once(
+            glpm,
+            """    .line 640
+    :cond_5
+    iget-object v3, v1, Lcom/godot/game/GameLaunchPreparationManager;->assets:Landroid/content/res/AssetManager;""",
+            """    .line 640
+    :cond_5
+    iget-object v3, v1, Lcom/godot/game/GameLaunchPreparationManager;->context:Landroid/content/Context;
+
+    invoke-static {v3, v6}, Lcom/godot/game/TabletLaunchFastPath;->shouldSkipAssetCopy(Landroid/content/Context;Ljava/lang/String;)Z
+
+    move-result v3
+
+    if-eqz v3, :cond_v157_keep_asset
+
+    move-object/from16 v20, v4
+
+    move/from16 v21, v5
+
+    goto :goto_4
+
+    :cond_v157_keep_asset
+    iget-object v3, v1, Lcom/godot/game/GameLaunchPreparationManager;->assets:Landroid/content/res/AssetManager;""",
+            'GameLaunchPreparationManager.copyBclAssembliesIfNeeded skip pdb',
+        )
+    with open(glpm_path, 'w', encoding='utf-8') as f:
+        f.write(glpm)
+
+    # 4. ExtraSettingsRepository.smali: maintainMods 按目录签名 + 无 journal 短路
+    esr_path = os.path.join(classes11, 'ExtraSettingsRepository.smali')
+    with open(esr_path, 'r', encoding='utf-8') as f:
+        esr = f.read()
+    if 'TabletLaunchFastPath;->canSkipMaintainMods' not in esr:
+        esr = replace_once(
+            esr,
+            """    .line 134
+    new-instance v0, Lcom/godot/game/ModInstallStore;
+
+    iget-object v1, p0, Lcom/godot/game/ExtraSettingsRepository;->context:Landroid/content/Context;
+
+    invoke-virtual {v1}, Landroid/content/Context;->getFilesDir()Ljava/io/File;
+
+    move-result-object v1
+
+    invoke-direct {v0, v1, p1}, Lcom/godot/game/ModInstallStore;-><init>(Ljava/io/File;Ljava/io/File;)V
+
+    new-instance v1, Lcom/godot/game/ExtraSettingsRepository$$ExternalSyntheticLambda6;
+
+    invoke-direct {v1, p0, p2, p1}, Lcom/godot/game/ExtraSettingsRepository$$ExternalSyntheticLambda6;-><init>(Lcom/godot/game/ExtraSettingsRepository;ZLjava/io/File;)V
+
+    invoke-virtual {v0, v1}, Lcom/godot/game/ModInstallStore;->recover(Lcom/godot/game/ModInstallStore$Maintenance;)V
+
+    .line 142
+    return-void""",
+            """    .line 134
+    iget-object v0, p0, Lcom/godot/game/ExtraSettingsRepository;->context:Landroid/content/Context;
+
+    invoke-static {v0, p1}, Lcom/godot/game/TabletLaunchFastPath;->canSkipMaintainMods(Landroid/content/Context;Ljava/io/File;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_v157_run_maint
+
+    return-void
+
+    :cond_v157_run_maint
+    new-instance v0, Lcom/godot/game/ModInstallStore;
+
+    iget-object v1, p0, Lcom/godot/game/ExtraSettingsRepository;->context:Landroid/content/Context;
+
+    invoke-virtual {v1}, Landroid/content/Context;->getFilesDir()Ljava/io/File;
+
+    move-result-object v1
+
+    invoke-direct {v0, v1, p1}, Lcom/godot/game/ModInstallStore;-><init>(Ljava/io/File;Ljava/io/File;)V
+
+    new-instance v1, Lcom/godot/game/ExtraSettingsRepository$$ExternalSyntheticLambda6;
+
+    invoke-direct {v1, p0, p2, p1}, Lcom/godot/game/ExtraSettingsRepository$$ExternalSyntheticLambda6;-><init>(Lcom/godot/game/ExtraSettingsRepository;ZLjava/io/File;)V
+
+    invoke-virtual {v0, v1}, Lcom/godot/game/ModInstallStore;->recover(Lcom/godot/game/ModInstallStore$Maintenance;)V
+
+    iget-object v0, p0, Lcom/godot/game/ExtraSettingsRepository;->context:Landroid/content/Context;
+
+    invoke-static {v0, p1}, Lcom/godot/game/TabletLaunchFastPath;->markMaintainModsCompleted(Landroid/content/Context;Ljava/io/File;)V
+
+    .line 142
+    return-void""",
+            'ExtraSettingsRepository.maintainMods fast-path',
+        )
+        with open(esr_path, 'w', encoding='utf-8') as f:
+            f.write(esr)
+
+    # 5. GodotApp.smali:
+    #    - 进游戏自动暂停工坊下载，暂停/退出后自动恢复
+    #    - 按 TabletPerformanceConfig 过滤 STS2 日志通道
+    ga_path = os.path.join(classes11, 'GodotApp.smali')
+    with open(ga_path, 'r', encoding='utf-8') as f:
+        ga = f.read()
+    if 'TabletWorkshopDownloadManager;->notifyGameForeground' not in ga:
+        ga = replace_once(
+            ga,
+            """    const/4 v0, 0x1
+
+    sput-boolean v0, Lcom/godot/game/GodotApp;->currentResumed:Z""",
+            """    const/4 v0, 0x1
+
+    sput-boolean v0, Lcom/godot/game/GodotApp;->currentResumed:Z
+
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopDownloadManager;->notifyGameForeground(Landroid/content/Context;Z)V""",
+            'GodotApp.onResume auto-pause downloads',
+        )
+        ga = replace_once(
+            ga,
+            """    invoke-direct {p0}, Lcom/godot/game/GodotApp;->disableOrientationEventListener()V
+
+    .line 715
+    const/4 v0, 0x0
+
+    sput-boolean v0, Lcom/godot/game/GodotApp;->currentResumed:Z""",
+            """    invoke-direct {p0}, Lcom/godot/game/GodotApp;->disableOrientationEventListener()V
+
+    .line 715
+    const/4 v0, 0x0
+
+    sput-boolean v0, Lcom/godot/game/GodotApp;->currentResumed:Z
+
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopDownloadManager;->notifyGameForeground(Landroid/content/Context;Z)V""",
+            'GodotApp.onPause auto-resume downloads',
+        )
+        ga = replace_once(
+            ga,
+            """    invoke-static {p0}, Lcom/godot/game/TabletSteamPresenceService;->stop(Landroid/content/Context;)V""",
+            """    invoke-static {p0}, Lcom/godot/game/TabletSteamPresenceService;->stop(Landroid/content/Context;)V
+
+    const/4 v0, 0x0
+
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopDownloadManager;->notifyGameForeground(Landroid/content/Context;Z)V""",
+            'GodotApp.onDestroy auto-resume downloads',
+        )
+    if 'TabletModCoverLoader;->setGameForeground' not in ga:
+        _fg_call = '    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopDownloadManager;->notifyGameForeground(Landroid/content/Context;Z)V'
+        _fg_count = ga.count(_fg_call)
+        if _fg_count != 3:
+            raise RuntimeError(f'Expected 3 notifyGameForeground calls in GodotApp.smali, got {_fg_count}')
+        ga = ga.replace(
+            _fg_call,
+            _fg_call + '\n\n    invoke-static {v0}, Lcom/godot/game/TabletModCoverLoader;->setGameForeground(Z)V',
+        )
+    if 'TabletPerformanceConfig;->resolveSts2LogChannels' not in ga:
+        ga = replace_once(
+            ga,
+            """    const-string v3, "GameSync"
+
+    const-string v4, "VisualSync"
+
+    const-string v5, "Generic"
+
+    const-string v6, "Network"
+
+    const-string v7, "Actions"
+
+    filled-new-array {v5, v6, v7, v3, v4}, [Ljava/lang/String;
+
+    move-result-object v3""",
+            """    invoke-static {p0}, Lcom/godot/game/TabletPerformanceConfig;->resolveSts2LogChannels(Landroid/content/Context;)[Ljava/lang/String;
+
+    move-result-object v3""",
+            'GodotApp.appendSts2LogLevelCommandLineArgs resolveSts2LogChannels',
+        )
+    with open(ga_path, 'w', encoding='utf-8') as f:
+        f.write(ga)
+
+    # 6. Sts2LogcatCollector.smali: 定时刷盘间隔 250ms (0xfa) -> 1500ms (0x5dc)，降低 83% 后台唤醒（E/F 仍立即刷盘）
+    slc_path = os.path.join(classes11, 'Sts2LogcatCollector.smali')
+    with open(slc_path, 'r', encoding='utf-8') as f:
+        slc = f.read()
+    old_flush = """    const-wide/16 v8, 0xfa
+
+    sget-object v10, Ljava/util/concurrent/TimeUnit;->MILLISECONDS:Ljava/util/concurrent/TimeUnit;
+
+    const-wide/16 v6, 0xfa"""
+    new_flush = """    const-wide/16 v8, 0x5dc
+
+    sget-object v10, Ljava/util/concurrent/TimeUnit;->MILLISECONDS:Ljava/util/concurrent/TimeUnit;
+
+    const-wide/16 v6, 0x5dc"""
+    if old_flush in slc:
+        slc = replace_once(slc, old_flush, new_flush, 'Sts2LogcatCollector flush interval 250ms->1500ms')
+        with open(slc_path, 'w', encoding='utf-8') as f:
+            f.write(slc)
+        print("Sts2LogcatCollector flush interval tuned: 250ms -> 1500ms")
+
+    print("v1.5.7 performance optimizations patched.")
+
+
+def _sha256_bytes(data: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(data).hexdigest()
+
+
+def _repack_compat_zip_with_injector(zip_path: str, injector_dll: str, dotnet_exe: str):
+    if not os.path.isfile(zip_path):
+        print(f"  [DesktopCompat] skip missing zip: {zip_path}")
+        return
+    work_dir = os.path.join(BUILD_ROOT, 'compat_inject_work', os.path.basename(zip_path).replace('.zip', ''))
+    if os.path.exists(work_dir):
+        shutil.rmtree(work_dir)
+    os.makedirs(work_dir, exist_ok=True)
+    with zipfile.ZipFile(zip_path, 'r') as zf:
+        zf.extractall(work_dir)
+
+    injected_count = 0
+    for root, _, files in os.walk(work_dir):
+        for fn in files:
+            if fn == 'STS2Mobile.dll':
+                dll_full = os.path.join(root, fn)
+                res = subprocess.run([dotnet_exe, injector_dll, dll_full], check=True, capture_output=True, text=True)
+                msg = (res.stdout or '').strip()
+                if msg:
+                    print(f"    {msg}")
+                if 'INJECTED_OK' in msg or 'ALREADY_INJECTED' in msg:
+                    injected_count += 1
+
+    # Recompute SHA256SUMS for every compat pack root directory
+    for root, _, files in os.walk(work_dir):
+        if 'SHA256SUMS' in files:
+            sha_path = os.path.join(root, 'SHA256SUMS')
+            with open(sha_path, 'r', encoding='utf-8') as f:
+                old_lines = [ln.rstrip('\r\n') for ln in f if ln.strip()]
+            new_lines = []
+            for ln in old_lines:
+                parts = ln.split(None, 1)
+                if len(parts) == 2:
+                    rel = parts[1].strip()
+                    target_file = os.path.join(root, rel.replace('/', os.sep))
+                    if os.path.isfile(target_file):
+                        with open(target_file, 'rb') as tf:
+                            new_sha = _sha256_bytes(tf.read())
+                        new_lines.append(f"{new_sha}  {rel}")
+                        continue
+                new_lines.append(ln)
+            with open(sha_path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write('\n'.join(new_lines) + '\n')
+
+    # Repack zip preserving forward slashes & directory entries
+    tmp_zip = zip_path + '.tmp'
+    with zipfile.ZipFile(tmp_zip, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zout:
+        for root, dirs, files in os.walk(work_dir):
+            dirs.sort()
+            files.sort()
+            rel_dir = os.path.relpath(root, work_dir).replace('\\', '/')
+            if rel_dir != '.':
+                zout.writestr(rel_dir + '/', b'')
+            for fn in files:
+                full = os.path.join(root, fn)
+                rel = os.path.relpath(full, work_dir).replace('\\', '/')
+                zout.write(full, rel)
+    os.replace(tmp_zip, zip_path)
+    print(f"  [DesktopCompat] repacked {os.path.basename(zip_path)} ({injected_count} STS2Mobile.dll variant(s) hooked, SHA256SUMS updated)")
+
+
+def patch_desktop_compat_runtime():
+    print("\n=== Layer A: Staging STS2DesktopCompat.dll & injecting compat packs ===")
+    repo_root = os.path.dirname(os.path.abspath(__file__))
+    dotnet_exe = r'C:\Program Files\dotnet\dotnet.exe'
+    if not os.path.isfile(dotnet_exe):
+        dotnet_exe = 'dotnet'
+    dc_dll = os.path.join(repo_root, 'desktop-compat', 'bin', 'Release', 'net9.0', 'STS2DesktopCompat.dll')
+    injector_dll = os.path.join(repo_root, 'desktop-compat', 'Injector', 'bin', 'Release', 'net9.0', 'CompatInjector.dll')
+    if not os.path.isfile(dc_dll) or not os.path.isfile(injector_dll):
+        bcl_src = os.path.join(ORIG_UNPACKED, 'assets', 'dotnet_bcl')
+        run([dotnet_exe, 'build', os.path.join(repo_root, 'desktop-compat', 'STS2DesktopCompat.csproj'), '-c', 'Release', f'-p:Sts2BclDir={bcl_src}'])
+        run([dotnet_exe, 'build', os.path.join(repo_root, 'desktop-compat', 'Injector', 'CompatInjector.csproj'), '-c', 'Release', f'-p:Sts2BclDir={bcl_src}'])
+
+    target_bcl = os.path.join(TARGET_BASE, 'assets', 'dotnet_bcl')
+    os.makedirs(target_bcl, exist_ok=True)
+    shutil.copy2(dc_dll, os.path.join(target_bcl, 'STS2DesktopCompat.dll'))
+    print(f"  [DesktopCompat] copied STS2DesktopCompat.dll ({os.path.getsize(dc_dll)} bytes) -> assets/dotnet_bcl/")
+
+    compat_dir = os.path.join(TARGET_BASE, 'assets', 'compat_packs')
+    orig_compat_dir = os.path.join(ORIG_UNPACKED, 'assets', 'compat_packs')
+    for zname in ('sts2-android-compat.zip', 'sts2-android-offline-bootstrap.zip'):
+        src_z = os.path.join(orig_compat_dir, zname)
+        dst_z = os.path.join(compat_dir, zname)
+        if os.path.isfile(src_z):
+            os.makedirs(compat_dir, exist_ok=True)
+            shutil.copy2(src_z, dst_z)
+        _repack_compat_zip_with_injector(dst_z, injector_dll, dotnet_exe)
+
 def main():
     global ORIG_UNPACKED, ORIG_BACKUP
     parser = argparse.ArgumentParser()
@@ -10012,6 +10440,7 @@ def main():
     parser.add_argument('--base-dir', default=ORIG_UNPACKED, help='Unpacked upstream HD APK directory to patch onto')
     parser.add_argument('--version-name', default='1.0')
     parser.add_argument('--version-code', type=int, default=1000)
+    parser.add_argument('--debuggable', action='store_true', help='Enable android:debuggable="true" for adb run-as debugging (default: false)')
     args = parser.parse_args()
 
     if args.base_dir != ORIG_UNPACKED:
@@ -10073,6 +10502,8 @@ def main():
     patch_v150_features(classes11)
     patch_v154_features(classes11)
     patch_v155_perf_fixes(classes11)
+    patch_v157_perf_optimizations(classes11, debuggable=args.debuggable)
+    patch_desktop_compat_runtime()
     sanity_checks_and_build(new_pkg, tag, desktop_name)
 
 

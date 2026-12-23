@@ -50,6 +50,7 @@ public final class TabletModAssistantHelper {
     public static final int MENU_SHARE_PROFILE = 0xbbb;
     public static final int MENU_IMPORT_PROFILE = 0xbbc;
     public static final int MENU_BISECT_WIZARD = 0xbbe;
+    public static final int MENU_PREFLIGHT_CHECK = 0xbbf;
 
     private static final String SHARE_PREFIX = "STS2MODS:";
     private static final String BISECT_PREFS = "tablet_mod_bisect";
@@ -326,9 +327,12 @@ public final class TabletModAssistantHelper {
             bisectOn ? ExtraSettingsUi.COLOR_WARNING : ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
             24
         );
+        MenuItem preflightItem = menu.add(0, MENU_PREFLIGHT_CHECK, 930,
+            TabletUiHelper.tr(ctx, "兼容性预检（依赖 / 冲突）", "相容性預檢（依賴 / 衝突）", "MOD Preflight Check"));
+        MaterialSymbols.applyMenuIcon(ctx, preflightItem, R.drawable.ic_tune_24, ExtraSettingsUi.COLOR_PRIMARY, 24);
     }
 
-    public static boolean handleProfilesMenuItem(ModsPage page, int itemId) {
+    public static boolean handleProfilesMenuItem(final ModsPage page, int itemId) {
         if (page == null || page.context == null) {
             return false;
         }
@@ -344,7 +348,30 @@ public final class TabletModAssistantHelper {
             showBisectWizardDialog(page);
             return true;
         }
+        if (itemId == MENU_PREFLIGHT_CHECK) {
+            runPreflightFromModsPage(page);
+            return true;
+        }
         return false;
+    }
+
+    private static void runPreflightFromModsPage(final ModsPage page) {
+        if (page == null || page.context == null) {
+            return;
+        }
+        final Context ctx = page.context;
+        if (!(ctx instanceof android.app.Activity)) {
+            return;
+        }
+        final android.app.Activity act = (android.app.Activity) ctx;
+        TabletModPreflightHelper.analyzeCurrentAsync(ctx, report -> {
+            TabletModPreflightHelper.showPreflightDialog(act, report, () -> {
+                try {
+                    page.tabletReloadMods();
+                } catch (Throwable ignored) {
+                }
+            }, null);
+        });
     }
 
     /** 统一风格的「MOD 方案」管理弹窗（横竖屏共用，取代割裂的原生 PopupMenu）。 */
@@ -461,6 +488,19 @@ public final class TabletModAssistantHelper {
                             page.repository.applyModProfile(p.id);
                             page.tabletReloadMods();
                             page.tabletShowMessage(TabletUiHelper.tr(ctx, "已切换至方案：" + p.name, "已切換至方案：" + p.name, "Switched to " + p.name));
+                            if (ctx instanceof android.app.Activity) {
+                                final android.app.Activity act = (android.app.Activity) ctx;
+                                TabletModPreflightHelper.analyzeCurrentAsync(ctx, report -> {
+                                    if (report != null && report.hasAnyIssue()) {
+                                        TabletModPreflightHelper.showPreflightDialog(act, report, () -> {
+                                            try {
+                                                page.tabletReloadMods();
+                                            } catch (Throwable ignored) {
+                                            }
+                                        }, null);
+                                    }
+                                });
+                            }
                         } catch (Throwable t) {
                             page.tabletShowMessage(TabletUiHelper.tr(ctx, "切换方案失败", "切換方案失敗", "Failed to apply profile"));
                         }
@@ -580,8 +620,23 @@ public final class TabletModAssistantHelper {
         r2Lp.topMargin = ExtraSettingsUi.dp(ctx, 8);
         root.addView(row2, r2Lp);
 
+        MaterialButton preflightBtn = makeProfileActionBtn(
+            ctx,
+            TabletUiHelper.tr(ctx, "运行兼容性预检（依赖 / 重复 / 原生库）", "執行相容性預檢", "Run MOD preflight check"),
+            Color.argb(46, 125, 210, 165),
+            ExtraSettingsUi.COLOR_PRIMARY
+        );
+        LinearLayout.LayoutParams r3Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(ctx, 38));
+        r3Lp.topMargin = ExtraSettingsUi.dp(ctx, 8);
+        root.addView(preflightBtn, r3Lp);
+
         final AlertDialog dialog = new MaterialAlertDialogBuilder(ctx).setView(root).show();
         holder[0] = dialog;
+
+        preflightBtn.setOnClickListener(v -> {
+            dialog.dismiss();
+            runPreflightFromModsPage(page);
+        });
 
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         createBtn.setOnClickListener(v -> {
@@ -1086,18 +1141,27 @@ public final class TabletModAssistantHelper {
         TextView v = ExtraSettingsUi.caption(ctx, value);
         v.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
         row.addView(v, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView copyHint = ExtraSettingsUi.text(ctx, TabletUiHelper.tr(ctx, "复制", "複製", "Copy"), 10.5f, ExtraSettingsUi.COLOR_PRIMARY, Typeface.BOLD);
+        final TextView copyHint = ExtraSettingsUi.text(ctx, TabletUiHelper.tr(ctx, "复制", "複製", "Copy"), 10.5f, ExtraSettingsUi.COLOR_PRIMARY, Typeface.BOLD);
         LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cpLp.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
         row.addView(copyHint, cpLp);
+        final Runnable resetCopyLabel = new Runnable() {
+            @Override
+            public void run() {
+                copyHint.setText(TabletUiHelper.tr(ctx, "复制", "複製", "Copy"));
+            }
+        };
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View view) {
                 copyToClipboard(ctx, value);
                 TabletHaptics.vibrateToggle(ctx);
-                if (page != null) {
-                    page.tabletShowMessage(TabletUiHelper.tr(ctx, "已复制 " + label, "已複製 " + label, "Copied " + label));
-                }
+                String msg = TabletUiHelper.tr(ctx, "已复制 " + label, "已複製 " + label, "Copied " + label);
+                // 弹窗内使用系统 Toast（顶层窗口），避免 Snackbar 跑到弹窗遮罩底层被挡住
+                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_SHORT).show();
+                copyHint.setText(TabletUiHelper.tr(ctx, "✓ 已复制", "✓ 已複製", "✓ Copied"));
+                copyHint.removeCallbacks(resetCopyLabel);
+                copyHint.postDelayed(resetCopyLabel, 1400L);
             }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1333,7 +1397,11 @@ public final class TabletModAssistantHelper {
                                     @Override
                                     public void onClick(DialogInterface dialog, int which) {
                                         copyToClipboard(ctx, code);
-                                        page.tabletShowMessage(TabletUiHelper.tr(ctx, "口令已复制到剪贴板", "口令已複製到剪貼簿", "Copied to clipboard"));
+                                        android.widget.Toast.makeText(
+                                            ctx,
+                                            TabletUiHelper.tr(ctx, "口令已复制到剪贴板", "口令已複製到剪貼簿", "Copied to clipboard"),
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show();
                                     }
                                 })
                                 .setPositiveButton(android.R.string.ok, null)

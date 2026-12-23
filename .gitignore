@@ -7,3 +7,13 @@ out_classes.jar
 __pycache__/
 *.pyc
 .DS_Store
+desktop-compat/bin/
+desktop-compat/obj/
+desktop-compat/Injector/bin/
+desktop-compat/Injector/obj/
+desktop-compat/Tests/bin/
+desktop-compat/Tests/obj/
+.trae/
+.trae-html-share-packages/
+.workbuddy/
+.screenshots/

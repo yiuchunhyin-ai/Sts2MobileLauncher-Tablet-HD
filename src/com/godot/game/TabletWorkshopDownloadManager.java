@@ -274,6 +274,8 @@ public final class TabletWorkshopDownloadManager {
     });
 
     private int maxConcurrent = DEFAULT_MAX_CONCURRENT;
+    private volatile boolean gameForeground = false;
+    private final Set<String> autoPausedForGameIds = new java.util.HashSet<>();
     private int activeDownloadWorkers = 0;
     private boolean notifyScheduled = false;
     private long lastNotifyAtMs = 0L;
@@ -1221,6 +1223,92 @@ public final class TabletWorkshopDownloadManager {
         emitMessage(TabletUiHelper.tr(appContext, "已置顶优先下载", "已置頂優先下載", "Moved to front of queue"));
     }
 
+    /** 供 GodotApp 在 onResume/onPause/onDestroy 调用：进入游戏自动暂停工坊下载避免抢 CPU/UFS，退出游戏后自动恢复。 */
+    public static void notifyGameForeground(Context context, boolean active) {
+        if (context == null) {
+            return;
+        }
+        try {
+            TabletWorkshopDownloadManager mgr = getInstance(context);
+            if (mgr != null) {
+                mgr.setGameForeground(active);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public void setGameForeground(boolean active) {
+        if (active) {
+            if (!TabletPerformanceConfig.isAutoPauseDownloadsEnabled(appContext)) {
+                return;
+            }
+            if (gameForeground) {
+                return;
+            }
+            gameForeground = true;
+            ManagerSnapshot snap = null;
+            int pausedCount = 0;
+            synchronized (lock) {
+                for (TaskRecord rec : orderedTasks) {
+                    if (rec.state == TaskState.QUEUED || rec.state == TaskState.RESOLVING_BRANCH || rec.state == TaskState.DOWNLOADING) {
+                        rec.generation++;
+                        rec.state = TaskState.PAUSED;
+                        rec.bytesPerSec = 0L;
+                        rec.etaSeconds = -1L;
+                        rec.statusMessage = TabletUiHelper.tr(appContext, "游戏运行中已自动暂停（退出后恢复）", "遊戲執行中已自動暫停（退出後恢復）", "Auto-paused while playing");
+                        rec.updatedAtMs = System.currentTimeMillis();
+                        if (rec.cancellationToken != null) {
+                            rec.cancellationToken.cancel();
+                        }
+                        if (!TextUtils.isEmpty(rec.publishedFileId)) {
+                            autoPausedForGameIds.add(rec.publishedFileId);
+                        }
+                        pausedCount++;
+                    }
+                }
+                if (pausedCount > 0) {
+                    persistTasksLocked();
+                    snap = buildSnapshotLocked();
+                }
+            }
+            if (snap != null) {
+                dispatchSnapshotNow(snap);
+                ensureServiceRunningIfNeeded(snap);
+                android.util.Log.i("Sts2WsDl", "Auto-paused " + pausedCount + " workshop download(s) for game foreground.");
+            }
+        } else {
+            if (!gameForeground) {
+                return;
+            }
+            gameForeground = false;
+            ManagerSnapshot snap = null;
+            int resumedCount = 0;
+            synchronized (lock) {
+                if (!autoPausedForGameIds.isEmpty()) {
+                    for (TaskRecord rec : orderedTasks) {
+                        if (rec.state == TaskState.PAUSED && autoPausedForGameIds.contains(rec.publishedFileId)) {
+                            if (rec.pendingPrompt == null) {
+                                resetForRequeueLocked(rec);
+                                resumedCount++;
+                            }
+                        }
+                    }
+                    autoPausedForGameIds.clear();
+                    if (resumedCount > 0) {
+                        persistTasksLocked();
+                        pumpQueueLocked();
+                        snap = buildSnapshotLocked();
+                    }
+                }
+            }
+            if (snap != null) {
+                dispatchSnapshotNow(snap);
+                ensureServiceRunningIfNeeded(snap);
+                android.util.Log.i("Sts2WsDl", "Auto-resumed " + resumedCount + " workshop download(s) after game exit.");
+            }
+        }
+    }
+
     public void pauseAll() {
         ManagerSnapshot snap;
         synchronized (lock) {
@@ -2029,6 +2117,9 @@ public final class TabletWorkshopDownloadManager {
                 importResult.installedEntries,
                 SteamWorkshopLibrary.InstallContext.fromDownloadResult(result)
             );
+            if (replaceConflicts) {
+                cleanupStaleSameItemEntries(library, result, importResult.installRoot, scope);
+            }
             repository.finalizeWorkshopModImport(importResult);
             finalized = true;
             SteamWorkshopDownloadCleaner.deleteImportedDownloadDirectory(appContext, result.getOutputDir());
@@ -2465,19 +2556,34 @@ public final class TabletWorkshopDownloadManager {
         }
         String fileId = result.getItem().getPublishedFileId();
         String branch = result.getBranch();
+        // v1.5.9: 同 scope + 同 publishedFileId 且为用户更新操作时，优先匹配同分支；
+        // 若来源在 Steam <-> 补给站或分支之间切换（v1.5.4 补给站默认开启后的高频场景），仍直接返回 UPDATE (1) 自动覆盖，
+        // 避免停在 NEEDS_CONFLICT_ACTION 要求手动点击「使用新 MOD」；不同工坊 ID 撞同 modId 仍走冲突弹窗。
+        boolean matchedCrossSourceOrBranch = false;
         for (SteamWorkshopLibrary.Entry entry : entries) {
             if (entry == null
                 || !TextUtils.equals(entry.publishedFileId, fileId)
-                || !TextUtils.equals(entry.workshopBranch, branch)
                 || !entryBelongsToScope(entry, scope)) {
                 continue;
             }
-            if (fromStation != SOURCE_SUPPLY_STATION.equals(entry.resolutionSource)) {
-                return 2;
+            boolean hasInstalledFiles = !findInstalledModsForWorkshop(repository, entry, scope).isEmpty();
+            if (TextUtils.equals(entry.workshopBranch, branch)) {
+                if (fromStation != SOURCE_SUPPLY_STATION.equals(entry.resolutionSource)) {
+                    if (updateExisting && hasInstalledFiles) {
+                        matchedCrossSourceOrBranch = true;
+                        continue;
+                    }
+                    return 2;
+                }
+                if (updateExisting && hasInstalledFiles) {
+                    target = 1;
+                }
+            } else if (updateExisting && hasInstalledFiles) {
+                matchedCrossSourceOrBranch = true;
             }
-            if (updateExisting && !findInstalledModsForWorkshop(repository, entry, scope).isEmpty()) {
-                target = 1;
-            }
+        }
+        if (target == 0 && matchedCrossSourceOrBranch) {
+            target = 1;
         }
         return target;
     }
@@ -2512,6 +2618,63 @@ public final class TabletWorkshopDownloadManager {
             }
         }
         return matches;
+    }
+
+    /** 跨来源/跨分支自动覆盖更新后，清理同一工坊 ID 的旧分支索引记录与旧目录，避免模组页重复出现两份。 */
+    private static void cleanupStaleSameItemEntries(
+        SteamWorkshopLibrary library,
+        SteamWorkshopDownloader.Result result,
+        File newInstallRoot,
+        SteamWorkshopLibrary.Scope scope
+    ) {
+        if (library == null || result == null || result.getItem() == null || newInstallRoot == null) {
+            return;
+        }
+        try {
+            String fileId = result.getItem().getPublishedFileId();
+            String newBranch = result.getBranch();
+            String newAbs = newInstallRoot.getCanonicalPath();
+            List<SteamWorkshopLibrary.Entry> entries = library.listEntries();
+            if (entries == null) {
+                return;
+            }
+            for (SteamWorkshopLibrary.Entry entry : entries) {
+                if (entry == null
+                    || !TextUtils.equals(entry.publishedFileId, fileId)
+                    || !entryBelongsToScope(entry, scope)
+                    || TextUtils.equals(entry.workshopBranch, newBranch)) {
+                    continue;
+                }
+                if (!TextUtils.isEmpty(entry.installedRootPath)) {
+                    for (String line : entry.installedRootPath.split("\\n")) {
+                        String trimmed = line == null ? "" : line.trim();
+                        if (trimmed.isEmpty()) continue;
+                        File oldDir = new File(trimmed);
+                        if (!isInstallPathUnder(oldDir, scope != null ? scope.rootDir : null)) continue;
+                        if (oldDir.exists() && !oldDir.getCanonicalPath().equals(newAbs)) {
+                            deleteDirQuietly(oldDir);
+                        }
+                    }
+                }
+                library.removeEntry(entry);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void deleteDirQuietly(File dir) {
+        if (dir == null || !dir.exists()) return;
+        File[] children = dir.listFiles();
+        if (children != null) {
+            for (File c : children) {
+                if (c.isDirectory()) {
+                    deleteDirQuietly(c);
+                } else {
+                    c.delete();
+                }
+            }
+        }
+        dir.delete();
     }
 
     private static boolean entryBelongsToScope(SteamWorkshopLibrary.Entry entry, SteamWorkshopLibrary.Scope scope) {

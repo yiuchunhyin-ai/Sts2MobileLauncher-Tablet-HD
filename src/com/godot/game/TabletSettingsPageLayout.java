@@ -431,6 +431,8 @@ public final class TabletSettingsPageLayout {
 
                 reformatLogCardWide(context, logCard);
                 ExtraSettingsUi.addCardSpacing(root, logCard);
+
+                TabletPerformanceConfig.appendSettingsCard(context, root);
                 return;
             }
         }
@@ -440,6 +442,7 @@ public final class TabletSettingsPageLayout {
         ExtraSettingsUi.addCardSpacing(root, lanCard);
         reformatLogCardWide(context, logCard);
         ExtraSettingsUi.addCardSpacing(root, logCard);
+        TabletPerformanceConfig.appendSettingsCard(context, root);
     }
 
     private static void reformatSaveCardWide(Context context, View saveCard) {
@@ -637,9 +640,9 @@ public final class TabletSettingsPageLayout {
             TabletUiHelper.tr(context, "实验性强制高刷（1px LTPO 保活）", "實驗性強制高刷（1px LTPO 保活）", "Experimental force high refresh rate"),
             TabletUiHelper.tr(
                 context,
-                "通过底边 1px 透明保活条防止 LTPO 屏幕降频到 60Hz（默认关闭，略微增加功耗）",
-                "透過底邊 1px 透明保活條防止 LTPO 螢幕降頻到 60Hz（預設關閉，略微增加功耗）",
-                "Keeps LTPO displays active with a 1px transparent strip (default off)"
+                "通过底边 1px 透明保活条防止 LTPO 屏幕降频到 60Hz（默认关闭，会增加耗电与发热，建议仅在需要高刷时开启）",
+                "透過底邊 1px 透明保活條防止 LTPO 螢幕降頻到 60Hz（預設關閉，會增加耗電與發熱）",
+                "Keeps LTPO displays active with a 1px strip (default off; increases power/heat)"
             ),
             TabletDisplayRefreshHelper.isForceHighRefreshEnabled(context),
             new android.widget.CompoundButton.OnCheckedChangeListener() {

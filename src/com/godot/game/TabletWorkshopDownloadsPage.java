@@ -298,7 +298,8 @@ public final class TabletWorkshopDownloadsPage {
             }
         }
         boolean useStation = installedFromStation || SteamWorkshopPreferences.isSupplyStationEnabled(activity);
-        boolean updateExisting = installedFromStation == useStation;
+        // v1.5.9: 更新已安装的同工坊 ID 模组时，即使来源在 Steam <-> 补给站之间切换也默认自动覆盖
+        boolean updateExisting = true;
         boolean needAskBranch = branch.isEmpty();
         SteamWorkshopDownloader.BranchOption baseOption = new SteamWorkshopDownloader.BranchOption(
             branch,

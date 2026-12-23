@@ -425,6 +425,23 @@ public final class TabletCrashDiagnosticsHelper {
                 msg.append("› ").append(err).append("\n");
             }
         }
+        String joinedErr = TextUtils.join("\n", report.errorLines).toLowerCase(Locale.ROOT);
+        if (joinedErr.contains("/proc/self/mem") || joinedErr.contains("monomod_android_patch_code") || joinedErr.contains("permission denied")) {
+            msg.append("\n\n").append(TabletUiHelper.tr(
+                ctx,
+                "💡 检测到补丁写入受限（/proc/self/mem）：部分系统安全策略会拦截 Harmony 动态补丁，可尝试关闭部分重度 Patch 类 MOD 或切换兼容包版本。",
+                "💡 偵測到補丁寫入受限（/proc/self/mem）。",
+                "💡 Harmony patch write restriction detected (/proc/self/mem)."
+            ));
+        }
+        String perfText = TabletLaunchFastPath.formatSummaryText(ctx);
+        if (!TextUtils.isEmpty(perfText)) {
+            msg.append("\n\n⏱ ").append(perfText);
+        }
+        String dcSummary = readDesktopCompatSummary(ctx);
+        if (!TextUtils.isEmpty(dcSummary)) {
+            msg.append("\n\n🧩 ").append(dcSummary);
+        }
 
         AlertDialog.Builder b = new MaterialAlertDialogBuilder(ctx)
             .setTitle(TabletUiHelper.tr(ctx, "启动诊断与安全模式", "啟動診斷與安全模式", "Crash Diagnostics & Safe Mode"))
@@ -513,6 +530,41 @@ public final class TabletCrashDiagnosticsHelper {
         } catch (Exception ignored) {
         }
         return "";
+    }
+
+    private static String readDesktopCompatSummary(Context ctx) {
+        if (ctx == null) {
+            return "";
+        }
+        try {
+            File f = new File(ctx.getFilesDir(), "logs/desktop-compat.log");
+            if (!f.isFile() || f.length() <= 0L) {
+                return "";
+            }
+            List<String> lines = readTailLines(f, 120);
+            List<String> hits = new ArrayList<>();
+            String bootstrapLine = "";
+            for (String line : lines) {
+                if (line.contains("[Bootstrap] ACTIVE")) {
+                    bootstrapLine = line;
+                }
+                if (line.contains("[AsmMiss]") || line.contains("[DllImportMiss]") || line.contains("Mapped '")) {
+                    hits.add(line.length() > 140 ? line.substring(0, 140) + "..." : line);
+                    if (hits.size() >= 5) {
+                        continue;
+                    }
+                }
+            }
+            if (!TextUtils.isEmpty(bootstrapLine)) {
+                hits.add(0, bootstrapLine);
+            }
+            if (hits.isEmpty()) {
+                return "";
+            }
+            return "底层兼容垫片状态：\n• " + TextUtils.join("\n• ", hits);
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     private static List<String> readRecentLines(List<File> files, int maxLines) {

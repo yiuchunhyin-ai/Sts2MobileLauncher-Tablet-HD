@@ -53,8 +53,11 @@ import org.json.JSONObject;
 public final class TabletBootOverlayController {
     private static final String TAG = "Sts2BootOverlay";
     private static final long MIN_VISIBLE_MS = 1600L;
-    private static final long LOG_POLL_INTERVAL_MS = 480L;
-    private static final long PIXEL_CHECK_INTERVAL_MS = 950L;
+    private static final long LOG_POLL_INTERVAL_FAST_MS = 500L;
+    private static final long LOG_POLL_INTERVAL_MED_MS = 1000L;
+    private static final long LOG_POLL_INTERVAL_SLOW_MS = 1500L;
+    private static final long PIXEL_CHECK_INTERVAL_MS = 1500L;
+    private static final long ANIM_FRAME_MIN_MS = 34L; // ~29fps 节流，避免加载期 120Hz 抢占 Godot/Mono 资源
     private static final long FADE_OUT_MS = 520L;
     private static final int REQUIRED_NON_BLACK_FRAMES = 2;
     private static final int LOG_TAIL_MAX_BYTES = 64 * 1024;
@@ -222,7 +225,11 @@ public final class TabletBootOverlayController {
                     return;
                 }
                 pollGodotLogAsync();
-                MAIN.postDelayed(this, LOG_POLL_INTERVAL_MS);
+                long elapsed = SystemClock.elapsedRealtime() - startMs;
+                long nextDelay = elapsed < 5000L
+                    ? LOG_POLL_INTERVAL_FAST_MS
+                    : (elapsed < 20000L ? LOG_POLL_INTERVAL_MED_MS : LOG_POLL_INTERVAL_SLOW_MS);
+                MAIN.postDelayed(this, nextDelay);
             }
         };
 
@@ -868,14 +875,22 @@ public final class TabletBootOverlayController {
             }
         }
 
-        void fadeOutAndDispose(String reason) {
+        void fadeOutAndDispose(final String reason) {
             if (disposed || dismissing) {
                 return;
             }
             dismissing = true;
             stopCallbacks();
-            long elapsed = SystemClock.elapsedRealtime() - startMs;
+            final long elapsed = SystemClock.elapsedRealtime() - startMs;
             Log.i(TAG, "boot_overlay_ms=" + elapsed + " reason=" + reason);
+            final Context appCtx = activity.getApplicationContext();
+            IO.execute(new Runnable() {
+                @Override
+                public void run() {
+                    TabletLaunchFastPath.markLaunchCleanReady(appCtx);
+                    TabletLaunchFastPath.flushLaunchPerfJson(appCtx, elapsed, reason);
+                }
+            });
             if (root == null) {
                 disposeImmediate();
                 return;
@@ -1265,9 +1280,10 @@ public final class TabletBootOverlayController {
         );
     }
 
-    /** 28 颗漂浮余烬微粒背景（预分配数组，零 GC，轻量化硬件加速）。 */
+    /** 16 颗漂浮余烬微粒背景（预分配数组，零 GC，~29fps 节流降低冷启动抢占）。 */
     private static final class SpireParticleFieldView extends View {
-        private static final int COUNT = 28;
+        private static final int COUNT = 16;
+        private long lastFrameMs = 0L;
         private final float[] px = new float[COUNT];
         private final float[] py = new float[COUNT];
         private final float[] speed = new float[COUNT];
@@ -1311,6 +1327,11 @@ public final class TabletBootOverlayController {
             animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastFrameMs < ANIM_FRAME_MIN_MS) {
+                        return;
+                    }
+                    lastFrameMs = now;
                     t = (Float) animation.getAnimatedValue();
                     invalidate();
                 }
@@ -1375,6 +1396,8 @@ public final class TabletBootOverlayController {
         private final android.graphics.Matrix rotMatrix = new android.graphics.Matrix();
         private SweepGradient sweepShader;
         private ValueAnimator animator;
+        private RadialGradient glowShader;
+        private long lastFrameMs = 0L;
         private float progress = 0f;
         private float lastDim = 0f;
         private final int accent;
@@ -1423,6 +1446,11 @@ public final class TabletBootOverlayController {
             animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastFrameMs < ANIM_FRAME_MIN_MS) {
+                        return;
+                    }
+                    lastFrameMs = now;
                     progress = (Float) animation.getAnimatedValue();
                     invalidate();
                 }
@@ -1464,17 +1492,19 @@ public final class TabletBootOverlayController {
                     new float[] { 0f, 0.48f, 0.80f, 0.94f, 1f }
                 );
                 sweepPaint.setShader(sweepShader);
+                glowShader = new RadialGradient(
+                    cx, cy, maxR * 1.15f,
+                    Color.argb(72, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                    Color.TRANSPARENT,
+                    Shader.TileMode.CLAMP
+                );
+                glowPaint.setShader(glowShader);
             }
 
             float pulse = 0.5f + 0.5f * (float) Math.sin(progress * Math.PI * 2.0);
 
-            // 1. 呼吸光晕
-            glowPaint.setShader(new RadialGradient(
-                cx, cy, maxR * (0.95f + pulse * 0.25f),
-                Color.argb((int) (52 + pulse * 34), Color.red(accent), Color.green(accent), Color.blue(accent)),
-                Color.TRANSPARENT,
-                Shader.TileMode.CLAMP
-            ));
+            // 1. 呼吸光晕（复用预构建 Shader，避免每帧分配 RadialGradient）
+            glowPaint.setAlpha((int) (175 + pulse * 80));
             canvas.drawCircle(cx, cy, maxR * (0.95f + pulse * 0.25f), glowPaint);
 
             // 2. 周期扩散能量涟漪环
@@ -1542,6 +1572,7 @@ public final class TabletBootOverlayController {
         private final Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF rect = new RectF();
         private ValueAnimator animator;
+        private long lastFrameMs = 0L;
         private float pos = 0f;
         private final int accent;
         private final int cool;
@@ -1562,6 +1593,11 @@ public final class TabletBootOverlayController {
             animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
                 @Override
                 public void onAnimationUpdate(ValueAnimator animation) {
+                    long now = SystemClock.uptimeMillis();
+                    if (now - lastFrameMs < ANIM_FRAME_MIN_MS) {
+                        return;
+                    }
+                    lastFrameMs = now;
                     pos = (Float) animation.getAnimatedValue();
                     invalidate();
                 }
