@@ -345,6 +345,23 @@ def prepare_clean_target_dir():
         'smali_classes11/com/godot/game/ExtraSettingsRepository.smali',
         'smali_classes11/com/godot/game/DirectoryStatsCalculator.smali',
         'smali_classes11/com/godot/game/DirectoryStatsCalculator$DirectoryStats.smali',
+        # 以下基线文件会被补丁就地修改，必须纳入备份与还原，避免旧版补丁残留跨版本累积
+        'smali_classes11/com/godot/game/AndroidRuntimeEnvironment.smali',
+        'smali_classes11/com/godot/game/FileBrowserActivity.smali',
+        'smali_classes11/com/godot/game/GameLaunchPreparationManager.smali',
+        'smali_classes11/com/godot/game/GamePage$ActionItemView.smali',
+        'smali_classes11/com/godot/game/GodotApp.smali',
+        'smali_classes11/com/godot/game/GodotLaunchRetryActivity.smali',
+        'smali_classes11/com/godot/game/ModsPage$ModIssue.smali',
+        'smali_classes11/com/godot/game/ModsPage$ModSpanSizeLookup.smali',
+        'smali_classes11/com/godot/game/NexusModsStoreActivity.smali',
+        'smali_classes11/com/godot/game/SteamAccountActivity.smali',
+        'smali_classes11/com/godot/game/SteamWorkshopActivity$WorkshopImageLoader.smali',
+        'smali_classes11/com/godot/game/SteamWorkshopActivity$WorkshopSpanSizeLookup.smali',
+        'smali_classes11/com/godot/game/SteamWorkshopLibrary.smali',
+        'smali_classes11/com/godot/game/SteamWorkshopPreferences.smali',
+        'smali_classes11/com/godot/game/Sts2LogcatCollector.smali',
+        'smali_classes11/com/godot/game/TextEditorActivity.smali',
     ]
     for rel in extra_clean_files:
         bak = os.path.join(ORIG_BACKUP, rel)
@@ -10466,6 +10483,15 @@ def main():
     prepare_clean_target_dir()
 
     classes11 = os.path.join(TARGET_BASE, 'smali_classes11', 'com', 'godot', 'game')
+    # 清理历次构建遗留的旧版生成类（非基线 smali），避免已删除/改名的旧类与旧 lambda 残留进新 APK
+    orig_pkg_dir = os.path.join(ORIG_UNPACKED, 'smali_classes11', 'com', 'godot', 'game')
+    baseline_names = set(fn for fn in os.listdir(orig_pkg_dir) if fn.endswith('.smali'))
+    stale_removed = 0
+    for fn in os.listdir(classes11):
+        if fn.endswith('.smali') and fn not in baseline_names:
+            os.remove(os.path.join(classes11, fn))
+            stale_removed += 1
+    print(f"Removed {stale_removed} stale generated smali files before copying fresh ones.")
     for sf in generated_smali:
         shutil.copy2(sf, os.path.join(classes11, os.path.basename(sf)))
     with open(os.path.join(classes11, 'ModsPage$ModSpanSizeLookup.smali'), 'w', encoding='utf-8') as f:
