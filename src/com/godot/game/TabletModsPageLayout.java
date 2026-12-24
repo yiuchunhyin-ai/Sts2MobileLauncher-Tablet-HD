@@ -26,6 +26,8 @@ import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.materialswitch.MaterialSwitch;
 import java.io.File;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -661,6 +663,82 @@ public final class TabletModsPageLayout {
 
     private static String safeStr(String s) {
         return s == null ? "" : s;
+    }
+
+    /**
+     * 横屏两栏工作区专用：按「已保存顺序」构建分组桶，并把真实分组 id 写进扁平列表项。
+     * 基线在横屏走扁平列表时不生成分组桶（currentBuckets 为空、ListItem.bucket 为空），
+     * 拖拽排序会因为找不到桶而直接失效；这里补齐后拖放落点与顺序持久化才能走通。
+     * 返回 true 表示已处理，调用方跳过原有扁平逻辑。
+     */
+    public static boolean buildWideFlatList(ModsPage page, List<ExtraSettingsRepository.ModEntry> mods) {
+        if (page == null) {
+            return false;
+        }
+        String mode = TextUtils.isEmpty(page.sortMode) ? SORT_INSTALLED : page.sortMode;
+        if (!SORT_INSTALLED.equals(mode)) {
+            // 名称/大小排序下顺序由排序规则决定，保持原有扁平排序
+            return false;
+        }
+        try {
+            Method buildGroups = ModsPage.class.getDeclaredMethod("buildModGroups", List.class);
+            buildGroups.setAccessible(true);
+            Object rawBuckets = buildGroups.invoke(page, mods);
+            if (!(rawBuckets instanceof List)) {
+                return false;
+            }
+            List<?> buckets = (List<?>) rawBuckets;
+            Field fCurrent = ModsPage.class.getDeclaredField("currentBuckets");
+            fCurrent.setAccessible(true);
+            Object current = fCurrent.get(page);
+            if (current instanceof List) {
+                @SuppressWarnings("unchecked")
+                List<Object> bucketList = (List<Object>) current;
+                bucketList.clear();
+                bucketList.addAll(buckets);
+            }
+            Field fListItems = ModsPage.class.getDeclaredField("listItems");
+            fListItems.setAccessible(true);
+            Object listItems = fListItems.get(page);
+            if (!(listItems instanceof List)) {
+                return false;
+            }
+            @SuppressWarnings("unchecked")
+            List<Object> items = (List<Object>) listItems;
+            Class<?> bucketClass = Class.forName("com.godot.game.ModsPage$ModGroupBucket");
+            Field fEntries = bucketClass.getDeclaredField("entries");
+            fEntries.setAccessible(true);
+            Field fId = bucketClass.getDeclaredField("id");
+            fId.setAccessible(true);
+            Field fUserCreated = bucketClass.getDeclaredField("userCreated");
+            fUserCreated.setAccessible(true);
+            Class<?> itemClass = Class.forName("com.godot.game.ModsPage$ListItem");
+            Method modFactory = itemClass.getDeclaredMethod("mod", String.class, ExtraSettingsRepository.ModEntry.class);
+            modFactory.setAccessible(true);
+            for (Object bucket : buckets) {
+                if (bucket == null) {
+                    continue;
+                }
+                Object entries = fEntries.get(bucket);
+                if (!(entries instanceof List)) {
+                    continue;
+                }
+                List<?> entryList = (List<?>) entries;
+                if (entryList.isEmpty() && !fUserCreated.getBoolean(bucket)) {
+                    continue;
+                }
+                String id = (String) fId.get(bucket);
+                for (Object entry : entryList) {
+                    if (entry == null) {
+                        continue;
+                    }
+                    items.add(modFactory.invoke(null, id, entry));
+                }
+            }
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     private static long cachedModSize(ExtraSettingsRepository.ModEntry entry) {

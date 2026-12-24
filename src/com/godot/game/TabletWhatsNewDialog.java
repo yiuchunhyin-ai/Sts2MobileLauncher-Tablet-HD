@@ -69,7 +69,7 @@ public final class TabletWhatsNewDialog {
 
     /** 列表之外的额外提示文案（不参与条目编号）。 */
     private static String noticeForVersion(Context ctx, String versionName) {
-        if (versionName != null && (versionName.startsWith("1.6.7") || versionName.startsWith("1.6.6") || versionName.startsWith("1.6.5"))) {
+        if (versionName != null && (versionName.startsWith("1.6.8") || versionName.startsWith("1.6.7") || versionName.startsWith("1.6.6") || versionName.startsWith("1.6.5"))) {
             return TabletUiHelper.tr(
                 ctx,
                 "本版本大概会是这个启动器的最后一个版本。下一个项目是另一款塔 2 启动器的大屏适配版：整体流畅度、MOD 兼容与载入速度都会有质的飞跃，敬请期待！",
@@ -81,6 +81,12 @@ public final class TabletWhatsNewDialog {
     }
 
     private static String[] notesForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.6.8")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "模组：横屏拖拽排序真正可用，拖动后顺序会保存，不再提示「拖拽暂不可用」", "模組：橫屏拖曳排序真正可用，拖曳後順序會保存，不再提示「拖曳暫不可用」", "Mods: landscape drag sorting now works and saves the order"),
+                TabletUiHelper.tr(ctx, "工坊：竖屏底栏不再被裁切或压住列表；检查更新后「可更新」列表立即显示全部条目", "工坊：豎屏底欄不再被裁切或壓住列表；檢查更新後「可更新」列表立即顯示全部條目", "Workshop: portrait bottom bar no longer clipped; the updatable list fills in immediately after a check")
+            };
+        }
         if (versionName != null && versionName.startsWith("1.6.7")) {
             return new String[] {
                 TabletUiHelper.tr(ctx, "模组：任意排序都能长按 ≡ 拖拽排序，不再提示先切到「按更新时间」", "模組：任意排序都能長按 ≡ 拖曳排序，不再提示先切到「按更新時間」", "Mods: drag to reorder with a long press on ≡ in any sort mode"),

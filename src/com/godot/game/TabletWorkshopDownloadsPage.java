@@ -802,6 +802,7 @@ public final class TabletWorkshopDownloadsPage {
         if (activity == null) {
             return out;
         }
+        Set<String> seen = new HashSet<>();
         try {
             if (activity.libraryReady) {
                 List<SteamWorkshopLibrary.Entry> entries = activity.tabletGetLibraryEntries();
@@ -817,12 +818,17 @@ public final class TabletWorkshopDownloadsPage {
                             continue;
                         }
                         out.add(entry);
+                        String id = entry.publishedFileId != null ? entry.publishedFileId.trim() : "";
+                        if (!id.isEmpty()) {
+                            seen.add(id);
+                        }
                     }
-                    return out;
                 }
             }
         } catch (Throwable ignored) {
         }
+        // 刚检查出的更新结果会先落到本地库，活动缓存可能还没刷新：
+        // 这里再从磁盘真源补齐缺失项，避免「提示 5 个更新却只列出 4 个」。
         try {
             SteamWorkshopLibrary library = new SteamWorkshopLibrary(activity);
             List<SteamWorkshopLibrary.Entry> entries = library.listEntries();
@@ -835,6 +841,10 @@ public final class TabletWorkshopDownloadsPage {
                 if (entry == null) {
                     continue;
                 }
+                String id = entry.publishedFileId != null ? entry.publishedFileId.trim() : "";
+                if (!id.isEmpty() && seen.contains(id)) {
+                    continue;
+                }
                 if (!WorkshopUpdateBlockStore.isUpdatableExcludingBlocked(activity, entry)) {
                     continue;
                 }
@@ -842,6 +852,9 @@ public final class TabletWorkshopDownloadsPage {
                     continue;
                 }
                 out.add(entry);
+                if (!id.isEmpty()) {
+                    seen.add(id);
+                }
             }
         } catch (Throwable ignored) {
         }

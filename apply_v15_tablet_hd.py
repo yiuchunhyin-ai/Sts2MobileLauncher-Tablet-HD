@@ -933,6 +933,12 @@ def patch_mods_page(classes11):
 
     if-eqz v1, :cond_rebuild_use_buckets
 
+    invoke-static {p0, v0}, Lcom/godot/game/TabletModsPageLayout;->buildWideFlatList(Lcom/godot/game/ModsPage;Ljava/util/List;)Z
+
+    move-result v1
+
+    if-eqz v1, :cond_flat_done
+
     invoke-interface {v0}, Ljava/util/List;->iterator()Ljava/util/Iterator;
 
     move-result-object v1

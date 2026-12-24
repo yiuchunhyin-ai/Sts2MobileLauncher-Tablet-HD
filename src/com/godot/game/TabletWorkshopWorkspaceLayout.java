@@ -67,8 +67,6 @@ public final class TabletWorkshopWorkspaceLayout {
     private static volatile long sLastCrossNavAtMs = 0L;
     private static final long CROSS_NAV_DEBOUNCE_MS = 350L;
     private static final WeakHashMap<RecyclerView, Boolean> OPTIMIZED_LISTS = new WeakHashMap<>();
-    // 竖屏底栏占位：记录 page 原始底部内边距，避免重复叠加
-    private static final WeakHashMap<View, Integer> PORTRAIT_NAV_BASE_PADDING = new WeakHashMap<>();
 
     /** 全局跨 Activity 切换防抖：切出/切入工坊期间忽略连点或误触相邻菜单项，防止选中椭圆乱跳。 */
     private static boolean shouldThrottleCrossNav(int targetOrder) {
@@ -1103,7 +1101,7 @@ public final class TabletWorkshopWorkspaceLayout {
 
     /**
      * 竖屏底部导航栏：复用主界面同一套菜单（游戏/模组/工坊/版本/诊断/更多），
-     * 插在 page 之上、抽屉遮罩之下，抽屉打开时自动被遮住。
+     * 与内容区放进同一个垂直容器，避免覆盖、裁切与重叠。
      */
     private static BottomNavigationView installPortraitBottomNav(
         final SteamWorkshopActivity activity,
@@ -1111,7 +1109,7 @@ public final class TabletWorkshopWorkspaceLayout {
         final LinearLayout page,
         final Holder h
     ) {
-        if (activity == null || originalRoot == null) {
+        if (activity == null || originalRoot == null || page == null) {
             return null;
         }
         BottomNavigationView nav = new BottomNavigationView(activity);
@@ -1120,7 +1118,8 @@ public final class TabletWorkshopWorkspaceLayout {
             nav.inflateMenu(menuRes);
         }
         nav.setLabelVisibilityMode(NavigationBarView.LABEL_VISIBILITY_LABELED);
-        nav.setMinimumHeight(ExtraSettingsUi.dp(activity, 56));
+        // Material 底栏标准高度 80dp，给图标 + 文字留足空间，避免文字被裁
+        nav.setMinimumHeight(ExtraSettingsUi.dp(activity, 80));
         applyPortraitNavTheme(nav);
         int workshopItemId = activity.getResources().getIdentifier("nav_workshop", "id", activity.getPackageName());
         if (workshopItemId != 0) {
@@ -1143,21 +1142,26 @@ public final class TabletWorkshopWorkspaceLayout {
             }
         });
 
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+        // 内容 + 底栏竖向排列：底栏不再覆盖列表，也不会被屏幕边缘裁切
+        originalRoot.removeView(page);
+        LinearLayout column = ExtraSettingsUi.vertical(activity);
+        column.addView(page, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM
-        );
-        if (originalRoot.getChildCount() > 1) {
-            originalRoot.addView(nav, 1, lp);
-        } else {
-            originalRoot.addView(nav, lp);
-        }
+            0,
+            1f
+        ));
+        column.addView(nav, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        originalRoot.addView(column, 0, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        ));
         try {
             SystemBarInsetsHelper.applySystemBarPadding(nav, false, false, false, true);
         } catch (Throwable ignored) {
         }
-        reserveBottomSpaceForNav(activity, page, nav);
         return nav;
     }
 
@@ -1185,33 +1189,6 @@ public final class TabletWorkshopWorkspaceLayout {
             nav.setItemActiveIndicatorEnabled(true);
         } catch (Throwable ignored) {
         }
-    }
-
-    /** 给内容区留出底栏高度，避免列表最后一项被遮挡。 */
-    private static void reserveBottomSpaceForNav(final SteamWorkshopActivity activity, final LinearLayout page, final BottomNavigationView nav) {
-        if (activity == null || page == null || nav == null) {
-            return;
-        }
-        Integer cached = PORTRAIT_NAV_BASE_PADDING.get(page);
-        if (cached == null) {
-            cached = page.getPaddingBottom();
-            PORTRAIT_NAV_BASE_PADDING.put(page, cached);
-        }
-        final int baseBottom = cached;
-        nav.post(new Runnable() {
-            @Override
-            public void run() {
-                if (activity.destroyed) {
-                    return;
-                }
-                int height = nav.getHeight();
-                if (height <= 0) {
-                    height = ExtraSettingsUi.dp(activity, 80);
-                }
-                page.setPadding(page.getPaddingLeft(), page.getPaddingTop(), page.getPaddingRight(), baseBottom + height);
-                page.requestLayout();
-            }
-        });
     }
 
     /** 主题切换后若未重建界面，兜底刷新竖屏底栏配色。 */
