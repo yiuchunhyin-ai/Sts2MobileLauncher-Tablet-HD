@@ -2130,11 +2130,7 @@ public final class TabletWorkshopDownloadsPage {
         boolean updatableExpanded;
         boolean closing;
         TabletWorkshopDownloadManager.ManagerSnapshot latestSnap;
-        final Runnable updateCheckListener = () -> {
-            if (!closing) {
-                updateUpdateCheckRow();
-            }
-        };
+        final Runnable updateCheckListener = this::handleUpdateCheckStateChanged;
         View headerWrapRef;
         View footerWrapRef;
 
@@ -2679,6 +2675,17 @@ public final class TabletWorkshopDownloadsPage {
                         return false;
                 }
             });
+        }
+
+        private void handleUpdateCheckStateChanged() {
+            if (closing) {
+                return;
+            }
+            updateUpdateCheckRow();
+            // 检查完成后立即重排可更新列表，避免要关掉抽屉再打开才出现新更新
+            if (!TabletWorkshopAutoUpdateHelper.isChecking()) {
+                render(manager.getSnapshot());
+            }
         }
 
         private void updateUpdateCheckRow() {

@@ -1,5 +1,8 @@
 package com.godot.game;
 
+import android.content.ClipData;
+import android.text.TextUtils;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 
 import java.lang.reflect.Field;
@@ -7,61 +10,113 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 /**
- * 模组卡片长按拖拽排序：复用基线 ModsPage 自带的拖拽实现（含分组/顺序持久化），
- * 通过反射调用其私有合成桥 {@code -$$Nest$mstartModDrag}，避免重写排序逻辑。
+ * 模组卡片长按拖拽排序：
+ * 1) 优先直接构造 DragState 并 startDragAndDrop，完全复用基线的拖放与顺序持久化；
+ * 2) 失败时回退到基线私有合成桥 {@code -$$Nest$mstartModDrag}；
+ * 3) 拖拽前自动切回「按更新时间」排序，避免拖动后被名称/大小排序立刻打回原位。
  */
 public final class TabletModsDragHelper {
-    private static Method sStartModDrag;
+    private static Method sStartModDragBridge;
+    private static Method sFindBucketBridge;
+    private static Method sForMod;
     private static Field sCurrentBuckets;
-    private static boolean sUnavailable;
+    private static Class<?> sBucketClass;
+    private static Class<?> sDragStateClass;
+    private static boolean sBridgeUnavailable;
 
     private TabletModsDragHelper() {
     }
 
     /** 长按拖拽把手时调用；返回 true 表示拖拽已开始。 */
     public static boolean startDrag(ModsPage page, View handle, View card, ExtraSettingsRepository.ModEntry entry) {
-        if (page == null || handle == null || card == null || entry == null || sUnavailable) {
+        if (page == null || handle == null || card == null || entry == null) {
             return false;
         }
+        // 名称/大小排序下拖动会被立即重排，先切回按更新时间
         try {
-            Object bucket = findBucket(page, entry);
-            if (bucket == null) {
+            if (!TextUtils.isEmpty(page.sortMode) && !"installed".equals(page.sortMode)) {
+                page.tabletSetSortMode("installed");
+            }
+        } catch (Throwable ignored) {
+        }
+        if (page.selectedModIds != null && !page.selectedModIds.isEmpty()) {
+            return false;
+        }
+        Object bucket = findBucket(page, entry);
+        if (bucket == null) {
+            bucket = findBucketByGroupId(page, entry);
+        }
+        if (bucket == null) {
+            return false;
+        }
+        if (startDirect(handle, card, entry, bucket)) {
+            return true;
+        }
+        return startViaBridge(page, handle, card, entry, bucket);
+    }
+
+    private static boolean startDirect(View handle, View card, ExtraSettingsRepository.ModEntry entry, Object bucket) {
+        try {
+            Object state = buildDragState(entry, bucket);
+            if (state == null) {
                 return false;
             }
-            Method method = resolveStartModDrag();
-            if (method == null) {
-                return false;
+            try {
+                handle.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            } catch (Throwable ignored) {
             }
-            Object result = method.invoke(null, page, handle, card, bucket, entry);
-            return result instanceof Boolean && (Boolean) result;
+            ClipData clip = ClipData.newPlainText("mod_id", entry.modId != null ? entry.modId : "");
+            View.DragShadowBuilder shadow = new View.DragShadowBuilder(card);
+            return handle.startDragAndDrop(clip, shadow, state, 0);
         } catch (Throwable t) {
             return false;
         }
     }
 
-    private static Method resolveStartModDrag() {
-        if (sStartModDrag != null) {
-            return sStartModDrag;
-        }
-        if (sUnavailable) {
+    private static Object buildDragState(ExtraSettingsRepository.ModEntry entry, Object bucket) {
+        try {
+            if (sDragStateClass == null) {
+                sDragStateClass = Class.forName("com.godot.game.ModsPage$DragState");
+            }
+            if (sBucketClass == null) {
+                sBucketClass = Class.forName("com.godot.game.ModsPage$ModGroupBucket");
+            }
+            if (sForMod == null) {
+                Method method = sDragStateClass.getDeclaredMethod("forMod", ExtraSettingsRepository.ModEntry.class, sBucketClass);
+                method.setAccessible(true);
+                sForMod = method;
+            }
+            return sForMod.invoke(null, entry, bucket);
+        } catch (Throwable t) {
             return null;
+        }
+    }
+
+    private static boolean startViaBridge(ModsPage page, View handle, View card, ExtraSettingsRepository.ModEntry entry, Object bucket) {
+        if (sBridgeUnavailable) {
+            return false;
         }
         try {
-            Class<?> bucketClass = Class.forName("com.godot.game.ModsPage$ModGroupBucket");
-            Method method = ModsPage.class.getDeclaredMethod(
-                "-$$Nest$mstartModDrag",
-                ModsPage.class,
-                View.class,
-                View.class,
-                bucketClass,
-                ExtraSettingsRepository.ModEntry.class
-            );
-            method.setAccessible(true);
-            sStartModDrag = method;
-            return method;
+            if (sStartModDragBridge == null) {
+                if (sBucketClass == null) {
+                    sBucketClass = Class.forName("com.godot.game.ModsPage$ModGroupBucket");
+                }
+                Method method = ModsPage.class.getDeclaredMethod(
+                    "-$$Nest$mstartModDrag",
+                    ModsPage.class,
+                    View.class,
+                    View.class,
+                    sBucketClass,
+                    ExtraSettingsRepository.ModEntry.class
+                );
+                method.setAccessible(true);
+                sStartModDragBridge = method;
+            }
+            Object result = sStartModDragBridge.invoke(null, page, handle, card, bucket, entry);
+            return result instanceof Boolean && (Boolean) result;
         } catch (Throwable t) {
-            sUnavailable = true;
-            return null;
+            sBridgeUnavailable = true;
+            return false;
         }
     }
 
@@ -94,5 +149,23 @@ public final class TabletModsDragHelper {
         } catch (Throwable ignored) {
         }
         return null;
+    }
+
+    /** 兜底：按 entry 当前所属分组 id 调用基线 findBucket，解决列表实例与 bucket 条目不同实例的情况。 */
+    private static Object findBucketByGroupId(ModsPage page, ExtraSettingsRepository.ModEntry entry) {
+        try {
+            String groupId = page.tabletGroupIdForEntry(entry);
+            if (TextUtils.isEmpty(groupId)) {
+                return null;
+            }
+            if (sFindBucketBridge == null) {
+                Method method = ModsPage.class.getDeclaredMethod("-$$Nest$mfindBucket", ModsPage.class, String.class);
+                method.setAccessible(true);
+                sFindBucketBridge = method;
+            }
+            return sFindBucketBridge.invoke(null, page, groupId);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 }
