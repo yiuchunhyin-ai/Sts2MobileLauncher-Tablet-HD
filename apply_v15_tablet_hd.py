@@ -9989,8 +9989,87 @@ def patch_v154_features(classes11):
     invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->showMainShell(I)V"""
     if 'getLastSelectedMainTab' in gsa and old_cold_tab in gsa:
         gsa = replace_once(gsa, old_cold_tab, new_cold_tab, 'GameSettingsActivity.showMainShell cold start to nav_game')
-        with open(gsa_path, 'w', encoding='utf-8') as f:
-            f.write(gsa)
+
+    # 旋转 / 重建（savedInstanceState 非空）时恢复当前模块页，冷启动仍固定回游戏首页
+    old_save_state = """    .line 167
+    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onSaveInstanceState(Landroid/os/Bundle;)V"""
+    new_save_state = """    .line 167
+    invoke-super {p0, p1}, Landroidx/appcompat/app/AppCompatActivity;->onSaveInstanceState(Landroid/os/Bundle;)V
+
+    const-string v0, "tablet_current_tab_id"
+
+    iget v1, p0, Lcom/godot/game/GameSettingsActivity;->currentTabId:I
+
+    invoke-virtual {p1, v0, v1}, Landroid/os/Bundle;->putInt(Ljava/lang/String;I)V"""
+    if 'tablet_current_tab_id' not in gsa:
+        gsa = replace_once(gsa, old_save_state, new_save_state, 'GameSettingsActivity.onSaveInstanceState save current tab')
+
+    old_open_locals = """.method private openSettings(Landroid/os/Bundle;)V
+    .locals 1"""
+    new_open_locals = """.method private openSettings(Landroid/os/Bundle;)V
+    .locals 2"""
+    if old_open_locals in gsa:
+        gsa = replace_once(gsa, old_open_locals, new_open_locals, 'GameSettingsActivity.openSettings locals 2')
+
+    old_open_shell = """    .line 153
+    :cond_0
+    invoke-direct {p0}, Lcom/godot/game/GameSettingsActivity;->showMainShell()V
+
+    .line 154
+    invoke-direct {p0, p1}, Lcom/godot/game/GameSettingsActivity;->maybeLaunchGameFromLauncherIntent(Landroid/os/Bundle;)V"""
+    new_open_shell = """    .line 153
+    :cond_0
+    const/4 v0, 0x0
+
+    if-eqz p1, :cond_restore_shell_go
+
+    const-string v0, "tablet_current_tab_id"
+
+    invoke-virtual {p1, v0}, Landroid/os/Bundle;->getInt(Ljava/lang/String;)I
+
+    move-result v0
+
+    :cond_restore_shell_go
+    sget v1, Lcom/godot/game/R$id;->nav_game:I
+
+    if-eq v0, v1, :cond_restore_shell_nav_ok
+
+    sget v1, Lcom/godot/game/R$id;->nav_mods:I
+
+    if-eq v0, v1, :cond_restore_shell_nav_ok
+
+    sget v1, Lcom/godot/game/R$id;->nav_versions:I
+
+    if-eq v0, v1, :cond_restore_shell_nav_ok
+
+    sget v1, Lcom/godot/game/R$id;->nav_settings:I
+
+    if-eq v0, v1, :cond_restore_shell_nav_ok
+
+    sget v1, Lcom/godot/game/R$id;->nav_about:I
+
+    if-eq v0, v1, :cond_restore_shell_nav_ok
+
+    if-eqz v0, :cond_restore_shell_game
+
+    sget v0, Lcom/godot/game/R$id;->nav_about:I
+
+    :cond_restore_shell_nav_ok
+    invoke-direct {p0, v0}, Lcom/godot/game/GameSettingsActivity;->showMainShell(I)V
+
+    goto :goto_restore_shell_done
+
+    :cond_restore_shell_game
+    invoke-direct {p0}, Lcom/godot/game/GameSettingsActivity;->showMainShell()V
+
+    :goto_restore_shell_done
+    .line 154
+    invoke-direct {p0, p1}, Lcom/godot/game/GameSettingsActivity;->maybeLaunchGameFromLauncherIntent(Landroid/os/Bundle;)V"""
+    if ':cond_restore_shell_game' not in gsa:
+        gsa = replace_once(gsa, old_open_shell, new_open_shell, 'GameSettingsActivity.openSettings restore tab after recreate')
+
+    with open(gsa_path, 'w', encoding='utf-8') as f:
+        f.write(gsa)
 
     print("v1.5.4 features patched.")
 
