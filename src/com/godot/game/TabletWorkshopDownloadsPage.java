@@ -180,6 +180,56 @@ public final class TabletWorkshopDownloadsPage {
         return activity != null && DRAWERS.containsKey(activity);
     }
 
+    /** 旋转前记录下载抽屉的页签与列表滚动位置。 */
+    public static int[] captureRotationState(SteamWorkshopActivity activity) {
+        DrawerController drawer = DRAWERS.get(activity);
+        if (drawer == null || drawer.taskList == null) {
+            return null;
+        }
+        int position = 0;
+        int offset = 0;
+        RecyclerView.LayoutManager manager = drawer.taskList.getLayoutManager();
+        if (manager instanceof LinearLayoutManager) {
+            LinearLayoutManager linear = (LinearLayoutManager) manager;
+            int first = linear.findFirstVisibleItemPosition();
+            if (first != RecyclerView.NO_POSITION) {
+                position = first;
+                View child = linear.findViewByPosition(first);
+                if (child != null) {
+                    offset = child.getTop() - drawer.taskList.getPaddingTop();
+                }
+            }
+        }
+        return new int[]{drawer.activeTab, position, offset};
+    }
+
+    /** 旋转后恢复下载抽屉的页签与列表滚动位置。 */
+    public static void applyRotationState(SteamWorkshopActivity activity, int[] state) {
+        if (activity == null || state == null) {
+            return;
+        }
+        final DrawerController drawer = DRAWERS.get(activity);
+        if (drawer == null) {
+            return;
+        }
+        if (drawer.activeTab != state[0]) {
+            drawer.selectTab(state[0]);
+        }
+        final int position = state[1];
+        final int offset = state[2];
+        if (position > 0 && drawer.taskList != null) {
+            drawer.taskList.post(new Runnable() {
+                @Override
+                public void run() {
+                    RecyclerView.LayoutManager manager = drawer.taskList.getLayoutManager();
+                    if (manager instanceof LinearLayoutManager) {
+                        ((LinearLayoutManager) manager).scrollToPositionWithOffset(position, offset);
+                    }
+                }
+            });
+        }
+    }
+
     /** Opens the right-side download manager drawer above the current workshop screen. */
     public static void showDownloadManager(final SteamWorkshopActivity activity) {
         if (activity == null || activity.destroyed || activity.isFinishing()) {

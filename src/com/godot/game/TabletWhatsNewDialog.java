@@ -69,7 +69,7 @@ public final class TabletWhatsNewDialog {
 
     /** 列表之外的额外提示文案（不参与条目编号）。 */
     private static String noticeForVersion(Context ctx, String versionName) {
-        if (versionName != null && versionName.startsWith("1.6.5")) {
+        if (versionName != null && (versionName.startsWith("1.6.6") || versionName.startsWith("1.6.5"))) {
             return TabletUiHelper.tr(
                 ctx,
                 "本版本大概会是这个启动器的最后一个版本。下一个项目是另一款塔 2 启动器的大屏适配版：整体流畅度、MOD 兼容与载入速度都会有质的飞跃，敬请期待！",
@@ -81,6 +81,12 @@ public final class TabletWhatsNewDialog {
     }
 
     private static String[] notesForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.6.6")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "模组：修复横屏长按拖拽把手没反应，长按有震动反馈，非「按更新时间」排序会自动切换后接着拖动", "模組：修復橫屏長按拖曳把手沒反應，長按有震動回饋，非「按更新時間」排序會自動切換後接著拖曳", "Mods: fixed long-press dragging in landscape, now with haptics; non last-updated sorts switch automatically and keep dragging"),
+                TabletUiHelper.tr(ctx, "工坊：旋转屏幕后停在原来的分区与位置，详情、下载管理与搜索词都不再丢失", "工坊：旋轉螢幕後停在原來的分區與位置，詳情、下載管理與搜尋詞都不再遺失", "Workshop: rotation now keeps your section and scroll position, plus detail, download manager and search text")
+            };
+        }
         if (versionName != null && versionName.startsWith("1.6.5")) {
             return new String[] {
                 TabletUiHelper.tr(ctx, "首页：兼容包已装仍显示未安装、工具按钮未居中、竖屏标题被截断", "首頁：相容包已裝仍顯示未安裝、工具按鈕未置中、豎屏標題被截斷", "Home: installed compat pack shown as missing, uncentered tool tiles, truncated portrait title"),

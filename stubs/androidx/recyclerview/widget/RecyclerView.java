@@ -6,6 +6,8 @@ import android.view.View;
 import android.view.ViewGroup;
 
 public class RecyclerView extends ViewGroup {
+    public static final int NO_POSITION = -1;
+
     public RecyclerView(Context context) { super(context); }
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {}
 
