@@ -22,6 +22,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.badge.BadgeDrawable;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.navigation.NavigationBarView;
 import com.google.android.material.navigationrail.NavigationRailView;
@@ -66,6 +67,8 @@ public final class TabletWorkshopWorkspaceLayout {
     private static volatile long sLastCrossNavAtMs = 0L;
     private static final long CROSS_NAV_DEBOUNCE_MS = 350L;
     private static final WeakHashMap<RecyclerView, Boolean> OPTIMIZED_LISTS = new WeakHashMap<>();
+    // 竖屏底栏占位：记录 page 原始底部内边距，避免重复叠加
+    private static final WeakHashMap<View, Integer> PORTRAIT_NAV_BASE_PADDING = new WeakHashMap<>();
 
     /** 全局跨 Activity 切换防抖：切出/切入工坊期间忽略连点或误触相邻菜单项，防止选中椭圆乱跳。 */
     private static boolean shouldThrottleCrossNav(int targetOrder) {
@@ -250,6 +253,7 @@ public final class TabletWorkshopWorkspaceLayout {
         };
 
         NavigationRailView railView;
+        BottomNavigationView bottomNav;
         View sidebarContainer;
         View sidebarDivider;
         LinearLayout drawerHeader;
@@ -1022,7 +1026,15 @@ public final class TabletWorkshopWorkspaceLayout {
 
         // v1.5.4: 横竖屏抽屉均挂载底部固定「免登录下载（补给站）」开关卡片，与模组页底栏对称
         ensureSupplyFooterInDrawer(activity, drawer);
-        if (!h.wideMode || page == null || drawer == null) {
+        if (!h.wideMode || page == null) {
+            // 竖屏补一条与主界面一致的底部导航栏，避免工坊变成没有出口的「孤岛页」
+            if (!h.wideMode && page != null) {
+                h.bottomNav = installPortraitBottomNav(activity, originalRoot, page, h);
+            }
+            h.bind();
+            return originalRoot;
+        }
+        if (drawer == null) {
             h.bind();
             return originalRoot;
         }
@@ -1087,6 +1099,131 @@ public final class TabletWorkshopWorkspaceLayout {
         h.applySidebarVisibility();
         h.bind();
         return root;
+    }
+
+    /**
+     * 竖屏底部导航栏：复用主界面同一套菜单（游戏/模组/工坊/版本/诊断/更多），
+     * 插在 page 之上、抽屉遮罩之下，抽屉打开时自动被遮住。
+     */
+    private static BottomNavigationView installPortraitBottomNav(
+        final SteamWorkshopActivity activity,
+        final FrameLayout originalRoot,
+        final LinearLayout page,
+        final Holder h
+    ) {
+        if (activity == null || originalRoot == null) {
+            return null;
+        }
+        BottomNavigationView nav = new BottomNavigationView(activity);
+        int menuRes = activity.getResources().getIdentifier("menu_extra_settings_nav", "menu", activity.getPackageName());
+        if (menuRes != 0) {
+            nav.inflateMenu(menuRes);
+        }
+        nav.setLabelVisibilityMode(NavigationBarView.LABEL_VISIBILITY_LABELED);
+        nav.setMinimumHeight(ExtraSettingsUi.dp(activity, 56));
+        applyPortraitNavTheme(nav);
+        int workshopItemId = activity.getResources().getIdentifier("nav_workshop", "id", activity.getPackageName());
+        if (workshopItemId != 0) {
+            nav.setSelectedItemId(workshopItemId);
+        }
+        nav.setOnItemSelectedListener(new NavigationBarView.OnItemSelectedListener() {
+            @Override
+            public boolean onNavigationItemSelected(MenuItem item) {
+                if (item == null) {
+                    return false;
+                }
+                if (item.getOrder() == 3) {
+                    if (h.currentScreen != 0) {
+                        activity.tabletShowScreen(0);
+                    }
+                    return true;
+                }
+                openSettingsTabFromWorkshop(activity, item.getOrder());
+                return false;
+            }
+        });
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        );
+        if (originalRoot.getChildCount() > 1) {
+            originalRoot.addView(nav, 1, lp);
+        } else {
+            originalRoot.addView(nav, lp);
+        }
+        try {
+            SystemBarInsetsHelper.applySystemBarPadding(nav, false, false, false, true);
+        } catch (Throwable ignored) {
+        }
+        reserveBottomSpaceForNav(activity, page, nav);
+        return nav;
+    }
+
+    /** 竖屏底栏配色与主界面保持一致。 */
+    private static void applyPortraitNavTheme(BottomNavigationView nav) {
+        if (nav == null) {
+            return;
+        }
+        try {
+            int[][] states = new int[][] {
+                new int[] { android.R.attr.state_checked },
+                new int[] {}
+            };
+            nav.setBackgroundColor(TabletThemeManager.railBackground());
+            nav.setItemIconTintList(new ColorStateList(
+                states,
+                new int[] { TabletThemeManager.railIconActive(), TabletThemeManager.railIconInactive() }
+            ));
+            nav.setItemTextColor(new ColorStateList(
+                states,
+                new int[] { TabletThemeManager.railTextActive(), TabletThemeManager.railTextInactive() }
+            ));
+            nav.setItemRippleColor(ColorStateList.valueOf(TabletThemeManager.railRipple()));
+            nav.setItemActiveIndicatorColor(ColorStateList.valueOf(TabletThemeManager.railIndicator()));
+            nav.setItemActiveIndicatorEnabled(true);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 给内容区留出底栏高度，避免列表最后一项被遮挡。 */
+    private static void reserveBottomSpaceForNav(final SteamWorkshopActivity activity, final LinearLayout page, final BottomNavigationView nav) {
+        if (activity == null || page == null || nav == null) {
+            return;
+        }
+        Integer cached = PORTRAIT_NAV_BASE_PADDING.get(page);
+        if (cached == null) {
+            cached = page.getPaddingBottom();
+            PORTRAIT_NAV_BASE_PADDING.put(page, cached);
+        }
+        final int baseBottom = cached;
+        nav.post(new Runnable() {
+            @Override
+            public void run() {
+                if (activity.destroyed) {
+                    return;
+                }
+                int height = nav.getHeight();
+                if (height <= 0) {
+                    height = ExtraSettingsUi.dp(activity, 80);
+                }
+                page.setPadding(page.getPaddingLeft(), page.getPaddingTop(), page.getPaddingRight(), baseBottom + height);
+                page.requestLayout();
+            }
+        });
+    }
+
+    /** 主题切换后若未重建界面，兜底刷新竖屏底栏配色。 */
+    public static void refreshPortraitNavColors(SteamWorkshopActivity activity) {
+        if (activity == null) {
+            return;
+        }
+        Holder h = HOLDERS.get(activity);
+        if (h == null || h.bottomNav == null) {
+            return;
+        }
+        applyPortraitNavTheme(h.bottomNav);
     }
 
     private static NavigationRailView buildSyncedNavigationRail(final SteamWorkshopActivity activity, final Holder h) {
@@ -1347,6 +1484,9 @@ public final class TabletWorkshopWorkspaceLayout {
             return;
         }
         h.bind();
+        if (h.bottomNav != null) {
+            applyPortraitNavTheme(h.bottomNav);
+        }
         if (pendingOpenDownloadsOnResume) {
             pendingOpenDownloadsOnResume = false;
             MAIN_HANDLER.postDelayed(new Runnable() {

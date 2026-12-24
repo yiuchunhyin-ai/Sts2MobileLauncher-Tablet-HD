@@ -69,7 +69,7 @@ public final class TabletWhatsNewDialog {
 
     /** 列表之外的额外提示文案（不参与条目编号）。 */
     private static String noticeForVersion(Context ctx, String versionName) {
-        if (versionName != null && (versionName.startsWith("1.6.6") || versionName.startsWith("1.6.5"))) {
+        if (versionName != null && (versionName.startsWith("1.6.7") || versionName.startsWith("1.6.6") || versionName.startsWith("1.6.5"))) {
             return TabletUiHelper.tr(
                 ctx,
                 "本版本大概会是这个启动器的最后一个版本。下一个项目是另一款塔 2 启动器的大屏适配版：整体流畅度、MOD 兼容与载入速度都会有质的飞跃，敬请期待！",
@@ -81,6 +81,12 @@ public final class TabletWhatsNewDialog {
     }
 
     private static String[] notesForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.6.7")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "模组：任意排序都能长按 ≡ 拖拽排序，不再提示先切到「按更新时间」", "模組：任意排序都能長按 ≡ 拖曳排序，不再提示先切到「按更新時間」", "Mods: drag to reorder with a long press on ≡ in any sort mode"),
+                TabletUiHelper.tr(ctx, "工坊：竖屏补上底部导航栏，可直接切换游戏 / 模组 / 工坊 / 版本 / 诊断 / 更多", "工坊：豎屏補上底部導覽列，可直接切換遊戲 / 模組 / 工坊 / 版本 / 診斷 / 更多", "Workshop: portrait now has the same bottom navigation as the main screen")
+            };
+        }
         if (versionName != null && versionName.startsWith("1.6.6")) {
             return new String[] {
                 TabletUiHelper.tr(ctx, "模组：修复横屏长按拖拽把手没反应，长按有震动反馈，非「按更新时间」排序会自动切换后接着拖动", "模組：修復橫屏長按拖曳把手沒反應，長按有震動回饋，非「按更新時間」排序會自動切換後接著拖曳", "Mods: fixed long-press dragging in landscape, now with haptics; non last-updated sorts switch automatically and keep dragging"),
