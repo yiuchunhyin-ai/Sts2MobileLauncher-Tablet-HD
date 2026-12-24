@@ -626,7 +626,11 @@ public final class TabletModsPageLayout {
 
     /** 宽屏下统一排序（收藏置顶 + 支持 按名称 / 按更新时间 / 按大小 + 升序/降序切换）。 */
     public static void sortWideMods(final ModsPage page, List<ExtraSettingsRepository.ModEntry> mods) {
-        if (page == null || mods == null || mods.size() <= 1) {
+        if (page == null || mods == null || mods.isEmpty()) {
+            return;
+        }
+        dedupeMods(page, mods);
+        if (mods.size() <= 1) {
             return;
         }
         WorkspaceRefs refs = WORKSPACES.get(page);
@@ -663,6 +667,45 @@ public final class TabletModsPageLayout {
 
     private static String safeStr(String s) {
         return s == null ? "" : s;
+    }
+
+    /**
+     * 同一 MOD 可能同时被扫描到两份（例如本地目录与工坊库各一份），
+     * 列表与侧栏计数统一按 modId 去重，优先保留启用状态的那一条。
+     */
+    private static void dedupeMods(ModsPage page, List<ExtraSettingsRepository.ModEntry> mods) {
+        if (page == null || mods == null || mods.size() <= 1) {
+            return;
+        }
+        LinkedHashMap<String, ExtraSettingsRepository.ModEntry> unique = new LinkedHashMap<>();
+        for (ExtraSettingsRepository.ModEntry entry : mods) {
+            if (entry == null) {
+                continue;
+            }
+            String key = entry.modId != null ? entry.modId.trim().toLowerCase(Locale.ROOT) : "";
+            if (key.isEmpty()) {
+                key = "obj:" + System.identityHashCode(entry);
+            }
+            ExtraSettingsRepository.ModEntry prev = unique.get(key);
+            if (prev == null) {
+                unique.put(key, entry);
+            } else if (isModDisabledEntry(page, prev) && !isModDisabledEntry(page, entry)) {
+                unique.put(key, entry);
+            }
+        }
+        if (unique.size() != mods.size()) {
+            mods.clear();
+            mods.addAll(unique.values());
+        }
+    }
+
+    private static boolean isModDisabledEntry(ModsPage page, ExtraSettingsRepository.ModEntry entry) {
+        try {
+            return page != null && page.repository != null && page.cachedSettings != null
+                && page.repository.isModDisabled(page.cachedSettings, entry);
+        } catch (Throwable t) {
+            return false;
+        }
     }
 
     /**
@@ -793,6 +836,8 @@ public final class TabletModsPageLayout {
         }
         if (!allMods.isEmpty()) {
             TabletModMetaStore.syncScannedMods(refs.context, allMods);
+            // 与列表一致：重复扫描到的同一 MOD 只计一次
+            dedupeMods(page, allMods);
         }
         Set<String> favorites = TabletModMetaStore.getFavorites(refs.context);
         JSONObject settings = page.cachedSettings;

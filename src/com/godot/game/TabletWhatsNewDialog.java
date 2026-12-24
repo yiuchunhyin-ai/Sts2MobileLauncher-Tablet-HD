@@ -69,7 +69,7 @@ public final class TabletWhatsNewDialog {
 
     /** 列表之外的额外提示文案（不参与条目编号）。 */
     private static String noticeForVersion(Context ctx, String versionName) {
-        if (versionName != null && (versionName.startsWith("1.6.8") || versionName.startsWith("1.6.7") || versionName.startsWith("1.6.6") || versionName.startsWith("1.6.5"))) {
+        if (versionName != null && (versionName.startsWith("1.6.9") || versionName.startsWith("1.6.8") || versionName.startsWith("1.6.7") || versionName.startsWith("1.6.6") || versionName.startsWith("1.6.5"))) {
             return TabletUiHelper.tr(
                 ctx,
                 "本版本大概会是这个启动器的最后一个版本。下一个项目是另一款塔 2 启动器的大屏适配版：整体流畅度、MOD 兼容与载入速度都会有质的飞跃，敬请期待！",
@@ -81,6 +81,11 @@ public final class TabletWhatsNewDialog {
     }
 
     private static String[] notesForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.6.9")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "模组：修复「已禁用」筛选下同一 MOD 重复显示", "模組：修復「已停用」篩選下同一 MOD 重複顯示", "Mods: fixed duplicated entries under the Disabled filter")
+            };
+        }
         if (versionName != null && versionName.startsWith("1.6.8")) {
             return new String[] {
                 TabletUiHelper.tr(ctx, "模组：修复横屏拖拽排序无效", "模組：修復橫屏拖曳排序無效", "Mods: fixed drag sorting in landscape"),
