@@ -331,6 +331,7 @@ def prepare_clean_target_dir():
         'smali_classes11/com/godot/game/SteamWorkshopCatalog.smali',
         'smali_classes11/com/godot/game/SteamWorkshopActivity$WorkshopItemHolder.smali',
         'smali_classes11/com/godot/game/ModsPage$ModViewHolder.smali',
+        'smali_classes11/com/godot/game/ModsPage$ModsListAdapter.smali',
         'smali_classes11/com/godot/game/InGameOverlayController.smali',
         'smali_classes11/com/godot/game/WorkshopImageViewerActivity.smali',
         'smali_classes11/com/godot/game/LocalSaveSnapshotManager.smali',
@@ -1878,7 +1879,7 @@ def patch_mods_page(classes11):
     invoke-static {p1}, Lcom/godot/game/TabletModsPageLayout;->dedupeListItemList(Ljava/util/List;)V
 
     new-instance v0, Ljava/util/ArrayList;"""
-    adapter = replace_once(adapter, old_submit_head, new_submit_head, 'ModsPage$ModsListAdapter submit dedupe')
+    adapter = replace_once(adapter, old_submit_head, new_submit_head, 'ModsPage$ModsListAdapter submit dedupe') if 'dedupeListItemList' not in adapter else adapter
     with open(adapter_path, 'w', encoding='utf-8') as f:
         f.write(adapter)
 
