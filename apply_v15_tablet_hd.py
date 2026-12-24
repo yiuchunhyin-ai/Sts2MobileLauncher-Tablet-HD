@@ -1866,7 +1866,23 @@ def patch_mods_page(classes11):
     with open(mvh_path, 'w', encoding='utf-8') as f:
         f.write(mvh)
 
-    print("ModsPage.smali & ModsPage$ModViewHolder.smali patched.")
+    # 最终渲染兜底：提交给列表适配器前按 modId 去重，避免同一 MOD 显示两张卡片
+    adapter_path = os.path.join(classes11, 'ModsPage$ModsListAdapter.smali')
+    with open(adapter_path, 'r', encoding='utf-8') as f:
+        adapter = f.read()
+    old_submit_head = """    .line 2032
+    .local p1, "next":Ljava/util/List;, "Ljava/util/List<Lcom/godot/game/ModsPage$ListItem;>;"
+    new-instance v0, Ljava/util/ArrayList;"""
+    new_submit_head = """    .line 2032
+    .local p1, "next":Ljava/util/List;, "Ljava/util/List<Lcom/godot/game/ModsPage$ListItem;>;"
+    invoke-static {p1}, Lcom/godot/game/TabletModsPageLayout;->dedupeListItemList(Ljava/util/List;)V
+
+    new-instance v0, Ljava/util/ArrayList;"""
+    adapter = replace_once(adapter, old_submit_head, new_submit_head, 'ModsPage$ModsListAdapter submit dedupe')
+    with open(adapter_path, 'w', encoding='utf-8') as f:
+        f.write(adapter)
+
+    print("ModsPage.smali & ModsPage$ModViewHolder.smali & ModsListAdapter.smali patched.")
 
 
 def patch_version_manager_page(classes11):

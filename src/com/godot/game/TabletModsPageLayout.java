@@ -709,6 +709,44 @@ public final class TabletModsPageLayout {
     }
 
     /**
+     * 最终渲染兜底：提交给列表适配器前，同一 MOD（按 modId）只保留一张卡片。
+     * 覆盖筛选、分组、扁平列表等所有构建路径，避免同一 MOD 显示两次。
+     */
+    public static void dedupeListItemList(List<?> items) {
+        if (items == null || items.size() <= 1) {
+            return;
+        }
+        try {
+            Class<?> itemClass = Class.forName("com.godot.game.ModsPage$ListItem");
+            Field fType = itemClass.getDeclaredField("type");
+            fType.setAccessible(true);
+            Field fEntry = itemClass.getDeclaredField("entry");
+            fEntry.setAccessible(true);
+            Set<String> seen = new LinkedHashSet<>();
+            java.util.Iterator<?> iterator = items.iterator();
+            while (iterator.hasNext()) {
+                Object item = iterator.next();
+                if (item == null || fType.getInt(item) != 2) {
+                    continue;
+                }
+                Object entry = fEntry.get(item);
+                if (!(entry instanceof ExtraSettingsRepository.ModEntry)) {
+                    continue;
+                }
+                String modId = ((ExtraSettingsRepository.ModEntry) entry).modId;
+                String key = modId != null ? modId.trim().toLowerCase(Locale.ROOT) : "";
+                if (key.isEmpty()) {
+                    continue;
+                }
+                if (!seen.add(key)) {
+                    iterator.remove();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
      * 横屏两栏工作区专用：按「已保存顺序」构建分组桶，并把真实分组 id 写进扁平列表项。
      * 基线在横屏走扁平列表时不生成分组桶（currentBuckets 为空、ListItem.bucket 为空），
      * 拖拽排序会因为找不到桶而直接失效；这里补齐后拖放落点与顺序持久化才能走通。
