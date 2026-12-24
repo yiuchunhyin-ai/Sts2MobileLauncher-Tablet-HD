@@ -877,7 +877,12 @@ public final class TabletWorkshopCollectionHelper {
                 return;
             }
             selectedTag = "";
-            activity.tabletRequestFirstPage("", false);
+            // 首次进入工坊：无论全部 MOD / 已订阅 / 其它筛选，都不再自动联网刷新，
+            // 只渲染本地缓存首屏；无缓存时由空态卡片提供「重新加载」手动入口。
+            activity.currentQuery = "";
+            activity.showingSubscriptions = false;
+            activity.reloadSubscriptions = false;
+            TabletWorkshopWorkspaceLayout.maybeShowCachedDefaultFirstPage(activity);
             handleOpenDownloadsIntent(activity, activity.getIntent());
             return;
         }
@@ -892,7 +897,13 @@ public final class TabletWorkshopCollectionHelper {
             rebuildTagChips(activity, (LinearLayout) activeTagBar.getChildAt(0));
         }
 
-        activity.tabletRequestFirstPage(savedQuery != null ? savedQuery : "", savedSubs);
+        // 重建（旋转 / 分屏）同样优先恢复本地列表，不自动联网刷新
+        if (!TabletWorkshopTabCacheHelper.restoreLastSession(activity)) {
+            activity.currentQuery = savedQuery != null ? savedQuery : "";
+            activity.showingSubscriptions = savedSubs;
+            activity.reloadSubscriptions = false;
+            TabletWorkshopWorkspaceLayout.maybeShowCachedDefaultFirstPage(activity);
+        }
         if (savedScreen == 1 && !detailId.isEmpty()) {
             new Handler(Looper.getMainLooper()).post(new Runnable() {
                 @Override

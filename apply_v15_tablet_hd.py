@@ -589,6 +589,10 @@ def patch_game_page(classes11):
 
     invoke-static {v1, v0, v2}, Lcom/godot/game/TabletGamePageLayout;->attachTopRightQuickActionsToHeader(Landroid/content/Context;Landroid/widget/LinearLayout;Landroid/view/View;)V
 
+    iget-object v1, p0, Lcom/godot/game/GamePage;->context:Landroid/content/Context;
+
+    invoke-static {v1, v0, v3, v2}, Lcom/godot/game/TabletGamePageLayout;->applyHomeTopBarLayout(Landroid/content/Context;Landroid/widget/LinearLayout;Landroid/view/View;Landroid/view/View;)V
+
     .line 295
     return-object v0"""
     if 'attachTopRightQuickActionsToHeader' not in c:
@@ -766,7 +770,7 @@ def patch_mods_page(classes11):
 
     iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
-    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->useTabletCards(Landroid/content/Context;)Z
 
     move-result v1
 
@@ -801,7 +805,7 @@ def patch_mods_page(classes11):
 
     iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
-    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->useTabletCards(Landroid/content/Context;)Z
 
     move-result v1
 
@@ -971,7 +975,7 @@ def patch_mods_page(classes11):
     new_sort_start = """    .local p1, "mods":Ljava/util/List;, "Ljava/util/List<Lcom/godot/game/ExtraSettingsRepository$ModEntry;>;"
     iget-object v0, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
-    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+    invoke-static {v0}, Lcom/godot/game/TabletModsPageLayout;->useTabletCards(Landroid/content/Context;)Z
 
     move-result v0
 
@@ -1012,7 +1016,7 @@ def patch_mods_page(classes11):
     :cond_3
     iget-object v4, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
-    invoke-static {v4}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+    invoke-static {v4}, Lcom/godot/game/TabletModsPageLayout;->useTabletCards(Landroid/content/Context;)Z
 
     move-result v4
 
@@ -1122,6 +1126,8 @@ def patch_mods_page(classes11):
 
     iget-object v5, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
+    invoke-static {v5, v4, p0}, Lcom/godot/game/TabletModsPageLayout;->attachCompactToolsEntry(Landroid/content/Context;Landroid/view/View;Lcom/godot/game/ModsPage;)V
+
     invoke-static {v5}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
 
     move-result v6
@@ -1159,12 +1165,6 @@ def patch_mods_page(classes11):
     invoke-virtual {v6, v7}, Landroidx/recyclerview/widget/RecyclerView;->setAdapter(Landroidx/recyclerview/widget/RecyclerView$Adapter;)V
 
     iget-object v7, p0, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
-
-    invoke-static {v7}, Lcom/godot/game/ExtraSettingsUi;->isWideLayout(Landroid/content/Context;)Z
-
-    move-result v6
-
-    if-eqz v6, :cond_skip_wide_mods_rv
 
     iget-object v6, p0, Lcom/godot/game/ModsPage;->recyclerView:Landroidx/recyclerview/widget/RecyclerView;
 
@@ -1713,7 +1713,7 @@ def patch_mods_page(classes11):
 
     iget-object v8, v7, Lcom/godot/game/ModsPage;->context:Landroid/content/Context;
 
-    invoke-static {v8}, Lcom/godot/game/TabletModsPageLayout;->isTwoColumnWorkspace(Landroid/content/Context;)Z
+    invoke-static {v8}, Lcom/godot/game/TabletModsPageLayout;->useTabletCards(Landroid/content/Context;)Z
 
     move-result v8
 
@@ -7633,6 +7633,80 @@ def patch_workshop_workspace(classes11):
 
     invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->maybeCacheDefaultFirstPage(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$SearchResult;)V""",
             'SteamWorkshopActivity.showSearchResults SWR cache save',
+        )
+
+    if 'TabletWorkshopWorkspaceLayout;->syncDetailFavoriteButton' not in sw:
+        sw = replace_once(
+            sw,
+            """.method private showItemDetails(Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+    .locals 5
+    .param p1, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+
+    .line 1523""",
+            """.method private showItemDetails(Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+    .locals 5
+    .param p1, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->syncDetailFavoriteButton(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+
+    .line 1523""",
+            'SteamWorkshopActivity.showItemDetails sync favorite star',
+        )
+        sw = replace_once(
+            sw,
+            """    invoke-virtual {p1}, Lcom/godot/game/SteamWorkshopCatalog$Detail;->getItem()Lcom/godot/game/SteamWorkshopCatalog$Item;
+
+    move-result-object v0
+
+    .line 1557
+    .local v0, "item":Lcom/godot/game/SteamWorkshopCatalog$Item;""",
+            """    invoke-virtual {p1}, Lcom/godot/game/SteamWorkshopCatalog$Detail;->getItem()Lcom/godot/game/SteamWorkshopCatalog$Item;
+
+    move-result-object v0
+
+    invoke-static {p0, v0}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->syncDetailFavoriteButton(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+
+    .line 1557
+    .local v0, "item":Lcom/godot/game/SteamWorkshopCatalog$Item;""",
+            'SteamWorkshopActivity.showDetailResult sync favorite star',
+        )
+        sw = replace_once(
+            sw,
+            """.method private showInstalledWorkshopModDetails(Lcom/godot/game/SteamWorkshopCatalog$Item;Lcom/godot/game/SteamWorkshopLibrary$Entry;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+    .locals 9
+    .param p1, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+    .param p2, "entry"    # Lcom/godot/game/SteamWorkshopLibrary$Entry;
+    .param p3, "selected"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    .line 1683""",
+            """.method private showInstalledWorkshopModDetails(Lcom/godot/game/SteamWorkshopCatalog$Item;Lcom/godot/game/SteamWorkshopLibrary$Entry;Lcom/godot/game/ExtraSettingsRepository$ModEntry;)V
+    .locals 9
+    .param p1, "item"    # Lcom/godot/game/SteamWorkshopCatalog$Item;
+    .param p2, "entry"    # Lcom/godot/game/SteamWorkshopLibrary$Entry;
+    .param p3, "selected"    # Lcom/godot/game/ExtraSettingsRepository$ModEntry;
+
+    invoke-static {p0, p1}, Lcom/godot/game/TabletWorkshopWorkspaceLayout;->syncDetailFavoriteButton(Lcom/godot/game/SteamWorkshopActivity;Lcom/godot/game/SteamWorkshopCatalog$Item;)V
+
+    .line 1683""",
+            'SteamWorkshopActivity.showInstalledWorkshopModDetails sync favorite star',
+        )
+
+    if 'TabletSteamAvatarHelper;->attach' not in sw:
+        sw = replace_once(
+            sw,
+            """    invoke-static {p0, v2, v3, v5}, Lcom/godot/game/ExtraSettingsUi;->iconCircle(Landroid/content/Context;III)Landroid/view/View;
+
+    move-result-object v2
+
+    invoke-virtual {v1, v2}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V""",
+            """    invoke-static {p0, v2, v3, v5}, Lcom/godot/game/ExtraSettingsUi;->iconCircle(Landroid/content/Context;III)Landroid/view/View;
+
+    move-result-object v2
+
+    invoke-virtual {v1, v2}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V
+
+    invoke-static {p0, v2}, Lcom/godot/game/TabletSteamAvatarHelper;->attach(Landroid/content/Context;Landroid/view/View;)V""",
+            'SteamWorkshopActivity drawer account avatar',
         )
 
     with open(sw_path, 'w', encoding='utf-8') as f:

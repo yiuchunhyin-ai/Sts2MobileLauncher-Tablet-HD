@@ -624,7 +624,8 @@ public final class TabletThemeManager {
     }
 
     public static int heroTextWarning() {
-        return currentDark ? 0xFFFFE082 : Color.rgb(0x9A, 0x5B, 0x00);
+        // 跟随当前主题主色，避免固定琥珀色在蓝/绿等主题下显得像旧配色残留
+        return ExtraSettingsUi.COLOR_PRIMARY;
     }
 
     public static int heroAccentDot() {

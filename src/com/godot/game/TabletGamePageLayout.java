@@ -2,6 +2,7 @@ package com.godot.game;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.SystemClock;
 import android.text.TextUtils;
@@ -286,6 +287,98 @@ public final class TabletGamePageLayout {
         }
     }
 
+    /** 首页顶栏：标题下方显示版本号；竖屏保持两行（标题独占一行），横屏保持单行。 */
+    public static void applyHomeTopBarLayout(Context context, LinearLayout bar, View title, View steamBtn) {
+        if (context == null || bar == null || title == null) {
+            return;
+        }
+        if ("tablet_home_topbar_ready".equals(bar.getTag())) {
+            return;
+        }
+        ViewGroup titleParent = title.getParent() instanceof ViewGroup ? (ViewGroup) title.getParent() : null;
+        int titleIndex = titleParent != null ? titleParent.indexOfChild(title) : -1;
+        View titleBlock = buildVersionedTitle(context, title);
+
+        if (ExtraSettingsUi.isWideLayout(context)) {
+            // 横屏：原位替换标题为「标题 + 版本号」竖排块，保持原来的位置与权重
+            if (titleParent == bar && titleIndex >= 0) {
+                bar.addView(titleBlock, titleIndex, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            } else {
+                bar.addView(titleBlock, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            bar.setTag("tablet_home_topbar_ready");
+            return;
+        }
+
+        View quickActions = bar.findViewWithTag("tablet_home_quick_actions");
+        try {
+            bar.removeAllViews();
+            bar.setOrientation(LinearLayout.VERTICAL);
+            bar.setGravity(Gravity.START);
+            bar.setTag("tablet_home_topbar_ready");
+
+            LinearLayout titleRow = ExtraSettingsUi.horizontal(context);
+            titleRow.setGravity(Gravity.CENTER_VERTICAL);
+            titleRow.addView(titleBlock, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bar.addView(titleRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout actionRow = ExtraSettingsUi.horizontal(context);
+            actionRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            actionRow.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1f));
+            if (quickActions != null) {
+                actionRow.addView(quickActions, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            if (steamBtn != null) {
+                LinearLayout.LayoutParams steamLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                steamLp.setMarginStart(ExtraSettingsUi.dp(context, 8));
+                actionRow.addView(steamBtn, steamLp);
+            }
+            LinearLayout.LayoutParams actionLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            actionLp.topMargin = ExtraSettingsUi.dp(context, 6);
+            bar.addView(actionRow, actionLp);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 把标题包进竖排块，并在下方补一行小字版本号。 */
+    private static View buildVersionedTitle(Context context, View title) {
+        if (title.getParent() instanceof ViewGroup) {
+            ((ViewGroup) title.getParent()).removeView(title);
+        }
+        LinearLayout column = ExtraSettingsUi.vertical(context);
+        column.setTag("tablet_home_title_col");
+        if (title instanceof TextView) {
+            TextView tv = (TextView) title;
+            tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+        }
+        column.addView(title, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        String version = readVersionName(context);
+        if (!TextUtils.isEmpty(version)) {
+            TextView versionView = ExtraSettingsUi.text(
+                context,
+                "v" + version,
+                11.5f,
+                ExtraSettingsUi.COLOR_MUTED,
+                Typeface.NORMAL
+            );
+            versionView.setTag("tablet_home_version");
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            vLp.topMargin = ExtraSettingsUi.dp(context, 2);
+            column.addView(versionView, vLp);
+        }
+        return column;
+    }
+
+    private static String readVersionName(Context context) {
+        try {
+            android.content.pm.PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return info.versionName == null ? "" : info.versionName.trim();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     /** 在首页右上角「登录 Steam」左侧补充轻量「检查更新」与「白天/深色切换」圆形图标按钮（由 GamePage.buildTopAppBar 直连）。 */
     public static void attachTopRightQuickActionsToHeader(final Context context, LinearLayout headerBar, View steamBtn) {
         if (context == null || headerBar == null || steamBtn == null || !(context instanceof GameSettingsActivity)) {
@@ -510,6 +603,7 @@ public final class TabletGamePageLayout {
             return;
         }
         inner.setOrientation(LinearLayout.HORIZONTAL);
+        // 图标靠左，文字在剩余空间内居中
         inner.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         inner.setPadding(
             ExtraSettingsUi.dp(context, 12),
@@ -517,12 +611,21 @@ public final class TabletGamePageLayout {
             ExtraSettingsUi.dp(context, 10),
             ExtraSettingsUi.dp(context, 8)
         );
+        ViewGroup.LayoutParams innerLp = inner.getLayoutParams();
+        if (innerLp != null) {
+            innerLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            innerLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            if (innerLp instanceof FrameLayout.LayoutParams) {
+                ((FrameLayout.LayoutParams) innerLp).gravity = Gravity.CENTER;
+            }
+            inner.setLayoutParams(innerLp);
+        }
         tile.setMinimumHeight(ExtraSettingsUi.dp(context, 56));
 
         View labelView = inner.getChildAt(1);
         if (labelView instanceof TextView) {
             TextView tv = (TextView) labelView;
-            tv.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            tv.setGravity(Gravity.CENTER);
             tv.setTextSize(13.5f);
             tv.setMaxLines(2);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -574,12 +677,44 @@ public final class TabletGamePageLayout {
             }
         }
 
+        private static volatile long sCompatCheckedAt = 0L;
+        private static volatile boolean sCompatInstalled = false;
+
         private static boolean hasAnyCompatPack(Context ctx) {
+            long now = SystemClock.uptimeMillis();
+            if (sCompatCheckedAt != 0L && now - sCompatCheckedAt < 5000L) {
+                return sCompatInstalled;
+            }
+            boolean installed = queryCompatInstalled(ctx);
+            sCompatInstalled = installed;
+            sCompatCheckedAt = now;
+            return installed;
+        }
+
+        /** 与版本管理页同一口径：优先走 CompatPackManager.listInstalledPacks()，回退到 manifest 目录扫描。 */
+        private static boolean queryCompatInstalled(Context ctx) {
+            if (ctx == null) {
+                return false;
+            }
+            try {
+                Object manager = Class.forName("com.godot.game.CompatPackManager")
+                    .getConstructor(Context.class)
+                    .newInstance(ctx);
+                Object packs = manager.getClass().getMethod("listInstalledPacks").invoke(manager);
+                if (packs instanceof java.util.List && !((java.util.List<?>) packs).isEmpty()) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+            }
             try {
                 java.io.File dir = new java.io.File(ctx.getFilesDir(), "compat_packs");
-                if (dir.isDirectory()) {
-                    java.io.File[] list = dir.listFiles();
-                    return list != null && list.length > 0;
+                java.io.File[] list = dir.listFiles();
+                if (list != null) {
+                    for (java.io.File child : list) {
+                        if (child != null && child.isDirectory() && new java.io.File(child, "compat_manifest.json").isFile()) {
+                            return true;
+                        }
+                    }
                 }
             } catch (Throwable ignored) {
             }

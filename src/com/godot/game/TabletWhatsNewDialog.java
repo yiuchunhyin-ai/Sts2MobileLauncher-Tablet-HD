@@ -35,24 +35,59 @@ public final class TabletWhatsNewDialog {
         if (TextUtils.isEmpty(currentVersion)) {
             return;
         }
+        String[] notes = notesForVersion(activity, currentVersion);
+        final String notice = noticeForVersion(activity, currentVersion);
+        final String marker = currentVersion + "|" + notesSignature(notes) + "|" + (notice == null ? "" : notice.hashCode());
         String lastShown = TabletModMetaStore.getLastWhatsNewVersion(activity);
-        if (currentVersion.equals(lastShown)) {
+        if (marker.equals(lastShown)) {
             return;
         }
         SHOWN_THIS_PROCESS.put(activity, Boolean.TRUE);
         final String versionFinal = currentVersion;
+        final String[] notesFinal = notes;
         activity.getWindow().getDecorView().post(new Runnable() {
             @Override
             public void run() {
                 if (activity.isFinishing() || activity.isDestroyed()) {
                     return;
                 }
-                showDialog(activity, versionFinal);
+                showDialog(activity, versionFinal, notesFinal, notice, marker);
             }
         });
     }
 
+    /** 文案指纹：同版本内修改更新说明后也能再弹一次。 */
+    private static String notesSignature(String[] notes) {
+        int hash = 17;
+        if (notes != null) {
+            for (String note : notes) {
+                hash = hash * 31 + (note == null ? 0 : note.hashCode());
+            }
+        }
+        return Integer.toHexString(hash);
+    }
+
+    /** 列表之外的额外提示文案（不参与条目编号）。 */
+    private static String noticeForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.6.5")) {
+            return TabletUiHelper.tr(
+                ctx,
+                "本版本大概会是这个启动器的最后一个版本。下一个项目是另一款塔 2 启动器的大屏适配版：整体流畅度、MOD 兼容与载入速度都会有质的飞跃，敬请期待！",
+                "本版本大概會是這個啟動器的最後一個版本。下一個專案是另一款塔 2 啟動器的大螢幕適配版：整體流暢度、MOD 相容與載入速度都會有質的飛躍，敬請期待！",
+                "This will likely be the final version of this launcher. Next up: a large-screen adaptation of another Spire 2 launcher, with major gains in smoothness, mod compatibility, and mod load speed. Stay tuned!"
+            );
+        }
+        return "";
+    }
+
     private static String[] notesForVersion(Context ctx, String versionName) {
+        if (versionName != null && versionName.startsWith("1.6.5")) {
+            return new String[] {
+                TabletUiHelper.tr(ctx, "首页：兼容包已装仍显示未安装、工具按钮未居中、竖屏标题被截断", "首頁：相容包已裝仍顯示未安裝、工具按鈕未置中、豎屏標題被截斷", "Home: installed compat pack shown as missing, uncentered tool tiles, truncated portrait title"),
+                TabletUiHelper.tr(ctx, "模组：方案启用数不更新、新增一键启禁、横屏补上长按拖拽排序、竖屏与横屏风格统一；导入 / 一键启禁 / 重新扫描 / 冲突排障 / 兼容性预检集中到顶栏「工具」下拉", "模組：方案啟用數不更新、新增一鍵啟禁、橫屏補上長按拖曳排序、豎屏與橫屏風格統一；匯入 / 一鍵啟禁 / 重新掃描 / 衝突排障 / 相容性預檢集中到頂欄「工具」下拉", "Mods: stale profile counts, one-tap enable/disable, drag sorting in landscape, unified portrait style; import, bulk toggles, rescan, bisect and preflight moved into the new Tools dropdown"),
+                TabletUiHelper.tr(ctx, "工坊：进入不再自动刷新、竖屏补上 1/2 列切换、账号行显示 Steam 头像、修复收藏状态串页", "工坊：進入不再自動重新整理、豎屏補上 1/2 欄切換、帳號列顯示 Steam 頭像、修復收藏狀態串頁", "Workshop: no auto-refresh on entry, 1/2-column toggle in portrait, Steam avatar in account row, fixed favorite state leaking")
+            };
+        }
         if (versionName != null && versionName.startsWith("1.5.2")) {
             return new String[] {
                 TabletUiHelper.tr(ctx, "修复浅色主题下状态栏时间与图标看不清", "修復淺色主題下狀態列時間與圖示看不清", "Fixed status bar icons being hard to see in light mode"),
@@ -80,7 +115,7 @@ public final class TabletWhatsNewDialog {
         };
     }
 
-    private static void showDialog(final Context ctx, final String versionName) {
+    private static void showDialog(final Context ctx, final String versionName, final String[] notes, final String notice, final String marker) {
         LinearLayout root = ExtraSettingsUi.vertical(ctx);
         int padH = ExtraSettingsUi.dp(ctx, 22);
         root.setPadding(padH, ExtraSettingsUi.dp(ctx, 18), padH, ExtraSettingsUi.dp(ctx, 6));
@@ -110,9 +145,13 @@ public final class TabletWhatsNewDialog {
 
         ScrollView scroll = new ScrollView(ctx);
         LinearLayout list = ExtraSettingsUi.vertical(ctx);
-        String[] notes = notesForVersion(ctx, versionName);
-        for (int i = 0; i < notes.length; i++) {
-            addSimpleRow(ctx, list, notes[i], i > 0);
+        if (notes != null) {
+            for (int i = 0; i < notes.length; i++) {
+                addSimpleRow(ctx, list, notes[i], i > 0);
+            }
+        }
+        if (!TextUtils.isEmpty(notice)) {
+            addNoticeBlock(ctx, list, notice);
         }
 
         scroll.addView(list, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -126,16 +165,47 @@ public final class TabletWhatsNewDialog {
             .setPositiveButton(TabletUiHelper.tr(ctx, "知道了", "知道了", "Got it"), new DialogInterface.OnClickListener() {
                 @Override
                 public void onClick(DialogInterface dialog, int which) {
-                    TabletModMetaStore.setLastWhatsNewVersion(ctx, versionName);
+                    TabletModMetaStore.setLastWhatsNewVersion(ctx, marker);
                 }
             })
             .setOnCancelListener(new DialogInterface.OnCancelListener() {
                 @Override
                 public void onCancel(DialogInterface dialog) {
-                    TabletModMetaStore.setLastWhatsNewVersion(ctx, versionName);
+                    TabletModMetaStore.setLastWhatsNewVersion(ctx, marker);
                 }
             })
             .show();
+    }
+
+    private static void addNoticeBlock(Context ctx, LinearLayout parent, String text) {
+        LinearLayout box = ExtraSettingsUi.vertical(ctx);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(TabletThemeManager.primaryTint(56, 30));
+        bg.setCornerRadius(ExtraSettingsUi.dp(ctx, 12));
+        bg.setStroke(ExtraSettingsUi.dp(ctx, 1), ExtraSettingsUi.COLOR_PRIMARY);
+        box.setBackground(bg);
+        int ph = ExtraSettingsUi.dp(ctx, 13);
+        int pv = ExtraSettingsUi.dp(ctx, 11);
+        box.setPadding(ph, pv, ph, pv);
+
+        TextView label = ExtraSettingsUi.text(
+            ctx,
+            TabletUiHelper.tr(ctx, "提示", "提示", "Note"),
+            11f,
+            ExtraSettingsUi.COLOR_PRIMARY,
+            Typeface.BOLD
+        );
+        box.addView(label);
+
+        TextView tv = ExtraSettingsUi.text(ctx, text, 13f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.NORMAL);
+        tv.setLineSpacing(ExtraSettingsUi.dp(ctx, 2), 1f);
+        LinearLayout.LayoutParams tvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tvLp.topMargin = ExtraSettingsUi.dp(ctx, 6);
+        box.addView(tv, tvLp);
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = ExtraSettingsUi.dp(ctx, 10);
+        parent.addView(box, lp);
     }
 
     private static void addSimpleRow(Context ctx, LinearLayout parent, String text, boolean topMargin) {

@@ -68,6 +68,11 @@ public final class TabletModsPageLayout {
             && context.getResources().getConfiguration().screenWidthDp >= 900;
     }
 
+    /** 卡片样式统一：横屏两列工作区与竖屏单列都使用新版模组卡片，保证横竖屏观感一致。 */
+    public static boolean useTabletCards(Context context) {
+        return context != null;
+    }
+
     private static final class OptionRow {
         final LinearLayout root;
         final TextView label;
@@ -273,21 +278,6 @@ public final class TabletModsPageLayout {
         profLp.bottomMargin = ExtraSettingsUi.dp(context, 8);
         sidebar.addView(profilesCardBtn, profLp);
 
-        MaterialButton importBtn = buildSidebarPrimaryButton(
-            context,
-            TabletUiHelper.tr(context, "导入 MOD", "匯入 MOD", "Import MOD"),
-            R.drawable.ic_upload_file_24
-        );
-        importBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (page.actions != null) {
-                    page.actions.requestImportMod();
-                }
-            }
-        });
-        sidebar.addView(importBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(context, 40)));
-
         rootColumn.addView(sidebar, new LinearLayout.LayoutParams(ExtraSettingsUi.dp(context, 214), ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 左侧与右侧 1dp 分隔线
@@ -434,22 +424,15 @@ public final class TabletModsPageLayout {
         checkLp.setMarginEnd(ExtraSettingsUi.dp(context, 8));
         rightActs.addView(checkUpdateBtn, checkLp);
 
-        MaterialButton rescanBtn = buildHeaderRescanButton(context);
-        rescanBtn.setOnClickListener(new View.OnClickListener() {
+        MaterialButton toolsBtn = buildHeaderToolsButton(context);
+        toolsBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                TabletModCoverLoader.invalidateAndReload(context, new Runnable() {
-                    @Override
-                    public void run() {
-                        if (page.adapter != null) {
-                            page.adapter.notifyDataSetChanged();
-                        }
-                    }
-                });
-                page.tabletReloadMods();
+                TabletHaptics.performClick(v);
+                TabletModAssistantHelper.showModToolsMenu(page, v);
             }
         });
-        rightActs.addView(rescanBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ExtraSettingsUi.dp(context, 36)));
+        rightActs.addView(toolsBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ExtraSettingsUi.dp(context, 36)));
 
         LinearLayout.LayoutParams raLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         raLp.setMarginStart(ExtraSettingsUi.dp(context, 12));
@@ -976,6 +959,22 @@ public final class TabletModsPageLayout {
         body.addView(tagsRow, tagsLp);
 
         row.addView(body, bodyLp);
+
+        // 拖拽排序把手：长按后触发与竖屏一致的拖拽排序
+        TextView dragHandle = ExtraSettingsUi.text(context, "≡", 20f, ExtraSettingsUi.COLOR_MUTED, Typeface.BOLD);
+        dragHandle.setTag("drag_handle");
+        dragHandle.setGravity(Gravity.CENTER);
+        dragHandle.setClickable(true);
+        dragHandle.setFocusable(true);
+        dragHandle.setContentDescription(TabletUiHelper.tr(context, "长按拖拽排序", "長按拖曳排序", "Long press to reorder"));
+        LinearLayout.LayoutParams handleLp = new LinearLayout.LayoutParams(
+            ExtraSettingsUi.dp(context, 28),
+            ExtraSettingsUi.dp(context, 36)
+        );
+        handleLp.gravity = Gravity.CENTER_VERTICAL;
+        handleLp.setMarginStart(ExtraSettingsUi.dp(context, 4));
+        row.addView(dragHandle, handleLp);
+
         card.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
     }
@@ -1038,6 +1037,29 @@ public final class TabletModsPageLayout {
 
         // 卡片边框与底色（统一沿用当前 App 配色）
         applyWideCardStyle(ctx, card, enabled, selected, hasIssues);
+
+        final TextView dragHandle = card.findViewWithTag("drag_handle");
+        if (dragHandle != null) {
+            dragHandle.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    return TabletModsDragHelper.startDrag(page, dragHandle, card, entry);
+                }
+            });
+            dragHandle.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    boolean curEnabled = enabled;
+                    if (page.cachedSettings != null && page.repository != null) {
+                        try {
+                            curEnabled = !page.repository.isModDisabled(page.cachedSettings, entry);
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    TabletModAssistantHelper.showModDetailDialog(page, entry, curEnabled);
+                }
+            });
+        }
 
         // 点击卡片：多选模式切换选中；否则弹出完整详情弹窗
         card.setOnClickListener(new View.OnClickListener() {
@@ -1469,25 +1491,6 @@ public final class TabletModsPageLayout {
         return box;
     }
 
-    private static MaterialButton buildSidebarPrimaryButton(Context ctx, String text, int iconRes) {
-        MaterialButton btn = new MaterialButton(ctx);
-        btn.setText(text);
-        btn.setTextSize(13f);
-        btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        btn.setTextColor(ExtraSettingsUi.COLOR_ON_PRIMARY);
-        btn.setBackgroundTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY));
-        btn.setCornerRadius(ExtraSettingsUi.dp(ctx, 11));
-        btn.setMinHeight(0);
-        btn.setMinWidth(0);
-        btn.setInsetTop(0);
-        btn.setInsetBottom(0);
-        btn.setSingleLine(true);
-        if (iconRes != 0) {
-            MaterialSymbols.applyButtonIcon(btn, iconRes, ColorStateList.valueOf(ExtraSettingsUi.COLOR_ON_PRIMARY), 17);
-        }
-        return btn;
-    }
-
     private static MaterialButton buildSidebarOutlineButton(Context ctx, String text, int iconRes) {
         MaterialButton btn = new MaterialButton(ctx);
         btn.setText(text);
@@ -1593,9 +1596,10 @@ public final class TabletModsPageLayout {
         return btn;
     }
 
-    private static MaterialButton buildHeaderRescanButton(Context ctx) {
+    /** 横屏顶栏「工具」入口：导入 MOD / 一键启禁 / 重新扫描 / 冲突二分排障 / 兼容性预检。 */
+    private static MaterialButton buildHeaderToolsButton(Context ctx) {
         MaterialButton btn = new MaterialButton(ctx);
-        btn.setText(TabletUiHelper.tr(ctx, "重新扫描", "重新掃描", "Rescan"));
+        btn.setText(TabletUiHelper.tr(ctx, "工具", "工具", "Tools"));
         btn.setTextSize(12.5f);
         btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         btn.setTextColor(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT);
@@ -1609,8 +1613,92 @@ public final class TabletModsPageLayout {
         btn.setInsetBottom(0);
         btn.setSingleLine(true);
         btn.setPadding(ExtraSettingsUi.dp(ctx, 12), 0, ExtraSettingsUi.dp(ctx, 12), 0);
-        MaterialSymbols.applyButtonIcon(btn, R.drawable.ic_sync_24, ColorStateList.valueOf(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT), 16);
+        MaterialSymbols.applyButtonIcon(btn, R.drawable.ic_build_24, ColorStateList.valueOf(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT), 16);
         return btn;
+    }
+
+    /**
+     * 竖屏 / 窄横屏：在图标 chips 行末尾追加「工具」图标入口。
+     * 需在 applyWideHeader 之前调用，窄横屏时会被一并提取进第二行。
+     */
+    public static void attachCompactToolsEntry(Context context, View compactActionsView, final ModsPage page) {
+        if (context == null || page == null || !(compactActionsView instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup group = (ViewGroup) compactActionsView;
+        HorizontalScrollView hsv = null;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof HorizontalScrollView) {
+                hsv = (HorizontalScrollView) child;
+                break;
+            }
+        }
+        if (hsv == null || hsv.getChildCount() == 0 || !(hsv.getChildAt(0) instanceof LinearLayout)) {
+            return;
+        }
+        LinearLayout row = (LinearLayout) hsv.getChildAt(0);
+        if (row.findViewWithTag("tablet_mod_tools_entry") != null) {
+            return;
+        }
+        // 「重新扫描 / 导入 MOD」已收进工具下拉，隐藏基线 chips 里的重复入口
+        hideBaselineToolChips(context, row);
+        MaterialButton btn = new MaterialButton(context);
+        btn.setTag("tablet_mod_tools_entry");
+        btn.setContentDescription(TabletUiHelper.tr(context, "模组工具", "模組工具", "MOD tools"));
+        btn.setGravity(Gravity.CENTER);
+        btn.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        btn.setIconPadding(0);
+        btn.setMinWidth(0);
+        btn.setMinHeight(0);
+        btn.setInsetTop(0);
+        btn.setInsetBottom(0);
+        btn.setPadding(0, 0, 0, 0);
+        btn.setBackgroundTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_SURFACE));
+        btn.setStrokeColor(ColorStateList.valueOf(TabletThemeManager.subtleStroke()));
+        btn.setStrokeWidth(ExtraSettingsUi.dp(context, 1));
+        btn.setCornerRadius(ExtraSettingsUi.dp(context, 10));
+        MaterialSymbols.applyButtonIcon(
+            btn,
+            R.drawable.ic_build_24,
+            ColorStateList.valueOf(ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT),
+            18
+        );
+        btn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                TabletHaptics.performClick(v);
+                TabletModAssistantHelper.showModToolsMenu(page, v);
+            }
+        });
+        int size = ExtraSettingsUi.dp(context, 36);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(size, size);
+        lp.setMarginStart(ExtraSettingsUi.dp(context, 8));
+        row.addView(btn, lp);
+    }
+
+    /** 隐藏基线 chips 行里的「重新扫描 / 导入 MOD」按钮（文案随语言变化，做多语言匹配）。 */
+    private static void hideBaselineToolChips(Context ctx, LinearLayout row) {
+        if (ctx == null || row == null) {
+            return;
+        }
+        for (int i = row.getChildCount() - 1; i >= 0; i--) {
+            View child = row.getChildAt(i);
+            if (!(child instanceof TextView)) {
+                continue;
+            }
+            CharSequence raw = ((TextView) child).getText();
+            if (raw == null) {
+                continue;
+            }
+            String label = raw.toString().trim();
+            boolean rescan = "重新扫描".equals(label) || "重新掃描".equals(label) || "Rescan".equalsIgnoreCase(label);
+            boolean importMod = label.contains("导入") || label.contains("匯入") || label.contains("導入")
+                || label.toLowerCase(Locale.ROOT).contains("import");
+            if (rescan || importMod) {
+                row.removeViewAt(i);
+            }
+        }
     }
 
     private static void detachFromParent(View view) {
@@ -1759,6 +1847,21 @@ public final class TabletModsPageLayout {
                 ));
             }
         }
+        tintMaterialSwitches(topBar);
+    }
+
+    /** 基线「允许加载 MOD」开关未走主题着色，这里统一补一遍，避免残留旧红色。 */
+    private static void tintMaterialSwitches(View view) {
+        if (view instanceof MaterialSwitch) {
+            TabletThemeManager.tintSwitch((MaterialSwitch) view);
+            return;
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                tintMaterialSwitches(group.getChildAt(i));
+            }
+        }
     }
 
     private static LinearLayout buildSidebarMasterSwitchCard(Context context, List<View> switchChildren) {
@@ -1777,6 +1880,9 @@ public final class TabletModsPageLayout {
             detachFromParent(child);
             if (child instanceof CompoundButton) {
                 foundSwitch = (CompoundButton) child;
+                if (child instanceof MaterialSwitch) {
+                    TabletThemeManager.tintSwitch((MaterialSwitch) child);
+                }
                 child.setScaleX(0.84f);
                 child.setScaleY(0.84f);
                 child.setPadding(0, 0, 0, 0);
@@ -1831,6 +1937,9 @@ public final class TabletModsPageLayout {
             );
             if (child instanceof CompoundButton) {
                 foundSwitch = (CompoundButton) child;
+                if (child instanceof MaterialSwitch) {
+                    TabletThemeManager.tintSwitch((MaterialSwitch) child);
+                }
                 child.setScaleX(0.86f);
                 child.setScaleY(0.86f);
                 child.setPadding(0, 0, 0, 0);
@@ -1862,17 +1971,17 @@ public final class TabletModsPageLayout {
     }
 
     public static void configureWideRecyclerView(Context context, RecyclerView recyclerView, ModsPage page) {
-        int spanCount = 2;
+        boolean twoCol = isTwoColumnWorkspace(context);
+        int spanCount = twoCol || ExtraSettingsUi.isWideLayout(context) ? 2 : 1;
         GridLayoutManager glm = new GridLayoutManager(context, spanCount);
         glm.setSpanSizeLookup(new ModsPage.ModSpanSizeLookup(page, spanCount));
         recyclerView.setLayoutManager(glm);
 
-        boolean twoCol = isTwoColumnWorkspace(context);
-        int hPad = ExtraSettingsUi.dp(context, twoCol ? 22 : 24);
-        int topPad = ExtraSettingsUi.dp(context, twoCol ? 6 : 10);
+        int hPad = ExtraSettingsUi.dp(context, twoCol ? 22 : (spanCount == 1 ? 16 : 24));
+        int topPad = ExtraSettingsUi.dp(context, twoCol ? 6 : (spanCount == 1 ? 8 : 10));
         int botPad = ExtraSettingsUi.dp(context, 96);
         recyclerView.setPadding(hPad, topPad, hPad, botPad);
-        recyclerView.addItemDecoration(new GridSpacingItemDecoration(ExtraSettingsUi.dp(context, 12.0f)));
+        recyclerView.addItemDecoration(new GridSpacingItemDecoration(ExtraSettingsUi.dp(context, spanCount == 1 ? 10.0f : 12.0f)));
     }
 
     public static FrameLayout.LayoutParams buildWideBottomPanelParams(Context context) {

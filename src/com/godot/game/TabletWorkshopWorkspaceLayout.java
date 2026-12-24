@@ -56,6 +56,8 @@ public final class TabletWorkshopWorkspaceLayout {
     private static final int COLOR_STAR_GOLD = Color.rgb(245, 202, 118);
 
     private static final WeakHashMap<SteamWorkshopActivity, Holder> HOLDERS = new WeakHashMap<>();
+    // 详情页星标在 Holder 建立前创建，单独登记，保证切换 MOD 时能同步收藏状态
+    private static final WeakHashMap<SteamWorkshopActivity, TextView> DETAIL_FAV_BTNS = new WeakHashMap<>();
     private static final ExecutorService HISTORY_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private static volatile boolean pendingOpenDownloadsOnResume = false;
@@ -437,15 +439,17 @@ public final class TabletWorkshopWorkspaceLayout {
     // --- Column layout toggle (1 col list / 2 col grid) ---
 
     public static int getListColumns(Context ctx) {
-        if (ctx == null || !ExtraSettingsUi.isWideLayout(ctx)) {
+        if (ctx == null) {
             return 1;
         }
         try {
+            // 横屏默认两列、竖屏默认单列；用户切换后横竖屏共用同一记忆值
+            int defaultCols = ExtraSettingsUi.isWideLayout(ctx) ? 2 : 1;
             int saved = ctx.getSharedPreferences(PREFS_WORKSHOP, Context.MODE_PRIVATE)
-                .getInt(KEY_LIST_COLUMNS, 2);
+                .getInt(KEY_LIST_COLUMNS, defaultCols);
             return saved == 1 ? 1 : 2;
         } catch (Throwable ignored) {
-            return 2;
+            return ExtraSettingsUi.isWideLayout(ctx) ? 2 : 1;
         }
     }
 
@@ -463,7 +467,7 @@ public final class TabletWorkshopWorkspaceLayout {
     }
 
     public static void attachColumnToggleButton(final SteamWorkshopActivity activity, LinearLayout barRow) {
-        if (activity == null || barRow == null || !ExtraSettingsUi.isWideLayout(activity)) {
+        if (activity == null || barRow == null) {
             return;
         }
         if (barRow.findViewWithTag(TAG_COL_TOGGLE_BTN) != null) {
@@ -556,9 +560,22 @@ public final class TabletWorkshopWorkspaceLayout {
                 ));
             }
         });
+        // 星标在 HOLDERS 建立之前创建，必须独立登记，否则切换 MOD 时永远拿不到这个按钮
+        DETAIL_FAV_BTNS.put(activity, favBtn);
         Holder h = HOLDERS.get(activity);
         if (h != null) {
             h.detailFavBtn = favBtn;
+        }
+        // 重建顶栏时按当前详情项初始化一次，避免默认空心覆盖真实状态
+        SteamWorkshopCatalog.Item initialItem = h != null ? h.currentDetailItem : null;
+        if (initialItem == null && activity.lastDetailResult != null) {
+            initialItem = activity.lastDetailResult.getItem();
+        }
+        if (initialItem == null && activity.pendingDetail != null) {
+            initialItem = activity.pendingDetail;
+        }
+        if (initialItem != null) {
+            applyStarVisual(favBtn, TabletWorkshopFavoritesStore.isFavorite(activity.getApplicationContext(), initialItem));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sz, sz);
         // Place right before "Open in Steam" icon
@@ -573,10 +590,44 @@ public final class TabletWorkshopWorkspaceLayout {
         Holder h = HOLDERS.get(activity);
         if (h != null) {
             h.currentDetailItem = item;
-            if (h.detailFavBtn != null && item != null) {
-                applyStarVisual(h.detailFavBtn, TabletWorkshopFavoritesStore.isFavorite(activity.getApplicationContext(), item));
+        }
+        if (item == null) {
+            return;
+        }
+        TextView favBtn = DETAIL_FAV_BTNS.get(activity);
+        if (favBtn == null && h != null) {
+            favBtn = h.detailFavBtn;
+        }
+        if (favBtn == null) {
+            favBtn = findDetailFavButton(activity.getWindow() != null ? activity.getWindow().getDecorView() : null);
+        }
+        if (favBtn == null) {
+            return;
+        }
+        DETAIL_FAV_BTNS.put(activity, favBtn);
+        if (h != null) {
+            h.detailFavBtn = favBtn;
+        }
+        applyStarVisual(favBtn, TabletWorkshopFavoritesStore.isFavorite(activity.getApplicationContext(), item));
+    }
+
+    private static TextView findDetailFavButton(View root) {
+        if (root == null) {
+            return null;
+        }
+        if (root instanceof TextView && TAG_DETAIL_FAV_BTN.equals(root.getTag())) {
+            return (TextView) root;
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                TextView found = findDetailFavButton(group.getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
             }
         }
+        return null;
     }
 
     private static void applyStarVisual(TextView tv, boolean fav) {
@@ -1435,7 +1486,13 @@ public final class TabletWorkshopWorkspaceLayout {
             );
             // Leading ★ glyph matching card star style
             if (favRow instanceof LinearLayout) {
-                TextView star = ExtraSettingsUi.text(activity, favoritesActive ? "★" : "☆", 16f, TabletThemeManager.starGold(), Typeface.BOLD);
+                TextView star = ExtraSettingsUi.text(
+                    activity,
+                    favoritesActive ? "★" : "☆",
+                    16f,
+                    favoritesActive ? ExtraSettingsUi.COLOR_PRIMARY : ExtraSettingsUi.COLOR_MUTED,
+                    Typeface.BOLD
+                );
                 LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                     ExtraSettingsUi.dp(activity, 18),
                     ViewGroup.LayoutParams.WRAP_CONTENT

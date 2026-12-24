@@ -10,6 +10,7 @@ import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
@@ -25,6 +26,7 @@ import android.view.ViewOutlineProvider;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import com.google.android.material.button.MaterialButton;
@@ -49,8 +51,6 @@ import org.json.JSONObject;
 public final class TabletModAssistantHelper {
     public static final int MENU_SHARE_PROFILE = 0xbbb;
     public static final int MENU_IMPORT_PROFILE = 0xbbc;
-    public static final int MENU_BISECT_WIZARD = 0xbbe;
-    public static final int MENU_PREFLIGHT_CHECK = 0xbbf;
 
     private static final String SHARE_PREFIX = "STS2MODS:";
     private static final String BISECT_PREFS = "tablet_mod_bisect";
@@ -314,22 +314,6 @@ public final class TabletModAssistantHelper {
         MenuItem importItem = menu.add(0, MENU_IMPORT_PROFILE, 910,
             TabletUiHelper.tr(ctx, "导入 / 比对分享口令", "匯入 / 比對分享口令", "Import Share Code"));
         MaterialSymbols.applyMenuIcon(ctx, importItem, R.drawable.ic_add_circle_24, ExtraSettingsUi.COLOR_PRIMARY, 24);
-
-        boolean bisectOn = isBisectActive(ctx);
-        String bisectLabel = bisectOn
-            ? TabletUiHelper.tr(ctx, "冲突排障进行中（查看进度）", "衝突排障進行中（檢視進度）", "Mod Bisect Active (Resume)")
-            : TabletUiHelper.tr(ctx, "冲突二分法排障助手", "衝突二分法排障助手", "Mod Conflict Bisect");
-        MenuItem bisectItem = menu.add(0, MENU_BISECT_WIZARD, 920, bisectLabel);
-        MaterialSymbols.applyMenuIcon(
-            ctx,
-            bisectItem,
-            R.drawable.ic_bolt_24,
-            bisectOn ? ExtraSettingsUi.COLOR_WARNING : ExtraSettingsUi.COLOR_ON_SURFACE_VARIANT,
-            24
-        );
-        MenuItem preflightItem = menu.add(0, MENU_PREFLIGHT_CHECK, 930,
-            TabletUiHelper.tr(ctx, "兼容性预检（依赖 / 冲突）", "相容性預檢（依賴 / 衝突）", "MOD Preflight Check"));
-        MaterialSymbols.applyMenuIcon(ctx, preflightItem, R.drawable.ic_tune_24, ExtraSettingsUi.COLOR_PRIMARY, 24);
     }
 
     public static boolean handleProfilesMenuItem(final ModsPage page, int itemId) {
@@ -344,15 +328,292 @@ public final class TabletModAssistantHelper {
             showImportShareCodeDialog(page);
             return true;
         }
-        if (itemId == MENU_BISECT_WIZARD) {
-            showBisectWizardDialog(page);
-            return true;
-        }
-        if (itemId == MENU_PREFLIGHT_CHECK) {
-            runPreflightFromModsPage(page);
-            return true;
-        }
         return false;
+    }
+
+    /** 「模组工具」下拉菜单：跟随主题配色，挂在「工具」按钮下方。 */
+    public static void showModToolsMenu(final ModsPage page, final View anchor) {
+        if (page == null || page.context == null || page.repository == null || anchor == null) {
+            return;
+        }
+        final Context ctx = page.context;
+        if (!anchor.isAttachedToWindow()) {
+            return;
+        }
+        if (ctx instanceof android.app.Activity) {
+            android.app.Activity a = (android.app.Activity) ctx;
+            if (a.isFinishing() || a.isDestroyed()) {
+                return;
+            }
+        }
+        final boolean bisectOn = isBisectActive(ctx);
+        LinearLayout card = ExtraSettingsUi.vertical(ctx);
+        int padV = ExtraSettingsUi.dp(ctx, 6);
+        card.setPadding(0, padV, 0, padV);
+        card.setBackground(TabletUiHelper.makeRoundedBg(
+            ExtraSettingsUi.COLOR_SURFACE_CONTAINER,
+            TabletThemeManager.subtleStroke(),
+            ExtraSettingsUi.dp(ctx, 1),
+            ExtraSettingsUi.dp(ctx, 14)
+        ));
+        // 宽度按内容自适应，避免卡片右侧留出一大片空白
+        card.measure(
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        );
+        int measured = card.getMeasuredWidth();
+        int widthPx = Math.max(ExtraSettingsUi.dp(ctx, 150), Math.min(measured, ExtraSettingsUi.dp(ctx, 260)));
+        final PopupWindow popup = new PopupWindow(
+            card,
+            widthPx,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            true
+        );
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        popup.setFocusable(true);
+        popup.setElevation(ExtraSettingsUi.dp(ctx, 10));
+
+        addToolsRow(ctx, card, R.drawable.ic_upload_file_24,
+            TabletUiHelper.tr(ctx, "导入 MOD", "匯入 MOD", "Import MOD"), null, popup, new Runnable() {
+                @Override
+                public void run() {
+                    if (page.actions != null) {
+                        page.actions.requestImportMod();
+                    }
+                }
+            });
+        addToolsRow(ctx, card, R.drawable.ic_check_circle_24,
+            TabletUiHelper.tr(ctx, "一键启用全部", "一鍵啟用全部", "Enable all"), null, popup, new Runnable() {
+                @Override
+                public void run() {
+                    confirmBulkToggle(page, true);
+                }
+            });
+        addToolsRow(ctx, card, R.drawable.ic_close_24,
+            TabletUiHelper.tr(ctx, "一键禁用全部", "一鍵停用全部", "Disable all"), null, popup, new Runnable() {
+                @Override
+                public void run() {
+                    confirmBulkToggle(page, false);
+                }
+            });
+        addToolsRow(ctx, card, R.drawable.ic_sync_24,
+            TabletUiHelper.tr(ctx, "重新扫描", "重新掃描", "Rescan"), null, popup, new Runnable() {
+                @Override
+                public void run() {
+                    rescanMods(page);
+                }
+            });
+        addToolsRow(ctx, card, R.drawable.ic_bolt_24,
+            TabletUiHelper.tr(ctx, "冲突二分排障", "衝突二分排障", "Conflict bisect"),
+            bisectOn ? TabletUiHelper.tr(ctx, "进行中", "進行中", "Active") : null, popup, new Runnable() {
+                @Override
+                public void run() {
+                    showBisectWizardDialog(page);
+                }
+            });
+        addToolsRow(ctx, card, R.drawable.ic_tune_24,
+            TabletUiHelper.tr(ctx, "兼容性预检", "相容性預檢", "Preflight check"), null, popup, new Runnable() {
+                @Override
+                public void run() {
+                    runPreflightFromModsPage(page);
+                }
+            });
+
+        // 右对齐挂到「工具」按钮下方
+        int margin = ExtraSettingsUi.dp(ctx, 12);
+        int screenW = ctx.getResources().getDisplayMetrics().widthPixels;
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        int left = loc[0] + anchor.getWidth() - widthPx;
+        left = Math.max(margin, Math.min(left, screenW - margin - widthPx));
+        int top = loc[1] + anchor.getHeight() + ExtraSettingsUi.dp(ctx, 6);
+        popup.showAtLocation(anchor, Gravity.TOP | Gravity.START, left, top);
+    }
+
+    private static void addToolsRow(
+        Context ctx,
+        LinearLayout parent,
+        int iconRes,
+        String label,
+        String badge,
+        final PopupWindow popup,
+        final Runnable action
+    ) {
+        if (parent.getChildCount() > 0) {
+            View divider = new View(ctx);
+            divider.setBackgroundColor(TabletThemeManager.subtleDivider());
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(ctx, 1));
+            int inset = ExtraSettingsUi.dp(ctx, 12);
+            dLp.setMarginStart(inset);
+            dLp.setMarginEnd(inset);
+            parent.addView(divider, dLp);
+        }
+        LinearLayout row = ExtraSettingsUi.horizontal(ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        int padH = ExtraSettingsUi.dp(ctx, 12);
+        row.setPadding(padH, 0, padH, 0);
+        row.setMinimumHeight(ExtraSettingsUi.dp(ctx, 44));
+        row.setClickable(true);
+        row.setFocusable(true);
+        ExtraSettingsUi.applyRipple(row);
+
+        ImageView icon = new ImageView(ctx);
+        icon.setImageResource(iconRes);
+        icon.setImageTintList(ColorStateList.valueOf(ExtraSettingsUi.COLOR_PRIMARY));
+        int iconSize = ExtraSettingsUi.dp(ctx, 18);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(iconSize, iconSize);
+        iLp.setMarginEnd(ExtraSettingsUi.dp(ctx, 10));
+        row.addView(icon, iLp);
+
+        TextView text = ExtraSettingsUi.text(ctx, label, 13.5f, ExtraSettingsUi.COLOR_ON_SURFACE, Typeface.NORMAL);
+        text.setSingleLine(true);
+        row.addView(text, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (!TextUtils.isEmpty(badge)) {
+            TextView badgeView = ExtraSettingsUi.text(ctx, badge, 10.5f, ExtraSettingsUi.COLOR_WARNING, Typeface.BOLD);
+            badgeView.setSingleLine(true);
+            badgeView.setPadding(ExtraSettingsUi.dp(ctx, 7), ExtraSettingsUi.dp(ctx, 2), ExtraSettingsUi.dp(ctx, 7), ExtraSettingsUi.dp(ctx, 2));
+            badgeView.setBackground(TabletUiHelper.makeRoundedBg(
+                TabletThemeManager.warningTint(28, 24),
+                0,
+                0,
+                ExtraSettingsUi.dp(ctx, 999)
+            ));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
+            row.addView(badgeView, bLp);
+        }
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                popup.dismiss();
+                action.run();
+            }
+        });
+        parent.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    /** 重新扫描 MOD 列表与封面索引（原顶栏「重新扫描」）。 */
+    private static void rescanMods(final ModsPage page) {
+        if (page == null || page.context == null) {
+            return;
+        }
+        TabletModCoverLoader.invalidateAndReload(page.context, new Runnable() {
+            @Override
+            public void run() {
+                if (page.adapter != null) {
+                    page.adapter.notifyDataSetChanged();
+                }
+            }
+        });
+        page.tabletReloadMods();
+    }
+
+    /** 一键启用/禁用全部已安装 MOD：禁用需二次确认，启用后自动跑一次兼容性预检。 */
+    static void confirmBulkToggle(final ModsPage page, final boolean enabled) {
+        if (page == null || page.context == null) {
+            return;
+        }
+        final Context ctx = page.context;
+        final List<ExtraSettingsRepository.ModEntry> mods;
+        try {
+            mods = page.tabletGetLoadedMods();
+        } catch (Throwable t) {
+            return;
+        }
+        if (mods == null || mods.isEmpty()) {
+            page.tabletShowMessage(TabletUiHelper.tr(ctx, "当前没有已安装的 MOD", "目前沒有已安裝的 MOD", "No mods installed"));
+            return;
+        }
+        if (enabled) {
+            applyBulkToggle(page, mods, true);
+            return;
+        }
+        new MaterialAlertDialogBuilder(ctx)
+            .setTitle(TabletUiHelper.tr(ctx, "禁用全部 MOD", "停用全部 MOD", "Disable all mods"))
+            .setMessage(TabletUiHelper.tr(
+                ctx,
+                "将禁用全部 " + mods.size() + " 个 MOD，只保留文件不删除。确定继续吗？",
+                "將停用全部 " + mods.size() + " 個 MOD，只保留檔案不刪除。確定繼續嗎？",
+                "Disable all " + mods.size() + " mods? Files are kept."
+            ))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(TabletUiHelper.tr(ctx, "禁用全部", "停用全部", "Disable all"), new DialogInterface.OnClickListener() {
+                @Override
+                public void onClick(DialogInterface dialog, int which) {
+                    applyBulkToggle(page, mods, false);
+                }
+            })
+            .show();
+    }
+
+    private static void applyBulkToggle(final ModsPage page, final List<ExtraSettingsRepository.ModEntry> mods, final boolean enabled) {
+        final Context ctx = page.context;
+        try {
+            page.repository.setModsEnabled(new ArrayList<>(mods), enabled);
+        } catch (Throwable t) {
+            page.tabletShowMessage(TabletUiHelper.tr(ctx, "操作失败，请重试", "操作失敗，請重試", "Operation failed"));
+            return;
+        }
+        try {
+            page.tabletReloadMods();
+        } catch (Throwable ignored) {
+        }
+        TabletHaptics.vibrateToggle(ctx);
+        page.tabletShowMessage(enabled
+            ? TabletUiHelper.tr(ctx, "已启用全部 " + mods.size() + " 个 MOD", "已啟用全部 " + mods.size() + " 個 MOD", "Enabled all mods")
+            : TabletUiHelper.tr(ctx, "已禁用全部 " + mods.size() + " 个 MOD", "已停用全部 " + mods.size() + " 個 MOD", "Disabled all mods"));
+        if (enabled && ctx instanceof android.app.Activity) {
+            final android.app.Activity act = (android.app.Activity) ctx;
+            TabletModPreflightHelper.analyzeCurrentAsync(ctx, report -> {
+                if (report != null && report.hasAnyIssue()) {
+                    TabletModPreflightHelper.showPreflightDialog(act, report, () -> {
+                        try {
+                            page.tabletReloadMods();
+                        } catch (Throwable ignored) {
+                        }
+                    }, null);
+                }
+            });
+        }
+    }
+
+    /** 当前实际启用中的 MOD 数量（用于「MOD 方案」当前方案的实时计数）。 */
+    private static int countEnabledMods(ModsPage page) {
+        if (page == null || page.repository == null) {
+            return 0;
+        }
+        try {
+            List<ExtraSettingsRepository.ModEntry> mods = page.tabletGetLoadedMods();
+            if (mods == null || mods.isEmpty()) {
+                return 0;
+            }
+            JSONObject settings = null;
+            try {
+                settings = page.repository.loadSettingsJson();
+            } catch (Throwable ignored) {
+            }
+            if (settings == null) {
+                settings = page.cachedSettings;
+            }
+            int count = 0;
+            for (ExtraSettingsRepository.ModEntry entry : mods) {
+                if (entry == null) {
+                    continue;
+                }
+                try {
+                    if (!page.repository.isModDisabled(settings, entry)) {
+                        count++;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+            return count;
+        } catch (Throwable t) {
+            return 0;
+        }
     }
 
     private static void runPreflightFromModsPage(final ModsPage page) {
@@ -461,7 +722,10 @@ public final class TabletModAssistantHelper {
                     continue;
                 }
                 final boolean isActive = activeId != null && activeId.equals(p.id);
-                int enabledCount = p.enabledModIds != null ? p.enabledModIds.size() : 0;
+                // 当前方案显示实时启用数；未激活方案显示保存时的快照数
+                int enabledCount = isActive
+                    ? countEnabledMods(page)
+                    : (p.enabledModIds != null ? p.enabledModIds.size() : 0);
 
                 LinearLayout card = ExtraSettingsUi.horizontal(ctx);
                 card.setGravity(Gravity.CENTER_VERTICAL);
@@ -537,7 +801,9 @@ public final class TabletModAssistantHelper {
 
                 TextView sub = ExtraSettingsUi.caption(
                     ctx,
-                    TabletUiHelper.tr(ctx, "已保存 " + enabledCount + " 个启用模组", "已儲存 " + enabledCount + " 個啟用模組", enabledCount + " enabled mods")
+                    isActive
+                        ? TabletUiHelper.tr(ctx, "当前已启用 " + enabledCount + " 个模组", "目前已啟用 " + enabledCount + " 個模組", enabledCount + " mods enabled now")
+                        : TabletUiHelper.tr(ctx, "已保存 " + enabledCount + " 个启用模组", "已儲存 " + enabledCount + " 個啟用模組", enabledCount + " enabled mods")
                 );
                 LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 sLp.topMargin = ExtraSettingsUi.dp(ctx, 2);
@@ -598,20 +864,8 @@ public final class TabletModAssistantHelper {
         row1.addView(shareBtn, r1b);
 
         LinearLayout row2 = ExtraSettingsUi.horizontal(ctx);
-        boolean bisectOn = isBisectActive(ctx);
         MaterialButton importBtn = makeProfileActionBtn(ctx, TabletUiHelper.tr(ctx, "导入 / 比对", "匯入 / 比對", "Import / Compare"), Color.argb(46, 143, 150, 165), ExtraSettingsUi.COLOR_ON_SURFACE);
-        MaterialButton bisectBtn = makeProfileActionBtn(
-            ctx,
-            bisectOn
-                ? TabletUiHelper.tr(ctx, "二分排障 (进行中)", "二分排障 (進行中)", "Bisect (Active)")
-                : TabletUiHelper.tr(ctx, "冲突二分排障", "衝突二分排障", "Conflict bisect"),
-            bisectOn ? Color.argb(66, 245, 202, 118) : Color.argb(46, 143, 150, 165),
-            bisectOn ? ExtraSettingsUi.COLOR_WARNING : ExtraSettingsUi.COLOR_ON_SURFACE
-        );
         row2.addView(importBtn, new LinearLayout.LayoutParams(0, ExtraSettingsUi.dp(ctx, 38), 1f));
-        LinearLayout.LayoutParams r2b = new LinearLayout.LayoutParams(0, ExtraSettingsUi.dp(ctx, 38), 1f);
-        r2b.setMarginStart(ExtraSettingsUi.dp(ctx, 8));
-        row2.addView(bisectBtn, r2b);
 
         LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         r1Lp.topMargin = ExtraSettingsUi.dp(ctx, 14);
@@ -620,23 +874,8 @@ public final class TabletModAssistantHelper {
         r2Lp.topMargin = ExtraSettingsUi.dp(ctx, 8);
         root.addView(row2, r2Lp);
 
-        MaterialButton preflightBtn = makeProfileActionBtn(
-            ctx,
-            TabletUiHelper.tr(ctx, "运行兼容性预检（依赖 / 重复 / 原生库）", "執行相容性預檢", "Run MOD preflight check"),
-            Color.argb(46, 125, 210, 165),
-            ExtraSettingsUi.COLOR_PRIMARY
-        );
-        LinearLayout.LayoutParams r3Lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ExtraSettingsUi.dp(ctx, 38));
-        r3Lp.topMargin = ExtraSettingsUi.dp(ctx, 8);
-        root.addView(preflightBtn, r3Lp);
-
         final AlertDialog dialog = new MaterialAlertDialogBuilder(ctx).setView(root).show();
         holder[0] = dialog;
-
-        preflightBtn.setOnClickListener(v -> {
-            dialog.dismiss();
-            runPreflightFromModsPage(page);
-        });
 
         closeBtn.setOnClickListener(v -> dialog.dismiss());
         createBtn.setOnClickListener(v -> {
@@ -650,10 +889,6 @@ public final class TabletModAssistantHelper {
         importBtn.setOnClickListener(v -> {
             dialog.dismiss();
             showImportShareCodeDialog(page);
-        });
-        bisectBtn.setOnClickListener(v -> {
-            dialog.dismiss();
-            showBisectWizardDialog(page);
         });
     }
 
